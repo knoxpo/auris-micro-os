@@ -14,6 +14,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::{
+    choice::{self, By, TOOLS},
     commands::Options,
     log,
     output::{self, Failure, object, string},
@@ -496,25 +497,37 @@ fn show_makers(made: &Value, toolchain: &Toolchain) {
         let version = tool["version"].as_str().unwrap_or("unknown");
         crate::toolchain::with_gcc(version, tool["gcc"].as_str())
     };
+    let who = |tool: &Value| {
+        let name = TOOLS.into_iter().find(|t| tool["name"] == t.id());
+        let by = tool["chosen_by"].as_str().and_then(By::parse);
+        let given_as = tool["given_as"].as_str().unwrap_or("version");
+        match (name, by) {
+            (Some(name), Some(by)) => choice::who(name, by, given_as),
+            _ => "chosen by something that this `auris` does not know".into(),
+        }
+    };
     for tool in list {
         let name = tool["name"].as_str().unwrap_or("unknown");
+        let made = format!("{name} {}, {}", version(tool), who(tool));
         if tool["override"] == true || tool["tested"] == false {
-            let who = tool["chosen_by"].as_str().unwrap_or("unknown");
-            output::print_error(&format!(
-                "This build was made with {name} {}, chosen by: {who}",
-                version(tool)
-            ));
+            output::print_error(&format!("This build was made with {made}"));
         }
         let now = now
             .as_array()
             .into_iter()
             .flatten()
             .find(|t| t["name"] == name);
-        if let Some(now) = now.filter(|now| version(now) != version(tool)) {
+        // An override counts also with the same version, because it can be another program, and `flash`
+        // runs the one of now.
+        let differs = |now: &&Value| {
+            let is_override = tool["override"] == true || now["override"] == true;
+            version(now) != version(tool) || (is_override && who(now) != who(tool))
+        };
+        if let Some(now) = now.filter(differs) {
             output::print_error(&format!(
-                "warning: this build was made with {name} {}, but the choice is {} now. Leave out --no-build to build it again",
-                version(tool),
-                version(now)
+                "warning: this build was made with {made}. The choice is {}, {} now. Leave out --no-build to build it again",
+                version(now),
+                who(now)
             ));
         }
     }

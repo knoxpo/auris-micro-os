@@ -167,11 +167,25 @@ fn check_plain_cargo(report: &mut Report, folder: &Path, compiler: &Compiler) {
             let text = format!("uses another compiler than `auris` here. {hint}");
             report.line("note", PLAIN_CARGO, &text);
         }
-        Err(said) => report.line(
-            "note",
-            PLAIN_CARGO,
-            &format!("finds no compiler here: {said}. `auris setup` makes the name for it"),
-        ),
+        Err(said) => {
+            // `setup` makes only names with a version, so it cannot help a project that asks for another one.
+            let hint = match choice::here(Tool::Compiler) {
+                Ok(choice) if choice::is_pinned(folder) => match choice.by.is_override() {
+                    true => format!(
+                        "`auris setup {}@{}` makes the name for it",
+                        Tool::Compiler.id(),
+                        choice.pinned.text()
+                    ),
+                    false => "`auris setup` makes the name for it".into(),
+                },
+                _ => {
+                    "`auris tools use --pin` writes the one of this Auris release into the project"
+                        .into()
+                }
+            };
+            let text = format!("finds no compiler here: {said}. {hint}");
+            report.line("note", PLAIN_CARGO, &text);
+        }
     }
 }
 

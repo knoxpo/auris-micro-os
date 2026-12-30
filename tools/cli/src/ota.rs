@@ -257,9 +257,11 @@ fn made_with(tools: &str) -> String {
     let lines = tools.as_array().into_iter().flatten().map(|tool| {
         let text = |key: &str| tool[key].as_str();
         let version = with_gcc(text("version").unwrap_or("unknown"), text("gcc"));
-        let who = match tool["override"] == true {
-            true => ", in place of the one that the project names",
-            false => "",
+        let who = match (tool["override"] == true, text("given_as")) {
+            (true, Some("path")) => ", another one, chosen by its path",
+            (true, Some("name")) => ", another one, chosen by its name in rustup",
+            (true, _) => ", in place of the usual one",
+            (false, _) => "",
         };
         format!(
             "\n  tool     {} {version}{who}",

@@ -72,11 +72,11 @@ Each build shows a version that did not come from the Auris release, and who cho
 auris tools remove esp32-compiler@1.99.0.0
 ```
 
-This deletes the folder, after a yes. It refuses a tool that Auris did not install, and one that this computer has chosen.
+This deletes the folder, after a yes. It refuses a tool that Auris did not install, and one that this computer has chosen. A choice for a project whose folder is gone does not count. For a compiler that is only a second name for your own `esp`, the same applies, and only that name goes.
 
 ## Cargo without auris
 
-Auris gives each compiler a name in rustup, such as `auris-esp32-1.100.0.0-gcc-16.1.0_20260609`. So `cargo build` and editors find the compiler that the project names. `auris tools use` also sets rustup's own override for the project folder. If you have set one there yourself, it stays, and `auris` tells you.
+Auris gives each compiler a name in rustup, such as `auris-esp32-1.100.0.0-gcc-16.1.0_20260609`. So `cargo build` and editors find the compiler that the project names. `auris tools use` also sets rustup's own override for the project folder. If you have set one there yourself, it stays, and `auris` tells you. `--reset` takes away only an override that `auris` set.
 
 - `--all` does not reach Cargo without `auris`. rustup has no such choice.
 - Plain Cargo does not notice if only the GCC has changed. `auris build` does, and then builds everything for the chip again.

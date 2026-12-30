@@ -196,7 +196,7 @@ fn a_missing_or_wrong_compiler() {
     for (rustup, message) in [
         (
             missing,
-            "does not run: error: toolchain 'esp' is not installed. Run `auris setup`",
+            "the Rust compiler for the ESP32 1.100.0.0 with GCC 16.1.0_20260609 is not on this computer, from the Auris release. Run `auris setup`",
         ),
         (
             old,

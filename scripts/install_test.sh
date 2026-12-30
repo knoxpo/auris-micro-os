@@ -378,8 +378,31 @@ test_zsh() {
   ln -s "$in_rustup/esp" "$in_rustup/auris-esp32-2"
   ln -s "$home/elsewhere" "$in_rustup/auris-esp32-foreign"
   ln -s "$home/elsewhere" "$in_rustup/auris-path-1"
+  # Those of another AURIS_HOME, which this one does not list.
+  ln -s "$in_rustup/esp" "$in_rustup/auris-esp32-other"
+  ln -s "$home/elsewhere" "$in_rustup/auris-path-other"
+  printf '%s\n' auris-esp32-2 auris-path-1 auris-esp32-foreign >"$folder/rustup-names"
+  # An espflash that somebody else has put there.
+  mkdir -p "$folder/tools/espflash-2"
+  touch "$folder/tools/espflash-2/espflash" "$folder/tools/espflash-2/notes"
+  # rustup is only where `auris setup` puts it. It fills the folder with spaces.
+  mkdir -p "$home/.cargo/bin"
+  cat >"$home/.cargo/bin/rustup" <<'END'
+#!/bin/sh
+case "$1 $2" in
+  'override list') printf '%-40s\t%-20s\n' /a auris-esp32-1 '/b (not a directory)' auris-esp32-2 /c esp ;;
+  'override unset') echo "[$4]" >>"$HOME/unset" ;;
+esac
+END
+  chmod +x "$home/.cargo/bin/rustup"
   install 0 --uninstall
   says "Removed the name auris-esp32-1 from rustup"
+  says "espflash-2 stays"
+  [ "$(paste -sd ' ' "$home/unset")" = "[/a] [/b]" ] || fail "wrong overrides unset: $(cat "$home/unset")"
+  rm -r "$home/.cargo" "$home/unset"
+  [ -f "$folder/tools/espflash-2/notes" ] || fail "an espflash of somebody else is gone"
+  rm -r "$folder/tools/espflash-2"
+  rm "$in_rustup/auris-esp32-other" "$in_rustup/auris-path-other" || fail "a name of another AURIS_HOME is gone"
   [ "$(ls "$in_rustup" | paste -sd ' ' -)" = "auris-esp32-folder auris-esp32-foreign esp" ] || fail "wrong toolchains left"
   [ "$(ls -A "$folder/toolchains")" = foreign ] || fail "wrong compilers left"
   for place in "$in_rustup/esp" "$in_rustup/auris-esp32-folder" "$home/elsewhere"; do
@@ -406,6 +429,15 @@ test_folders() {
   lines "$home/zsh/.zshrc" 1
   install 0 --uninstall
   [ ! -e "$folder" ] && [ ! -s "$home/zsh/.zshrc" ] || fail "something is left"
+  # AURIS_HOME as a link, and a name in rustup that leads to the real folder behind it.
+  local in_rustup=$home/.rustup/toolchains
+  mkdir -p "$home/disk/toolchains/one" "$in_rustup"
+  touch "$home/disk/toolchains/one/auris-tool.toml"
+  ln -s "$home/disk" "$home/linked"
+  ln -s "$(cd "$home/disk/toolchains/one" && pwd -P)" "$in_rustup/auris-esp32-1"
+  more=(AURIS_HOME="$home/linked")
+  install 0 --uninstall
+  [ ! -L "$in_rustup/auris-esp32-1" ] || fail "the name behind a linked AURIS_HOME is left"
   # A folder that never was one of Auris, such as a copy of the repository, keeps all it has.
   mkdir -p "$home/code/tools/cli" "$home/code/bin"
   touch "$home/code/tools/cli/main.rs" "$home/code/bin/mine"

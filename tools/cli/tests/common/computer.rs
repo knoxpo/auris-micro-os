@@ -22,11 +22,15 @@ case "$1 $2" in
     program=$folder/bin/$3; shift 3; exec "$program" "$@" ;;
   'toolchain link') /bin/rm -rf "$all/$3"; /bin/mkdir -p "$all"; /bin/ln -s "$4" "$all/$3" ;;
   'toolchain uninstall') /bin/rm -rf "$all/$3" ;;
-  'override list') [ ! -s "$RUSTUP_HOME/overrides" ] && echo 'no overrides' || /bin/cat "$RUSTUP_HOME/overrides" ;;
-  'override set') printf '%s\t%s   \n' "$5" "$3" >>"$RUSTUP_HOME/overrides" ;;
-  'override unset')
-    /usr/bin/grep -vF "$4	" "$RUSTUP_HOME/overrides" >"$RUSTUP_HOME/new"
-    /bin/mv "$RUSTUP_HOME/new" "$RUSTUP_HOME/overrides" ;;
+  # The file has a folder, a tab and a name in each line. The list fills both with spaces, as rustup does up
+  # to 40 and 20 columns. Here the columns are wider, so that every folder of a test is a short one.
+  'override list') [ ! -s "$RUSTUP_HOME/overrides" ] && echo 'no overrides' ||
+    /usr/bin/awk -F '\t' '{ printf "%-250s\t%-80s\n", $1, $2 }' "$RUSTUP_HOME/overrides" ;;
+  'override set'|'override unset')
+    [ "$2" = set ] && folder=$5 || folder=$4
+    /usr/bin/awk -F '\t' -v folder="$folder" '$1 != folder' "$RUSTUP_HOME/overrides" >"$RUSTUP_HOME/new" 2>/dev/null
+    /bin/mv "$RUSTUP_HOME/new" "$RUSTUP_HOME/overrides"
+    [ "$2" = unset ] || printf '%s\t%s\n' "$5" "$3" >>"$RUSTUP_HOME/overrides" ;;
   'show active-toolchain') echo 'error: no active toolchain' >&2; exit 1 ;;
   *) echo "unexpected: $*" >&2; exit 1 ;;
 esac"#;
@@ -47,6 +51,11 @@ while [ $# -gt 0 ]; do
 done
 [ ! -e "$HERE/wrong" ] || version=9.9.9.9
 /bin/rm -rf "$RUSTUP_HOME/toolchains/$name"
+# As espup does on macOS and Linux: one link for each person to its libclang, replaced each time.
+[ -n "$CARGO_HOME" ] || { echo 'no CARGO_HOME' >&2; exit 1; }
+/bin/mkdir -p "$HOME/.espup"
+/bin/rm -f "$HOME/.espup/esp-clang"
+/bin/ln -s "$RUSTUP_HOME/toolchains/$name" "$HOME/.espup/esp-clang"
 /bin/sh "$HERE/make" "$RUSTUP_HOME/toolchains/$name" "$version" "$gcc"
 echo "export PATH=$RUSTUP_HOME" >"$export""#;
 

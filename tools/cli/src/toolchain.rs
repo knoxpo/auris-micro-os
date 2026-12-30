@@ -547,6 +547,8 @@ impl Compiler {
                 candidates.push(name);
             }
         }
+        // With no other one, and no `esp` either, what rustup says about `esp` would not help anybody.
+        let none_there = candidates.is_empty() && !in_rustup(OLD_NAME)?.is_dir();
         candidates.push(OLD_NAME.into());
         let mut without_gcc = None;
         let mut problem = None;
@@ -567,6 +569,19 @@ impl Compiler {
                 Ok(found) if found.is_complete() => return Ok(found),
                 Ok(found) => {
                     without_gcc.get_or_insert(found);
+                }
+                Err(failure)
+                    if none_there
+                        && failure
+                            .message()
+                            .contains("toolchain 'esp' is not installed") =>
+                {
+                    problem = Some(Failure::failed(format!(
+                        "{ESP_COMPILER} {} is not on this computer, {}. {}",
+                        with_gcc(number, choice.wanted.gcc()),
+                        choice.who(),
+                        choice.fix()
+                    )));
                 }
                 Err(failure) => {
                     problem.get_or_insert(failure);
@@ -759,6 +774,8 @@ pub struct Used {
     gcc: Option<String>,
     by: By,
     who: String,
+    /// `version`, `path` or `name`.
+    given_as: &'static str,
     /// What counts without an override.
     pinned: String,
     tested: bool,
@@ -774,6 +791,7 @@ impl Used {
             gcc: gcc.map(str::to_owned),
             by: choice.by,
             who: choice.who(),
+            given_as: choice.wanted.given_as(),
             pinned: with_gcc(
                 choice.pinned.number().unwrap_or_default(),
                 choice.pinned.gcc(),
@@ -788,6 +806,7 @@ impl Used {
             ("version", string(&self.version)),
             ("gcc", self.gcc.as_deref().map_or("null".into(), string)),
             ("chosen_by", string(self.by.id())),
+            ("given_as", string(self.given_as)),
             ("without_override", string(&self.pinned)),
             ("override", self.by.is_override().to_string()),
             ("tested", self.tested.to_string()),

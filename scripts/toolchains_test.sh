@@ -191,6 +191,8 @@ echo "   the same image after a report with another GCC"
 echo "8. Uninstalling takes away what is from Auris, and nothing else"
 in_project new tools use "esp32-compiler@$XTENSA_VERSION" >/dev/null 2>&1
 (cd "$work/two" && clean rustup override set esp >/dev/null 2>&1)
+# A folder with a short path, which rustup fills with spaces. This only notes it in its own settings.
+clean rustup override set "$name" --path /usr >/dev/null 2>&1
 clean rustup override list >"$work/overrides"
 grep -qF "$name" "$work/overrides" || fail "rustup does not follow the choice"
 clean sh scripts/install.sh --uninstall >"$work/uninstall.log" 2>&1 || { cat "$work/uninstall.log"; fail "uninstall"; }

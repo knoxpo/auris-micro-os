@@ -87,7 +87,7 @@ time. Names for people, such as those of regions, stay the same too. All sizes a
 | `drivers` | `name` of each driver in the board file, and the `devices` that ask for it. |
 | `shell` | `null` without a [shell](../apps/docs/content/docs/sdk/shell.md). Otherwise its `kind`: `open`, `signed`, or `without-key` if nobody could sign in. And `built_in_commands`, the groups of commands that are in the program besides its own |
 | `optional_code` | For radio, ADC, update and battery: `name`, `compiled` for this program, what was `found`, and `asked_by`. The linker may still have dropped it, see `in_image` in `packages` |
-| `tools` | The compiler and espflash that made it: `name`, `version`, `gcc`, `chosen_by`, `without_override`, `override` and `tested`. See [below](#tools) |
+| `tools` | The compiler and espflash that made it: `name`, `version`, `gcc`, `chosen_by`, `given_as`, `without_override`, `override` and `tested`. See [below](#tools) |
 
 `c_code` is `true` if the package contains [C code](c-drivers.md) or a finished library: its build script
 has linked one, or its metadata says so. C code shares the memory of the firmware and can corrupt it.
@@ -103,6 +103,7 @@ The image depends on the ESP32 compiler with its GCC, and on espflash. `tools` h
 | `name` | `esp32-compiler` or `espflash` |
 | `version`, `gcc` | What the tool says about itself. `gcc` is `null` for espflash |
 | `chosen_by` | `environment`, `computer-for-project`, `computer`, `project` or `release`. The [order](https://auris.knoxpo.com/docs/cli/tools) says which one wins |
+| `given_as` | `version`, `path` or `name`. Never the path or the name itself |
 | `without_override` | What the project or the Auris release names |
 | `override` | `true` if this computer or the environment decided |
 | `tested` | `true` if this version of Auris was tested with this version |

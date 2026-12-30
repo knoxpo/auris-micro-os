@@ -89,6 +89,7 @@ set, because `auris setup`, updates and uninstalling need it.
 | `shell.zsh`, `shell.bash` | Install script | PATH and completion for your shell |
 | `tools/espup-<version>`, `tools/espflash-<version>` | `auris setup` | Programs that install the compiler and write to the board |
 | `toolchains/esp32-<version>-gcc-<version>` | `auris setup` | The ESP32 compilers, each with its GCC |
+| `rustup-names` | `auris setup`, `auris tools use` | The names in rustup that this folder made |
 | `tools.toml`, `tools.lock` | `auris tools use` | What this computer has chosen |
 
 rustup and Rust are in rustup's own folders, `~/.rustup` and `~/.cargo`. The compilers have only a name
@@ -131,7 +132,8 @@ removes the paths in the table above and its own line. Everything else stays, al
 npm, it is `npm uninstall -g @auris-os/auris`, which leaves what `auris setup` put into `~/.auris`.
 
 The script also removes the compilers that `auris setup` installed, their names in rustup, and rustup's
-overrides that lead to them. Rust stays, and so does every toolchain that Auris did not install. An older
+overrides that lead to them. It takes a name of an `esp` only if this folder made it, so another
+`AURIS_HOME` keeps its names. Rust stays, and so does every toolchain that Auris did not install. An older
 `auris` installed its compiler under the name `esp`. If nothing else uses that, remove it with
 `rustup toolchain uninstall esp`.
 

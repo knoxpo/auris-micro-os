@@ -476,6 +476,12 @@ fn install_compiler(
         .map_err(|e| Failure::failed(format!("cannot add Cargo's folder to PATH: {e}")))?;
     espup.env("PATH", path).env("RUSTUP_AUTO_INSTALL", "0");
     espup.env("RUSTUP_HOME", &work.0).current_dir(&work.0);
+    // It keeps one link to its libclang for each person, ~/.espup/esp-clang, and replaces it each time.
+    // In a home of its own, the link of another installation stays as it is.
+    let espup_home = work.0.join("home");
+    create(&espup_home)?;
+    espup.env("HOME", espup_home);
+    espup.env("CARGO_HOME", toolchain::cargo_home()?);
     espup.env_remove("RUSTUP_TOOLCHAIN");
     // Everybody behind one internet address shares this limit, such as in an office.
     let hint = ". If that is about a rate limit, GitHub takes no more requests from your internet address for up to an hour. Wait, or set GITHUB_TOKEN";
@@ -507,56 +513,203 @@ fn install_compiler(
         )));
     }
     links::write_linker(&new, computer, gcc)?;
-    links::mark(&new, &part.version, gcc, &part.address)?;
+    let id = Tool::Compiler.id();
+    links::mark(&new, id, &part.version, Some(gcc), &part.address)?;
     if folder.exists() {
         // One of ours that is broken, or it would not be installed again.
-        fs::remove_dir_all(folder)
-            .map_err(|e| Failure::failed(format!("cannot delete {}: {e}", folder.display())))?;
+        links::delete(folder)?;
     }
     rename(&new, folder)
 }
 
-/// On Windows, espup writes these into the settings of the user, where every other program sees them.
-/// They get their old values back.
-struct UserSettings(Option<PathBuf>, Vec<&'static str>);
+/// On Windows, espup writes into the settings of the user, where every other program sees them. It
+/// saves them first, and afterwards takes back only what leads into the folder of the installation. So
+/// whatever somebody else changes in the meantime stays. The saved file is in that folder, so the next
+/// `setup` does the same after one that was stopped.
+struct UserSettings(Option<PathBuf>);
 
 impl UserSettings {
     const KEY: &str = r"HKCU\Environment";
-    const NAMES: [&str; 3] = ["PATH", "LIBCLANG_PATH", "CLANG_PATH"];
+    const FILE: &str = "environment.reg";
 
     fn save(folder: &Path) -> Result<Self, Failure> {
         if !cfg!(windows) {
-            return Ok(Self(None, Vec::new()));
+            return Ok(Self(None));
         }
-        let file = folder.join("environment.reg");
+        Self::export(&folder.join(Self::FILE))?;
+        Ok(Self(Some(folder.to_owned())))
+    }
+
+    fn export(file: &Path) -> Result<(), Failure> {
         let mut reg = Command::new("reg");
         finish(
             "reg",
-            reg.args(["export", Self::KEY]).arg(&file).arg("/y"),
+            reg.args(["export", Self::KEY]).arg(file).arg("/y"),
             "",
-        )?;
-        let is_there = |name: &&str| {
-            let mut reg = Command::new("reg");
-            let output = reg.args(["query", Self::KEY, "/v", name]).output();
-            output.is_ok_and(|output| output.status.success())
-        };
-        let absent = Self::NAMES.into_iter().filter(|name| !is_there(name));
-        Ok(Self(Some(file), absent.collect()))
+        )
     }
 
     fn restore(&self) -> Result<(), Failure> {
-        let Some(file) = &self.0 else {
+        let Some(folder) = &self.0 else {
             return Ok(());
         };
-        let mut reg = Command::new("reg");
-        finish("reg", reg.arg("import").arg(file), "")?;
-        for name in &self.1 {
-            // It fails if espup did not get that far.
-            let mut reg = Command::new("reg");
-            let _ = reg.args(["delete", Self::KEY, "/v", name, "/f"]).output();
+        let now = folder.join("environment-now.reg");
+        Self::export(&now)?;
+        let read = |file: &Path| {
+            fs::read(file)
+                .map(|bytes| utf16(&bytes))
+                .map_err(|e| Failure::failed(format!("cannot read {}: {e}", file.display())))
+        };
+        // What was in PATH of this command can be in the settings now, and nobody has added it there.
+        let mut inherited = env::var("PATH").unwrap_or_default();
+        if let Ok(cargo) = toolchain::cargo_home() {
+            inherited += &format!(";{}", cargo.join("bin").display());
         }
-        Ok(())
+        let back = restored(
+            &read(&folder.join(Self::FILE))?,
+            &read(&now)?,
+            &folder.to_string_lossy(),
+            &inherited,
+        );
+        let Some(back) = back else {
+            return Ok(());
+        };
+        let file = folder.join("environment-back.reg");
+        let bytes: Vec<u8> = std::iter::once(0xfeff)
+            .chain(back.encode_utf16())
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        fs::write(&file, bytes)
+            .map_err(|e| Failure::failed(format!("cannot write {}: {e}", file.display())))?;
+        let mut reg = Command::new("reg");
+        finish("reg", reg.arg("import").arg(&file), "")
     }
+}
+
+/// What `reg export` writes, or plain text.
+fn utf16(bytes: &[u8]) -> String {
+    let Some(rest) = bytes.strip_prefix(&[0xff, 0xfe]) else {
+        return String::from_utf8_lossy(bytes).into_owned();
+    };
+    from_utf16le(rest)
+}
+
+fn from_utf16le(bytes: &[u8]) -> String {
+    let units = bytes.as_chunks::<2>().0.iter();
+    let units: Vec<u16> = units.map(|pair| u16::from_le_bytes(*pair)).collect();
+    String::from_utf16_lossy(&units)
+}
+
+/// A value in a .reg file.
+struct Value {
+    text: String,
+    /// `hex(2):`, for a text with names of variables in it, such as `%USERPROFILE%`.
+    expands: bool,
+    /// Its line as it was.
+    line: String,
+}
+
+/// The value of one name in the text of a .reg file. A long one goes over several lines.
+fn value_of(file: &str, name: &str) -> Option<Value> {
+    let start = format!("\"{name}\"=").to_lowercase();
+    let mut lines = file.lines().map(str::trim_end);
+    let first = lines.find(|line| line.to_lowercase().starts_with(&start))?;
+    let mut line = first.to_owned();
+    while line.ends_with('\\') && line.contains("=hex") {
+        line.pop();
+        line.push_str(lines.next()?.trim_start());
+    }
+    let data = &line[start.len()..];
+    let (text, expands) = match data.strip_prefix("hex(2):") {
+        Some(hex) => {
+            let bytes = hex.split(',').filter(|byte| !byte.is_empty());
+            let bytes: Vec<u8> = bytes
+                .map(|byte| u8::from_str_radix(byte.trim(), 16))
+                .collect::<Result<_, _>>()
+                .ok()?;
+            let text = from_utf16le(&bytes);
+            (text.trim_end_matches('\0').to_owned(), true)
+        }
+        None => {
+            let quoted = data.strip_prefix('"')?.strip_suffix('"')?;
+            let mut text = String::new();
+            let mut chars = quoted.chars();
+            while let Some(c) = chars.next() {
+                text.push(if c == '\\' { chars.next()? } else { c });
+            }
+            (text, false)
+        }
+    };
+    Some(Value {
+        text,
+        expands,
+        line,
+    })
+}
+
+fn line_of(name: &str, text: &str, expands: bool) -> String {
+    if !expands {
+        let text = text.replace('\\', "\\\\").replace('"', "\\\"");
+        return format!("\"{name}\"=\"{text}\"");
+    }
+    let bytes = text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes);
+    let bytes: Vec<_> = bytes.map(|byte| format!("{byte:02x}")).collect();
+    format!("\"{name}\"=hex(2):{}", bytes.join(","))
+}
+
+/// What to import so that nothing leads into `temporary` any more. `before` and `now` are exports of
+/// the settings, and `inherited` is the PATH that the installer got. `None` if nothing has to change.
+fn restored(before: &str, now: &str, temporary: &str, inherited: &str) -> Option<String> {
+    let plain = |path: &str| {
+        let path = path.replace('/', "\\").to_lowercase();
+        path.trim_end_matches('\\').to_owned()
+    };
+    let temporary = plain(temporary);
+    let inside = |path: &str| plain(path).starts_with(&temporary);
+    let entries = |text: &str| -> Vec<String> {
+        let entries = text.split(';').filter(|entry| !entry.is_empty());
+        entries.map(str::to_owned).collect()
+    };
+    let mut lines = Vec::new();
+    for name in ["LIBCLANG_PATH", "CLANG_PATH"] {
+        if value_of(now, name).is_some_and(|value| inside(&value.text)) {
+            lines.push(match value_of(before, name) {
+                Some(old) => old.line,
+                None => format!("\"{name}\"=-"),
+            });
+        }
+    }
+    let path = value_of(now, "PATH");
+    if let Some(path) = path.filter(|path| entries(&path.text).iter().any(|e| inside(e))) {
+        let old = value_of(before, "PATH");
+        let mut kept = old.as_ref().map_or(Vec::new(), |old| entries(&old.text));
+        let known: Vec<_> = kept
+            .iter()
+            .chain(&entries(inherited))
+            .map(|e| plain(e))
+            .collect();
+        let added: Vec<_> = entries(&path.text)
+            .into_iter()
+            .filter(|entry| !inside(entry) && !known.contains(&plain(entry)))
+            .collect();
+        lines.push(match old {
+            Some(old) if added.is_empty() => old.line,
+            old => {
+                let expands = old.map_or(path.expands, |old| old.expands);
+                kept.extend(added);
+                match kept.is_empty() {
+                    true => "\"PATH\"=-".into(),
+                    false => line_of("PATH", &kept.join(";"), expands),
+                }
+            }
+        });
+    }
+    (!lines.is_empty()).then(|| {
+        format!(
+            "Windows Registry Editor Version 5.00\r\n\r\n[HKEY_CURRENT_USER\\Environment]\r\n{}\r\n",
+            lines.join("\r\n")
+        )
+    })
 }
 
 /// The one that this command installed, or else one in PATH, if it is the right version.
@@ -649,6 +802,10 @@ impl Work {
         // Left behind by one that was interrupted.
         for entry in fs::read_dir(tools).into_iter().flatten().flatten() {
             if entry.file_name().to_string_lossy().starts_with(NAME) {
+                // One that was stopped while espup ran may have left changed settings.
+                if cfg!(windows) && entry.path().join(UserSettings::FILE).is_file() {
+                    UserSettings(Some(entry.path())).restore()?;
+                }
                 let _ = fs::remove_dir_all(entry.path());
             }
         }
@@ -727,10 +884,16 @@ fn install_tool(home: &Path, name: &str, download: &Download) -> Result<(), Fail
         rename(&file, &program)?;
     }
     let folder = toolchain::tool_folder(home, name, &download.version);
+    links::mark(&new, name, &download.version, None, &download.address)?;
     if folder.exists() {
+        if !links::is_our_tool(&folder, name) {
+            return Err(Failure::failed(format!(
+                "{} is there, and Auris did not make it. Look what it is, and move it away",
+                folder.display()
+            )));
+        }
         // A broken one, or it would not be installed again.
-        fs::remove_dir_all(&folder)
-            .map_err(|e| Failure::failed(format!("cannot delete {}: {e}", folder.display())))?;
+        links::delete(&folder)?;
     }
     rename(&new, &folder)
 }
@@ -767,6 +930,46 @@ mod tests {
         "aarch64-unknown-linux-gnu",
         "x86_64-pc-windows-msvc",
     ];
+
+    /// As `reg export` writes it, and as espup may leave it.
+    #[test]
+    fn only_settings_that_lead_into_the_installation_change_back() {
+        const HEAD: &str =
+            "Windows Registry Editor Version 5.00\r\n\r\n[HKEY_CURRENT_USER\\Environment]\r\n";
+        let temporary = r"C:\Users\A\.auris\toolchains\.download-7";
+        let file = |lines: &[&str]| format!("{HEAD}{}\r\n", lines.join("\r\n"));
+        let back = |before: &str, now: &str| {
+            restored(before, now, temporary, r"C:\Windows;C:\Users\A\.cargo\bin")
+        };
+        let mine = line_of("Path", r"%USERPROFILE%\bin;D:\tools", true);
+        let old_clang = r#""LIBCLANG_PATH"="D:\\clang\\bin""#;
+        let before = file(&[&mine, old_clang]);
+        // Nothing of the installation is there, so whatever changed is somebody else's.
+        assert_eq!(back(&before, &file(&[r#""Path"="E:\\new""#])), None);
+
+        // espup has written the whole PATH of its own process, as plain text, and more.
+        let path = format!(
+            r"{temporary}\toolchains\auris\bin;%USERPROFILE%\bin;D:\tools;C:\Windows;C:\Users\A\.cargo\bin"
+        );
+        let clang = line_of("LIBCLANG_PATH", &format!(r"{temporary}\llvm"), false);
+        let new_clang = line_of("CLANG_PATH", &format!(r"{temporary}\llvm\clang.exe"), false);
+        let now = file(&[&line_of("PATH", &path, false), &clang, &new_clang]);
+        let expected = file(&[old_clang, r#""CLANG_PATH"=-"#, &mine]);
+        assert_eq!(back(&before, &now), Some(expected));
+
+        // What another program added in the meantime stays.
+        let now = file(&[
+            &line_of("PATH", &format!(r"{path};E:\new"), false),
+            old_clang,
+        ]);
+        let expected = file(&[&line_of("PATH", r"%USERPROFILE%\bin;D:\tools;E:\new", true)]);
+        assert_eq!(back(&before, &now), Some(expected));
+        let read = value_of(&before, "PATH").unwrap();
+        assert!(read.expands && read.text == r"%USERPROFILE%\bin;D:\tools");
+        // A long value goes over several lines.
+        let long = mine.replacen(",00,", ",00,\\\r\n  ", 2);
+        assert_eq!(value_of(&file(&[&long]), "path").unwrap().text, read.text);
+    }
 
     #[test]
     fn every_computer_has_every_file() {
@@ -900,6 +1103,8 @@ mod downloads {
             fs::create_dir_all(folder).unwrap();
             fs::write(folder.join("part"), "x").unwrap();
         }
+        // The mark says that it is one of Auris.
+        fs::write(broken.join(links::MARK), "").unwrap();
         fs::write(home.join("espflash"), PROGRAM).unwrap();
         let mut zip = Command::new("/usr/bin/python3");
         zip.args(["-I", "-m", "zipfile", "-c", "x.zip", "espflash"]);
@@ -910,6 +1115,14 @@ mod downloads {
         assert_eq!(run(&home, "espflash"), "works");
         assert_eq!(tools(&home), ["espflash-1.2.3"]);
         assert!(!broken.join("part").exists());
+        assert!(broken.join(links::MARK).is_file());
+        // Without the mark and with other files in it, somebody else made it.
+        fs::remove_file(broken.join(links::MARK)).unwrap();
+        fs::write(broken.join("notes"), "x").unwrap();
+        let file = download(serve(Some(zip.clone())), "x.zip", &zip);
+        let failure = install_tool(&home, "espflash", &file).unwrap_err();
+        assert!(failure.message().contains("Auris did not make it"));
+        assert!(broken.join("notes").is_file());
         fs::remove_dir_all(&home).unwrap();
     }
 

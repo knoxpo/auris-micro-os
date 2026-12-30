@@ -34,6 +34,12 @@ fn another_toolchain_esp_stays_as_it_is() {
     let computer = Computer::new("foreign");
     computer.compiler(ESP, OTHER, &["15.2.0_1"]);
     let before = computer.everything(ESP);
+    // The link of that installation to its libclang.
+    let link = computer.0.join("person/.espup/esp-clang");
+    fs::create_dir_all(link.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(computer.0.join(ESP), &link).unwrap();
+    fs::write(computer.0.join("person/.profile"), "mine").unwrap();
+    let person = computer.everything("person");
     let plan = computer.run("device", &["setup", "--dry-run"]);
     assert_ends(&plan, 0, "No toolchain that is there already changes");
     assert_ends(
@@ -66,8 +72,9 @@ fn another_toolchain_esp_stays_as_it_is() {
         names("home/toolchains"),
         ["esp32-1.100.0.0-gcc-16.1.0_20260609"]
     );
-    assert_eq!(names("home"), ["toolchains", "tools.lock"]);
-    assert!(!computer.has("person"));
+    assert_eq!(names("home"), ["rustup-names", "toolchains", "tools.lock"]);
+    assert_eq!(computer.read("home/rustup-names"), format!("{NAME}\n"));
+    assert_eq!(computer.everything("person"), person);
     assert_ends(
         &computer.run("device", &["setup", "--yes"]),
         0,
@@ -436,7 +443,7 @@ fn rustup_follows_a_choice_but_not_over_one_of_somebody_else() {
         0,
         "is used in this project, on this computer now",
     );
-    assert_eq!(overrides(), format!("{device}\t{NAME}   \n"));
+    assert_eq!(overrides(), format!("{device}\t{NAME}\n"));
     // The newest GCC counts, because a path names none. No path of a person is in the output of a build.
     assert_ends(
         &choose(&["esp32-compiler@../my compiler"]),
@@ -453,7 +460,7 @@ fn rustup_follows_a_choice_but_not_over_one_of_somebody_else() {
     assert_ends(&choose(&["esp32-compiler", "--reset"]), 0, "is gone");
     assert_eq!(overrides(), "");
 
-    let foreign = format!("{device}\tnightly   \n");
+    let foreign = format!("{device}\tnightly\n");
     fs::write(computer.0.join("rustup/overrides"), &foreign).unwrap();
     assert_ends(
         &choose(&["esp32-compiler@1.100.0.0"]),
@@ -462,6 +469,196 @@ fn rustup_follows_a_choice_but_not_over_one_of_somebody_else() {
     );
     assert_ends(&choose(&["esp32-compiler", "--reset"]), 0, "is gone");
     assert_eq!(overrides(), foreign);
+
+    // One that somebody has set with the very name that Auris would give stays too, and so does one that
+    // they set in place of the one of Auris.
+    computer.compiler(ESP, RUST, &[GCC]);
+    for theirs in ["esp", NAME] {
+        let set = format!("{device}\t{theirs}\n");
+        fs::write(computer.0.join("rustup/overrides"), &set).unwrap();
+        assert_ends(
+            &choose(&[&format!(
+                "esp32-compiler@{}",
+                if theirs == NAME { "1.100.0.0" } else { theirs }
+            )]),
+            0,
+            "is used",
+        );
+        assert_ends(&choose(&["esp32-compiler", "--reset"]), 0, "is gone");
+        assert_eq!(overrides(), set);
+    }
+    fs::write(computer.0.join("rustup/overrides"), "").unwrap();
+    assert_ends(&choose(&["esp32-compiler@1.100.0.0"]), 0, "is used");
+    let changed = format!("{device}\tesp\n");
+    fs::write(computer.0.join("rustup/overrides"), &changed).unwrap();
+    assert_ends(&choose(&["esp32-compiler", "--reset"]), 0, "is gone");
+    assert_eq!(overrides(), changed);
+}
+
+#[test]
+fn a_project_that_is_gone_does_not_hold_a_version() {
+    let computer = Computer::new("gone");
+    computer.compiler(OWN, RUST, &[GCC]);
+    fs::write(computer.0.join(OWN).join("auris-tool.toml"), "").unwrap();
+    computer.project("gone", NAME);
+    assert_ends(
+        &computer.run("gone", &["tools", "use", "esp32-compiler@1.100.0.0"]),
+        0,
+        "is used",
+    );
+    fs::remove_dir_all(computer.0.join("gone")).unwrap();
+    let remove = ["tools", "remove", "esp32-compiler@1.100.0.0", "--yes"];
+    let output = computer.run("device", &remove);
+    assert_ends(&output, 0, "but that folder is gone, so it does not count");
+    assert!(!computer.has(OWN));
+}
+
+#[test]
+fn removing_only_a_name_asks_and_looks_at_the_choices_too() {
+    let computer = Computer::new("name-only");
+    computer.compiler(ESP, RUST, &[GCC]);
+    assert_ends(&computer.run("device", &["setup", "--yes"]), 0, "leads to");
+    computer.project("lamp", NAME);
+    let used = ["tools", "use", "esp32-compiler@1.100.0.0"];
+    assert_ends(&computer.run("lamp", &used), 0, "is used");
+    let remove = ["tools", "remove", "esp32-compiler@1.100.0.0"];
+    for more in [&[][..], &["--yes"]] {
+        let output = computer.run("device", &[&remove[..], more].concat());
+        assert_ends(&output, 1, "this computer uses ESP32 compiler 1.100.0.0");
+        assert_eq!(computer.leads(NAME), computer.0.join(ESP));
+    }
+    let reset = ["tools", "use", "esp32-compiler", "--reset"];
+    assert_ends(&computer.run("lamp", &reset), 0, "is gone");
+    let output = computer.run("device", &remove);
+    assert_ends(
+        &output,
+        2,
+        "nothing was removed. Add --yes to delete the name",
+    );
+    assert_eq!(computer.leads(NAME), computer.0.join(ESP));
+    let output = computer.run("device", &[&remove[..], &["--yes"]].concat());
+    assert_ends(&output, 0, "Removed only the name");
+}
+
+/// A deletion that does not finish, as one that was interrupted.
+#[test]
+fn a_removal_that_stops_leaves_nothing_in_the_place_of_the_tool() {
+    use std::os::unix::fs::PermissionsExt;
+    let computer = Computer::new("stopped");
+    computer.compiler(OWN, RUST, &[GCC]);
+    fs::write(computer.0.join(OWN).join("auris-tool.toml"), "").unwrap();
+    // Nobody can delete what is in it.
+    let locked = |folder: &str, mode| {
+        let folder = computer.0.join(folder).join("locked");
+        if folder.is_dir() {
+            fs::set_permissions(folder, fs::Permissions::from_mode(mode)).unwrap();
+        }
+    };
+    fs::create_dir_all(computer.0.join(OWN).join("locked/inside")).unwrap();
+    locked(OWN, 0o500);
+    let remove = ["tools", "remove", "esp32-compiler@1.100.0.0", "--yes"];
+    let output = computer.run("device", &remove);
+    // For the next run of this test.
+    for entry in fs::read_dir(computer.0.join("home/toolchains")).unwrap() {
+        let name = entry.unwrap().file_name().into_string().unwrap();
+        locked(&format!("home/toolchains/{name}"), 0o700);
+    }
+    assert_ends(&output, 1, "cannot delete");
+    assert!(!computer.has(OWN));
+    assert_ends(
+        &computer.run("device", &["setup", "--yes"]),
+        0,
+        "Everything is installed",
+    );
+}
+
+#[test]
+fn an_espflash_that_somebody_put_there_is_not_deleted() {
+    let computer = Computer::new("espflash");
+    computer.espflash("home/tools/espflash-4.8.0/espflash", "4.8.0");
+    fs::write(computer.0.join("home/tools/espflash-4.8.0/notes"), "").unwrap();
+    let remove = ["tools", "remove", "espflash@4.8.0", "--yes"];
+    let output = computer.run("device", &remove);
+    assert_ends(&output, 1, "Auris did not install espflash 4.8.0");
+    assert!(computer.has("home/tools/espflash-4.8.0/notes"));
+    // As an older `auris` left it, and then with the mark.
+    fs::remove_file(computer.0.join("home/tools/espflash-4.8.0/notes")).unwrap();
+    assert_ends(&computer.run("device", &remove), 0, "Removed espflash");
+    computer.espflash("home/tools/espflash-4.8.0/espflash", "4.8.0");
+    fs::write(
+        computer.0.join("home/tools/espflash-4.8.0/auris-tool.toml"),
+        "",
+    )
+    .unwrap();
+    assert_ends(&computer.run("device", &remove), 0, "Removed espflash");
+}
+
+#[test]
+fn what_is_missing_is_named_with_its_version() {
+    let computer = Computer::new("missing");
+    computer.project("new", NAME);
+    for command in ["build", "doctor"] {
+        let output = computer.run("new", &[command]);
+        assert_ends(
+            &output,
+            1,
+            "the Rust compiler for the ESP32 1.100.0.0 with GCC 16.1.0_20260609 is not on this computer, named by the project. Run `auris setup`",
+        );
+        assert!(!text(&output).contains("'esp'"), "{}", text(&output));
+    }
+    // `setup` cannot make the name `esp`, so `doctor` must not say that it does.
+    computer.compiler(OWN, RUST, &[GCC]);
+    let pin = "`auris tools use --pin` writes the one of this Auris release into the project";
+    let output = computer.run("device", &["doctor"]);
+    assert!(text(&output).contains(pin), "{}", text(&output));
+    let output = computer.run("new", &["doctor"]);
+    assert!(
+        text(&output).contains("`auris setup` makes the name for it"),
+        "{}",
+        text(&output)
+    );
+}
+
+#[test]
+fn a_choice_says_what_it_leaves_open_and_waits_for_the_lock() {
+    let computer = Computer::new("says");
+    computer.compiler(OWN, RUST, &[GCC]);
+    computer.compiler("home/toolchains/esp32-1.99.0.0-gcc-15", OTHER, &["15"]);
+    let used = ["tools", "use", "esp32-compiler@1.99.0.0"];
+    let output = computer.run("device", &used);
+    assert_ends(
+        &output,
+        0,
+        "This version of Auris was tested only with 1.100.0.0 with GCC 16.1.0_20260609",
+    );
+    let output = computer.run("device", &["tools", "use", "--pin"]);
+    assert_ends(
+        &output,
+        0,
+        "On this computer, another choice wins for ESP32 compiler",
+    );
+    // A path of another espflash with the same version is another program all the same.
+    computer.espflash("mine", "4.7.0");
+    let used = ["tools", "use", "espflash@../mine"];
+    assert_ends(&computer.run("device", &used), 0, "");
+    let output = computer.run("device", &["doctor"]);
+    let line = "espflash          4.7.0, set on this computer for this project, by its path";
+    assert!(text(&output).contains(line), "{}", text(&output));
+
+    let lock = File::create(computer.0.join("home/tools.lock")).unwrap();
+    lock.lock().unwrap();
+    let mut chooser = computer.command("device", &["tools", "use", "espflash@../mine"]);
+    let mut chooser = chooser
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut said = chooser.stderr.take().unwrap();
+    let mut start = [0; 30];
+    said.read_exact(&mut start).unwrap();
+    assert_eq!(&start, b"Another `auris` is changing th");
+    lock.unlock().unwrap();
+    assert!(chooser.wait().unwrap().success());
 }
 
 #[test]

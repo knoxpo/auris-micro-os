@@ -22,6 +22,8 @@ pub const PREFIX: &str = "auris-esp32-";
 const GCC: &str = "-gcc-";
 pub const PIN_FILE: &str = "rust-toolchain.toml";
 const COMPUTER_FILE: &str = "tools.toml";
+/// In a list of where a version is chosen.
+pub const ALL_PROJECTS: &str = "all projects";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
@@ -160,6 +162,15 @@ impl Wanted {
         }
     }
 
+    /// `version`, `path` or `name`.
+    pub fn given_as(&self) -> &'static str {
+        match self {
+            Self::Version { .. } => "version",
+            Self::Path(_) => "path",
+            Self::Named(_) => "name",
+        }
+    }
+
     /// Only the version, and nothing about a path or a name, which can be private.
     pub fn number(&self) -> Option<&str> {
         match self {
@@ -202,9 +213,41 @@ impl By {
         }
     }
 
+    pub fn parse(id: &str) -> Option<Self> {
+        let all = [
+            Self::Environment,
+            Self::ComputerForProject,
+            Self::Computer,
+            Self::Project,
+            Self::Release,
+        ];
+        all.into_iter().find(|by| by.id() == id)
+    }
+
     pub fn is_override(self) -> bool {
         !matches!(self, Self::Project | Self::Release)
     }
+}
+
+/// Such as "set on this computer for all projects, by its path". Never the path or the name itself.
+pub fn who(tool: Tool, by: By, given_as: &str) -> String {
+    let who = match by {
+        By::Environment => format!("set by {}", tool.variable()),
+        By::ComputerForProject => "set on this computer for this project".into(),
+        By::Computer => "set on this computer for all projects".into(),
+        By::Project => "named by the project".into(),
+        By::Release => "from the Auris release".into(),
+    };
+    match given_as {
+        "path" => format!("{who}, by its path"),
+        "name" => format!("{who}, by its name in rustup"),
+        _ => who,
+    }
+}
+
+/// Whether the files of the project name a version of the compiler.
+pub fn is_pinned(folder: &Path) -> bool {
+    matches!(pin(Tool::Compiler, folder), Ok(Some(_)))
 }
 
 /// What counts for one tool.
@@ -220,13 +263,7 @@ pub struct Choice {
 impl Choice {
     /// Such as "set on this computer".
     pub fn who(&self) -> String {
-        match self.by {
-            By::Environment => format!("set by {}", self.tool.variable()),
-            By::ComputerForProject => "set on this computer for this project".into(),
-            By::Computer => "set on this computer for all projects".into(),
-            By::Project => "named by the project".into(),
-            By::Release => "from the Auris release".into(),
-        }
+        who(self.tool, self.by, self.wanted.given_as())
     }
 
     /// What to do if it is not there.
@@ -337,6 +374,8 @@ impl Tools {
 pub struct Computer {
     pub all: Tools,
     pub projects: Vec<(String, Tools)>,
+    /// The overrides of rustup that `auris tools use` has set itself: the folder and the name.
+    overrides: Vec<(String, String)>,
 }
 
 /// The same for each way to write the path of a folder.
@@ -397,9 +436,20 @@ impl Computer {
                             .push((folder.into(), tools(&place, item)?));
                     }
                 }
+                "rustup-overrides" => {
+                    let table = item
+                        .as_table_like()
+                        .ok_or("rustup-overrides has to be a table")?;
+                    for (folder, name) in table.iter() {
+                        let name = name
+                            .as_str()
+                            .ok_or("a rustup override has to be text in quotes")?;
+                        computer.overrides.push((folder.into(), name.into()));
+                    }
+                }
                 _ => {
                     return Err(format!(
-                        "{key} is unknown. It can have [all] and [projects]"
+                        "{key} is unknown. It can have [all], [projects] and [rustup-overrides]"
                     ));
                 }
             }
@@ -432,6 +482,25 @@ impl Computer {
         &mut projects[at].1
     }
 
+    /// The override of rustup for this folder that Auris set.
+    pub fn override_set(&self, folder: &Path) -> Option<&str> {
+        let folder = real(folder);
+        let found = self
+            .overrides
+            .iter()
+            .find(|(path, _)| real(Path::new(path)) == folder);
+        found.map(|(_, name)| name.as_str())
+    }
+
+    pub fn note_override(&mut self, folder: &Path, name: Option<String>) {
+        let folder = real(folder);
+        self.overrides
+            .retain(|(path, _)| real(Path::new(path)) != folder);
+        if let Some(name) = name {
+            self.overrides.push((folder.display().to_string(), name));
+        }
+    }
+
     fn text(&self) -> String {
         let mut text = String::from(
             "# What this computer uses in place of what a project names. `auris tools use` writes this\n# file again each time, without comments of your own.\nschema = 1\n",
@@ -441,6 +510,12 @@ impl Computer {
         for (name, tools) in [("all".to_owned(), &self.all)].into_iter().chain(projects) {
             if *tools != Tools::default() {
                 text += &format!("\n[{name}]\n{}", tools.lines());
+            }
+        }
+        if !self.overrides.is_empty() {
+            text += "\n# The overrides that Auris has set in rustup.\n[rustup-overrides]\n";
+            for (folder, name) in &self.overrides {
+                text += &format!("{} = {}\n", string(folder), string(name));
             }
         }
         text
@@ -466,7 +541,7 @@ impl Computer {
                     && (wanted.gcc().is_none() || gcc.is_none() || wanted.gcc() == gcc)
             })
         };
-        let all = fits(&self.all).then(|| "all projects".to_owned());
+        let all = fits(&self.all).then(|| ALL_PROJECTS.to_owned());
         let projects = self.projects.iter().filter(|(_, tools)| fits(tools));
         all.into_iter()
             .chain(projects.map(|(path, _)| path.clone()))
@@ -538,6 +613,7 @@ mod tests {
         let tools = computer.scope(Some(project));
         tools.set(Tool::Compiler, Some(versions("1.99.0.0", None)));
         tools.set(Tool::Espflash, Some(Wanted::Path("/opt/espflash".into())));
+        computer.note_override(project, Some("auris-esp32-1.99.0.0-gcc-15".into()));
         let again = Computer::parse(computer.text()).unwrap();
         assert_eq!(again, computer);
         assert_eq!(

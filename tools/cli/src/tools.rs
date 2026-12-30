@@ -9,9 +9,13 @@ use toml_edit::Document;
 
 use crate::{
     build,
-    choice::{self, By, Choice, Computer, PIN_FILE, PREFIX, TOOLS, Tool, Wanted, pin_file, real},
+    choice::{
+        self, ALL_PROJECTS, By, Choice, Computer, PIN_FILE, PREFIX, TOOLS, Tool, Wanted, pin_file,
+        real,
+    },
     commands::Options,
-    links, new,
+    links::{self, State},
+    new,
     output::{self, Failure, array, object, print_error, string},
     project, prompt, setup,
     toolchain::{self, Compiler, Espflash, exe, version, with_gcc},
@@ -217,7 +221,8 @@ fn espflashes() -> Result<Vec<There>, Failure> {
                 .to_str()?
                 .strip_prefix("espflash-")?
                 .to_owned();
-            Some(there(&name, folder, true))
+            let ours = links::is_our_tool(&folder, "espflash");
+            Some(there(&name, folder, ours))
         })
         .collect();
     if let Some(program) = toolchain::in_path("espflash") {
@@ -365,13 +370,12 @@ fn set(
     };
     let _lock = setup::lock(&toolchain::auris_home()?)?;
     let mut computer = Computer::read()?;
-    let before = computer.scope(folder).get(tool).cloned();
     computer.scope(folder).set(tool, Some(wanted.clone()));
     computer.write()?;
     let mut text = format!("{} {found} is used {} now", tool.title(), place(folder));
     if tool == Tool::Compiler {
         match folder {
-            Some(folder) => follow(folder, &wanted, before.as_ref(), &mut text)?,
+            Some(folder) => follow(folder, &wanted, &mut text)?,
             None => {
                 text += "\nCargo without `auris`, and editors, still use what each project names. rustup has no such choice for all projects";
             }
@@ -389,12 +393,7 @@ fn set(
 
 /// Makes Cargo without `auris` use the same compiler, with rustup's own override. One that somebody
 /// else has set stays.
-fn follow(
-    folder: &Path,
-    wanted: &Wanted,
-    before: Option<&Wanted>,
-    text: &mut String,
-) -> Result<(), Failure> {
+fn follow(folder: &Path, wanted: &Wanted, text: &mut String) -> Result<(), Failure> {
     let name = match wanted {
         Wanted::Named(name) => name.clone(),
         Wanted::Path(path) => {
@@ -410,32 +409,47 @@ fn follow(
             name
         }
     };
+    let mut computer = Computer::read()?;
+    let ours = computer.override_set(folder).map(str::to_owned);
     match links::override_of(folder)? {
-        Some(there) if there == name => {}
-        Some(there) if !is_from_auris(&there, before) => {
+        // It was there already, perhaps since before there was a choice.
+        Some(there) if there == name => {
+            if ours.as_ref() != Some(&there) {
+                computer.note_override(folder, None);
+                computer.write()?;
+            }
+        }
+        Some(there) if ours.as_ref() != Some(&there) => {
             *text += &format!(
                 "\nCargo without `auris` does not follow: rustup has the override {there} for this folder, and Auris did not set it"
             );
         }
-        _ => links::set_override(folder, &name)?,
+        _ => {
+            links::set_override(folder, &name)?;
+            computer.note_override(folder, Some(name));
+            computer.write()?;
+        }
     }
     Ok(())
-}
-
-/// Whether an override in rustup is one that `auris tools use` has set.
-fn is_from_auris(name: &str, before: Option<&Wanted>) -> bool {
-    links::is_our_name(name) || before == Some(&Wanted::Named(name.into()))
 }
 
 fn unset(tool: Tool, folder: Option<&Path>) -> Result<String, Failure> {
     let _lock = setup::lock(&toolchain::auris_home()?)?;
     let mut computer = Computer::read()?;
     let before = computer.scope(folder).get(tool).cloned();
+    let mut changed = before.is_some();
     if let (Tool::Compiler, Some(folder)) = (tool, folder)
-        && let Some(name) = links::override_of(folder)?
-        && is_from_auris(&name, before.as_ref())
+        && let Some(ours) = computer.override_set(folder).map(str::to_owned)
     {
-        links::unset_override(folder)?;
+        if links::override_of(folder)? == Some(ours) {
+            links::unset_override(folder)?;
+        }
+        computer.note_override(folder, None);
+        changed = true;
+    }
+    computer.scope(folder).set(tool, None);
+    if changed {
+        computer.write()?;
     }
     if before.is_none() {
         return Ok(format!(
@@ -444,8 +458,6 @@ fn unset(tool: Tool, folder: Option<&Path>) -> Result<String, Failure> {
             place(folder)
         ));
     }
-    computer.scope(folder).set(tool, None);
-    computer.write()?;
     Ok(format!(
         "The choice for {} is gone {}. What counts now: auris tools list",
         tool.title(),
@@ -602,43 +614,21 @@ pub fn remove(options: &Options, json: bool) -> Result<String, Failure> {
                 tool.id()
             )));
         }
-        (None, _) => return remove_name(tool, &wanted, &fitting, json),
+        (None, _) => return remove_name(options, tool, &wanted, &fitting, json),
     };
-    let uses = Computer::read()?.uses(tool, number, there.gcc.as_deref());
-    if !uses.is_empty() {
-        return Err(Failure::failed(format!(
-            "this computer uses {} for {}. End that first, with `auris tools use {} --reset`, or with --all too",
-            there.title(),
-            uses.join(", "),
-            tool.id()
-        )));
-    }
+    unused(there)?;
     let megabytes = size(&there.folder).div_ceil(1_000_000);
     let title = there.title();
-    if !options.has("--yes") {
-        if !prompt::allowed() {
-            return Err(Failure::usage(format!(
-                "nothing was removed. Add --yes to delete {title}, {megabytes} MB in {}",
-                there.folder.display()
-            )));
-        }
-        output::print(&format!(
-            "{title}, {megabytes} MB in {}\nA project may still name it. `auris setup` installs it again then.",
-            there.folder.display()
-        ));
-        let answers = [
-            (false, "No".into(), "keep it".into()),
-            (true, "Yes".into(), "delete this folder".into()),
-        ];
-        if !prompt::select("Delete it?", &answers, None)? {
-            return Err(Failure::failed("nothing was removed"));
-        }
-    }
+    agreed(
+        options,
+        &format!("{title}, {megabytes} MB in {}", there.folder.display()),
+        "A project may still name it. `auris setup` installs it again then.",
+        "delete this folder",
+    )?;
     for name in there.names.iter().filter(|name| links::is_our_name(name)) {
         links::remove(name, &there.folder)?;
     }
-    fs::remove_dir_all(&there.folder)
-        .map_err(|e| Failure::failed(format!("cannot delete {}: {e}", there.folder.display())))?;
+    links::delete(&there.folder)?;
     print_error("A project may still name this version. `auris setup` installs it again then");
     Ok(done(
         format!("Removed {title}, which had {megabytes} MB"),
@@ -646,8 +636,52 @@ pub fn remove(options: &Options, json: bool) -> Result<String, Failure> {
     ))
 }
 
+/// Refuses a version that this computer has chosen. A folder that is gone chooses nothing.
+fn unused(there: &There) -> Result<(), Failure> {
+    let uses = Computer::read()?.uses(there.tool, &there.number, there.gcc.as_deref());
+    let (uses, gone): (Vec<_>, Vec<_>) = uses
+        .into_iter()
+        .partition(|place| place == ALL_PROJECTS || Path::new(place).is_dir());
+    if !uses.is_empty() {
+        return Err(Failure::failed(format!(
+            "this computer uses {} for {}. End that first, with `auris tools use {} --reset`, or with --all too",
+            there.title(),
+            uses.join(", "),
+            there.tool.id()
+        )));
+    }
+    for folder in gone {
+        print_error(&format!(
+            "This computer chose it for {folder} too, but that folder is gone, so it does not count"
+        ));
+    }
+    Ok(())
+}
+
+/// A yes before something goes.
+fn agreed(options: &Options, what: &str, about: &str, then: &str) -> Result<(), Failure> {
+    if options.has("--yes") {
+        return Ok(());
+    }
+    if !prompt::allowed() {
+        return Err(Failure::usage(format!(
+            "nothing was removed. Add --yes to delete {what}"
+        )));
+    }
+    output::print(&format!("{what}\n{about}"));
+    let answers = [
+        (false, "No".into(), "keep it".into()),
+        (true, "Yes".into(), then.into()),
+    ];
+    match prompt::select("Delete it?", &answers, None)? {
+        true => Ok(()),
+        false => Err(Failure::failed("nothing was removed")),
+    }
+}
+
 /// If the version is somebody else's, only the name that Auris made for it can go.
 fn remove_name(
+    options: &Options,
     tool: Tool,
     wanted: &Wanted,
     fitting: &[&There],
@@ -655,8 +689,24 @@ fn remove_name(
 ) -> Result<String, Failure> {
     for there in fitting {
         for name in there.names.iter().filter(|name| name.starts_with(PREFIX)) {
+            if !matches!(
+                links::state(name, &there.folder)?,
+                State::Right | State::Old
+            ) {
+                continue;
+            }
+            unused(there)?;
+            let folder = there.folder.display();
+            agreed(
+                options,
+                &format!("the name {name} in rustup"),
+                &format!(
+                    "The compiler in {folder} is not from Auris, so it stays. A project that names this version needs `auris setup` then."
+                ),
+                "delete the name",
+            )?;
             if links::remove(name, &there.folder)? {
-                let folder = there.folder.display();
+                print_error("A project may name this version. `auris setup` makes the name again");
                 return Ok(done(
                     format!(
                         "Removed only the name {name} in rustup. The compiler in {folder} is not from Auris, so it stays"

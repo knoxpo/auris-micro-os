@@ -89,28 +89,52 @@
     if ($env:AURIS_UNINSTALL -eq '1') {
         Set-UserPath $bin $false
         # The compilers that `auris setup` installed, and their names in rustup. A folder counts only with
-        # the mark of Auris in it, and a name only if it is a link that Auris made. All others stay.
+        # the mark of Auris in it. A name counts if it is a link into this folder, or if this folder lists it
+        # and it leads where Auris makes links. Another AURIS_HOME and everybody else keep theirs.
         $rustup = if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { Join-Path $env:USERPROFILE '.rustup' }
         $names = Join-Path $rustup 'toolchains'
         $compilers = Join-Path $auris 'toolchains'
+        # AURIS_HOME can be a link, and a name can lead to the real folder.
+        $real = $compilers
+        if (Test-Path -LiteralPath $auris) {
+            $home_ = Get-Item -LiteralPath $auris -Force
+            if ($home_.LinkType) { $real = Join-Path "$($home_.Target)" 'toolchains' }
+        }
+        $listed = Join-Path $auris 'rustup-names'
+        $listed = @(if (Test-Path -LiteralPath $listed) { Get-Content -LiteralPath $listed })
+        # `auris setup` installs rustup without changing PATH.
+        $program = (Get-Command rustup -ErrorAction SilentlyContinue).Source
+        if (-not $program) {
+            $cargo = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
+            $candidate = Join-Path $cargo 'bin\rustup.exe'
+            if (Test-Path -LiteralPath $candidate) { $program = $candidate }
+        }
+        $removed = $false
         if (Test-Path -LiteralPath $names) {
             foreach ($link in @(Get-ChildItem -LiteralPath $names -Force | Where-Object { $_.Name -like 'auris-esp32-*' -or $_.Name -like 'auris-path-*' })) {
                 if (-not $link.LinkType) { continue }
                 $to = "$($link.Target)"
-                $own = $link.Name -like 'auris-path-*' -or $to -eq (Join-Path $names 'esp') -or
-                    $to.StartsWith("$compilers\", [StringComparison]::OrdinalIgnoreCase)
+                $own = $to.StartsWith("$compilers\", [StringComparison]::OrdinalIgnoreCase) -or
+                    $to.StartsWith("$real\", [StringComparison]::OrdinalIgnoreCase) -or
+                    ($listed -contains $link.Name -and ($link.Name -like 'auris-path-*' -or $to -eq (Join-Path $names 'esp')))
                 if (-not $own) { continue }
-                if (Get-Command rustup -ErrorAction SilentlyContinue) {
-                    foreach ($line in @(rustup override list)) {
+                if ($program) {
+                    foreach ($line in @(& $program override list)) {
                         $path, $name = $line -split "`t", 2
                         if ($name -and $name.Trim() -eq $link.Name) {
-                            rustup override unset --path ($path -replace ' \(not exist\)$', '') | Out-Null
+                            # rustup fills the path with spaces up to a width, and says so if the folder is gone.
+                            $path = $path.TrimEnd() -replace ' \((not exist|not a directory)\)$', ''
+                            & $program override unset --path $path.TrimEnd() | Out-Null
                         }
                     }
                 }
+                $removed = $true
                 # Only the link. Remove-Item in an old PowerShell can also empty the folder behind it.
                 [IO.Directory]::Delete($link.FullName, $false)
             }
+        }
+        if ($removed -and -not $program) {
+            Write-Host 'rustup was not found, so it may still name removed compilers for some folders. `rustup override list` shows those.'
         }
         if (Test-Path -LiteralPath $compilers) {
             Get-ChildItem -LiteralPath $compilers -Force |
@@ -118,14 +142,21 @@
                 ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force }
         }
         # What `auris setup` loaded into `tools`, and what this computer has chosen. All other files stay.
-        foreach ($path in 'bin\auris.exe', 'export-esp.sh', 'export-esp.ps1', 'tools.toml', 'tools.lock', 'shell.zsh', 'shell.bash') {
+        foreach ($path in 'bin\auris.exe', 'export-esp.sh', 'export-esp.ps1', 'tools.toml', 'tools.lock', 'rustup-names', 'shell.zsh', 'shell.bash') {
             $path = Join-Path $auris $path
             if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
         }
         $tools = Join-Path $auris 'tools'
         if (Test-Path -LiteralPath $tools) {
+            # A folder of espup or espflash counts with the mark of Auris in it, or with only the program, as
+            # an older Auris left it.
             Get-ChildItem -LiteralPath $tools -Force |
-                Where-Object { $_.Name -like 'espup-*' -or $_.Name -like 'espflash-*' -or $_.Name -like '.download-*' } |
+                Where-Object {
+                    $program = "$(($_.Name -split '-')[0]).exe"
+                    $_.Name -like '.download-*' -or (($_.Name -like 'espup-*' -or $_.Name -like 'espflash-*') -and
+                        ((Test-Path -LiteralPath (Join-Path $_.FullName 'auris-tool.toml')) -or
+                            -not (Get-ChildItem -LiteralPath $_.FullName -Force | Where-Object { $_.Name -ne $program })))
+                } |
                 ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force }
         }
         if (Test-Path -LiteralPath $bin) {

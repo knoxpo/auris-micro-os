@@ -48,7 +48,8 @@ This installs only that version, beside the others. No project uses it because o
 - Espressif's installer `espup` downloads that compiler. It trusts the address and compares no checksum. The files that `auris` downloads itself are compared with checksums.
 - If you have a toolchain named `esp` with the right version, it is used, and nothing is downloaded. Auris only gives it a second name in rustup.
 - If a toolchain that Auris did not make has the name that Auris needs, `auris setup` stops and leaves it alone.
-- On Windows, `espup` changes `PATH` and two more settings of your account. `auris setup` puts them back. That was not tried yet.
+- `espup` gets a temporary home folder, so your `~/.espup` stays as it is.
+- On Windows, `espup` changes `PATH` and two more settings of your account. `auris setup` takes that back, and leaves other changes as they are. If it is stopped in between, the next `auris setup` does it. None of this was tried on Windows yet.
 - If something can only be installed by hand, such as a C linker, the command names it and stops.
 
 ## Computers

@@ -70,12 +70,17 @@ both versions, because both make the image. It is long, but nobody has to type i
 These rules protect everything else:
 
 - Each folder holds a small file `auris-tool.toml` with name, versions, address and date. Auris changes or
-  deletes only a folder in `~/.auris` that has this file.
+  deletes only a folder in `~/.auris` that has this file. One exception: a folder of espflash or espup with
+  nothing but the program in it, which is how an older `auris` left it.
+- A folder gets another name before it is deleted. So a deletion that was stopped leaves nothing in the place of
+  the tool.
 - A folder gets its name only when it is complete. `espflash` does that today. For the compiler, espup gets a
   temporary `RUSTUP_HOME` inside `~/.auris`, and the finished folder is then moved.
 - A link in rustup is made only if the name is free, or if it already leads into `~/.auris`. Otherwise `setup` stops.
+  `~/.auris/rustup-names` lists the names that this `AURIS_HOME` made, so that uninstalling it takes no others.
 - espup runs in its temporary folder, with `RUSTUP_AUTO_INSTALL=0`. So no `rust-toolchain.toml` nearby counts, and rustup
-  installs nothing by itself.
+  installs nothing by itself. It also gets a home folder of its own there, because it keeps one link to its
+  libclang for each person, `~/.espup/esp-clang`, and replaces it on each install.
 - Auris keeps no file with settings for the shell. The one of espup goes into the temporary folder and is deleted with it.
   `scripts/env.sh` sets `PATH` from the chosen compiler, and loads no such file from the home folder.
 - One `setup` at a time. A second one waits for a lock file. Today it would delete the download of the first.
@@ -179,15 +184,18 @@ is often there by accident.
 After `@` comes a version if it starts with a digit, and a path if it has a slash or a backslash. Anything else is a
 toolchain in rustup, such as `esp32-compiler@esp`. All commands also have `--json`, `--no-input` and the usual exit codes.
 
-`remove` refuses what Auris did not install, and a version that an override names. It cannot know all projects, so it
-says that a project may still pin this version. `setup` brings it back. If the version is only a link to `esp`, only the link goes.
+`remove` refuses what Auris did not install, and a version that an override names. A project whose folder is gone
+does not count. It cannot know all projects, so it
+says that a project may still pin this version. `setup` brings it back. If the version is only a link to `esp`, only the link goes,
+after the same look at the overrides and the same yes.
 
 ## Plain `cargo build` and editors
 
 rustup reads `rust-toolchain.toml`, so Cargo and rust-analyzer find the pinned compiler by themselves.
 
 **The override too.** `auris tools use` in a project also sets rustup's own override for that folder, and `--reset` takes
-it away. It never replaces one that somebody else has set there, but says so. For a path, it first makes a link in rustup.
+it away. It never replaces one that somebody else has set there, but says so. It
+notes in `tools.toml` which override it set, and replaces or removes only that one. For a path, it first makes a link in rustup.
 
 **The linker.** Cargo finds the GCC only in `PATH`. With two versions, that can be the wrong one. rustc also looks in a
 folder inside its own toolchain, `lib/rustlib/<computer>/bin`. A short script there starts the GCC of the same version. It names
@@ -223,11 +231,11 @@ others can only read, and they run `auris tools use esp32-compiler@/opt/auris/to
 |---|---|
 | macOS on Apple silicon | Nothing |
 | Linux on x64 and arm64 | Nothing |
-| Windows on x64 | rustup links with a junction if links are not allowed. Until step 2, `setup` puts back the three values that espup changes in the registry |
+| Windows on x64 | rustup links with a junction if links are not allowed. Until step 2, `setup` takes back what espup writes into three values of the registry. It changes only what leads into its temporary folder. Not tried on Windows |
 | macOS on Intel, Windows on ARM | As today: no ESP32 compiler, or not chosen yet |
 
 **Uninstalling Auris** today leaves the compiler. Then it also removes the folders that have the file `auris-tool.toml`, and the
-links and overrides in rustup that lead to them. Deleting `~/.auris` by hand is worse. It also deletes private keys, and
+links and overrides in rustup that lead to them. Of the other links, it takes only those that `rustup-names` lists. Deleting `~/.auris` by hand is worse. It also deletes private keys, and
 leaves the links and overrides in rustup. A dead link alone harms nothing. **But an override that names one stops plain Cargo
 in that folder.** `rustup override list` shows them. `rustup override unset --path <folder>` removes one, also if the project is
 still there. `rustup override unset --nonexistent` is only for projects that are gone.

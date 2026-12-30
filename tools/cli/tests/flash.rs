@@ -356,13 +356,122 @@ fn an_older_build_names_the_tools_that_made_it() {
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     let text = said(&output);
     for part in [
-        "This build was made with esp32-compiler 1.100.0.0 with GCC 15.2.0_1, chosen by: computer",
-        "but the choice is 1.100.0.0 with GCC 16.1.0_20260609 now",
+        "This build was made with esp32-compiler 1.100.0.0 with GCC 15.2.0_1, set on this computer for all projects",
+        "The choice is 1.100.0.0 with GCC 16.1.0_20260609, from the Auris release now",
     ] {
         assert!(text.contains(part), "{text}");
     }
     let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(json["tools"][0]["gcc"], "15.2.0_1");
+}
+
+/// The same version of espflash from another place is another program, and it writes the board.
+#[test]
+fn an_override_that_came_after_the_build_is_named_before_the_board_is_written() {
+    let test = Test::new("later");
+    let note = fs::read_to_string(test.folder.join("target/auris/flash.json")).unwrap();
+    let tools = r#""tools":[{"name":"espflash","version":"4.7.0","gcc":null,"chosen_by":"release","given_as":"version","override":false,"tested":true}]}"#;
+    test.write(
+        "target/auris/flash.json",
+        &note.replacen('}', &format!(",{tools}"), 1),
+    );
+    let said = |output: &Output| String::from_utf8_lossy(&output.stderr).into_owned();
+    assert_eq!(said(&test.run(&["--no-build", "--dry-run"])), "");
+    let own = test.folder.join("bin/espflash");
+    let mut command = test.command(&["--no-build", "--dry-run"]);
+    let output = command.env("AURIS_ESPFLASH", &own).output().unwrap();
+    let text = said(&output);
+    let expected = "The choice is 4.7.0, set by AURIS_ESPFLASH, by its path now";
+    assert!(text.contains(expected), "{text}");
+    assert!(!text.contains(own.to_str().unwrap()), "{text}");
+}
+
+/// The file beside a release says what made it, and so does the last line of `ota sign`.
+#[test]
+fn a_signed_release_names_the_tools_of_its_build() {
+    let test = Test::new("signed-tools");
+    let note = fs::read_to_string(test.folder.join("target/auris/flash.json")).unwrap();
+    let ota = |args: &[&str]| {
+        let mut command = common::auris(&test.folder);
+        command.env("PATH", test.folder.join("bin"));
+        command.env("AURIS_HOME", test.folder.join("home"));
+        let output = command.arg("ota").args(args).output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    // It asks Git whether it would take the key, so it needs the usual PATH.
+    let key = common::auris(&test.folder)
+        .env("AURIS_HOME", test.folder.join("home"))
+        .args(["ota", "key", "flash-signed-tools"])
+        .output()
+        .unwrap();
+    assert!(key.status.success(), "{key:?}");
+    let file = test.folder.join("home/keys/flash-signed-tools.key");
+    let key = file.to_str().unwrap().to_owned();
+    for (changed, given_as, said) in [
+        (false, "version", "tool     espflash 4.7.0\n"),
+        (true, "version", "4.7.0, in place of the usual one"),
+        (true, "path", "4.7.0, another one, chosen by its path"),
+    ] {
+        let tools = format!(
+            r#"[{{"name":"espflash","version":"4.7.0","gcc":null,"given_as":"{given_as}","override":{changed}}}]"#
+        );
+        test.write(
+            "target/auris/flash.json",
+            &note.replacen('}', &format!(",\"tools\":{tools}}}"), 1),
+        );
+        let text = ota(&[
+            "sign",
+            "--product",
+            "device",
+            "--key",
+            key.as_str(),
+            "--no-build",
+            "--epoch",
+            "0",
+        ]) + "\n";
+        assert!(text.contains(said), "{text}");
+        let about = fs::read(test.folder.join("target/auris/device-0.1.0.tools.json")).unwrap();
+        let about: serde_json::Value = serde_json::from_slice(&about).unwrap();
+        let tools: serde_json::Value = serde_json::from_str(&tools).unwrap();
+        assert_eq!(about["tools"], tools);
+    }
+}
+
+/// Cargo does not see another GCC, so `auris` takes away what the earlier one has made.
+#[test]
+fn another_gcc_takes_away_what_was_compiled() {
+    let test = Test::new("other-gcc");
+    // The stand-in compiles nothing, so the build stops right after.
+    let build = || {
+        let mut command = common::auris(&test.folder);
+        command.env("PATH", test.folder.join("bin"));
+        command.env("AURIS_HOME", test.folder.join("home"));
+        let output = command.arg("build").output().unwrap();
+        let text = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(text.contains("it does not compile"), "{text}");
+        text
+    };
+    let marker = test.folder.join("target/xtensa-esp32-none-elf/marker");
+    let put = || {
+        fs::create_dir_all(marker.parent().unwrap()).unwrap();
+        fs::write(&marker, "").unwrap();
+    };
+    put();
+    let message = "so everything for the chip is built again";
+    assert!(build().contains(message));
+    assert!(!marker.exists());
+    put();
+    assert!(!build().contains(message));
+    assert!(marker.exists());
+    // The same version, but another file.
+    let gcc = "sysroot/xtensa-esp-elf/1/xtensa-esp-elf/bin/xtensa-esp32-elf-gcc";
+    common::program(
+        &test.folder.join(gcc),
+        &format!("{}\n# another", common::GCC),
+    );
+    assert!(build().contains("The compiler or its GCC is not the one of the last build"));
+    assert!(!marker.exists());
 }
 
 #[test]
