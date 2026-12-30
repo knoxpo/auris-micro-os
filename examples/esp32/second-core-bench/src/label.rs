@@ -89,7 +89,8 @@ pub fn check_code(flash: &mut Simulated) -> u32 {
         end: SIZE as u32,
     };
     let mut storage = Storage::open(flash, &Layout::new(region, SECTOR)).unwrap();
-    let mut pairing = Pairing::open(&mut storage, flash, 0, clear).unwrap();
+    let device = DeviceId::from_random(value("device")).unwrap();
+    let mut pairing = Pairing::open(&mut storage, flash, device, 0, clear).unwrap();
     let now = LONGEST_WAIT_MS;
     pairing.button(now);
     let phone = Candidate {
