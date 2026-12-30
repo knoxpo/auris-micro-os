@@ -32,8 +32,8 @@ DEEP SLEEP
   The bootloader checks the whole program at each wake-up. Without signed start.
 - Pins: any one of several to 3.3 V, one to ground, and two to ground beside one to 3.3 V. Each wakes the chip at
   once and is named. With the other level the chip sleeps on until its time.
-- A changed program does not take the kept data of another one. Damaged data is noticed. A program that is
-  damaged while the chip sleeps does not start, and the other slot does.
+- A changed program does not take the kept data of another one. A program that is damaged while the
+  chip sleeps does not start, and the other slot does. Damaged data was only tested on the computer, byte by byte.
 - No sleep on trial, and the version gets confirmed. No sleep during an update. No sleep during a write to flash
   and under a wake lock.
 - Off: nothing came for 20 seconds. The reset line brought the device back as after power on, with nothing kept.
