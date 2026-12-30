@@ -55,9 +55,17 @@ README.md
 
 `marketplace.toml` takes the place of the file `prefix`. `private = true` marks a private one.
 
+`owner/repo` is exactly two parts of letters, digits, `.`, `_` and `-`. No part is `.` or `..`, and none
+starts with `-`. Capital letters do not make another marketplace.
+
 `add` clones into `~/.auris/marketplaces/<owner>/<repo>` with the person's own `git`. `auris add` and
 `auris publish` pull that clone first, with `--ff-only`. Offline they say that the names may be old.
-`remove` deletes the clone and the settings. Projects and `Cargo.lock` stay as they are.
+If the pull fails for another reason, such as a rewritten history or a deleted repository, they stop and
+show what `git` says. `add` keeps the prefix, the address and `private`. If a pull brings other values,
+they stop too. The way out is `remove` and `add`, which shows the values again. A freed owner or
+repository name on a Git host may be taken by somebody else (general knowledge, not tried).
+
+`remove` deletes the settings, and the clone only of a marketplace in the list of added ones. Projects and `Cargo.lock` stay as they are.
 `~/auris-packages` and `AURIS_CHECKOUT` go away.
 
 ## Can Cargo read it straight from a Git host?
@@ -80,6 +88,9 @@ like the repository:
 | `registry = "acme"` with no settings | Failed: `registry index was not found in any configuration` |
 | An address that does not answer, with a `[patch]` that puts a folder in place of the package | **Failed.** Cargo still asks the address |
 | One crate name from two registries in one program | Built |
+| Settings that replace the official address, not yet one that exists, with a folder that has a false `auris-bh1750` | **Built the false one.** `Cargo.lock` shows the official address |
+| A table `[source.crates-io]` with `replace-with` a folder that has a false `itoa` | **Built the false one.** `Cargo.lock` shows crates.io |
+| Two tables for one address, or one with the address of crates.io | **Every `cargo build` tried failed,** also with no dependencies |
 
 With `knoxpo/auris-packages` itself, `curl` read `index/config.json` and `prefix` from
 `raw.githubusercontent.com`, and Cargo read its `config.json` and got 404 for `auris-device`, which is
@@ -113,15 +124,29 @@ needs no domain, but ties every package to GitHub for good. Also settle the word
 `auris add` writes `registry-index = "<address>"` and not `registry = "<name>"`, so a project builds on
 a new computer with plain `cargo`, with nothing added. The two light sensor packages already use it.
 
+## What `add` refuses
+
+The trials above show that these are not warnings. `add` checks them, and again after each pull.
+
+- **An address** that is not `https`, or is the official one, crates.io in any form, or that of another
+  added marketplace. `knoxpo/auris-packages` alone has the official one. An address outside the added
+  repository is shown, and `add` asks whether it is a domain of that owner. Auris cannot check the answer.
+- **A prefix** that is the same as, starts with, or is the start of another added one. Also `auris-`,
+  `crates-io-`, and one that starts the name of a crate that Auris itself brings, such as `embedded-`,
+  `esp-` or `critical-`. There is no central list, so a computer takes only one of two equal prefixes.
+  A prefix such as `serde-` passes, so the question shows the prefix and the address.
+
 ## Names
 
 - Each marketplace has one prefix: small letters, digits and `-`, ending in `-`. `auris-` belongs to
   `knoxpo/auris-packages`, which is built into Auris and cannot be removed.
-- `add` refuses a prefix that is the same as, starts with, or is the start of one already there.
-  There is no central list, so two strangers can choose the same one. A computer takes only one of them.
+- **A marketplace owns only the names with its prefix.** Other names in its index are ignored. This is
+  narrower than today, where the registry also owns every name in its index.
+- `auris add <name>` looks in the marketplace whose prefix fits, and else on crates.io. Today it looks in
+  the registry unless told otherwise.
 - **Dependency confusion.** `auris add`, `publish` and `build` refuse a package whose name has the
-  prefix of an added marketplace and comes from anywhere else, crates.io included. This is today's
-  rule, once for each prefix. Plain `cargo` and editors do not check it.
+  prefix of an added marketplace and comes from anywhere else, crates.io included. The crates that Auris
+  itself brings from crates.io are left out of this rule. Plain `cargo` and editors do not check it.
 - One program with the same crate name from two places is refused, because a board file names a driver
   by its crate name alone. Cargo itself would allow it.
 - **A dependency on another marketplace** is allowed. The index line names its address. `auris publish`
@@ -135,7 +160,8 @@ A build script or a macro of a package **runs on your computer** with your right
 runs nothing, and says before it asks:
 
 ```text
-Packages from acme/auris-packages can run code on this computer when they are built.
+acme/auris-packages has the names acme-... at sparse+https://.../index/
+Its packages can run code on this computer when they are built.
 Nobody at Auris checks them. Its owner can change what it offers at any time.
 ```
 
@@ -151,13 +177,17 @@ person's own login. `marketplace add` shows these lines and, after "yes", writes
 `~/.cargo/config.toml`:
 
 ```toml
-[source.acme]
+[source.auris-mp-1f3a9c]
 registry = "sparse+https://.../index/"
-replace-with = "acme-clone"
+replace-with = "auris-mp-1f3a9c-clone"
 
-[source.acme-clone]
+[source.auris-mp-1f3a9c-clone]
 local-registry = "/home/<you>/.auris/marketplaces/acme/auris-packages"
 ```
+
+The table names come from Auris, with a hash of the address, never from the prefix. `add` never
+overwrites a table, and refuses if one already has this address, for example a mirror. Then it runs one
+Cargo command, and takes its two tables out again if that fails.
 
 A public marketplace needs no such lines. Offline, a build works with the packages that this computer
 has fetched before (`cargo build --offline`). The same lines make a whole marketplace work offline.
@@ -168,7 +198,7 @@ has fetched before (`cargo build --offline`). The same lines make a whole market
 |---|---|---|
 | 1 | The address of the official marketplace answers. `marketplace.toml` in `auris-packages`. The new word in `publish` of `auris-device` and the two drivers | An empty `CARGO_HOME` without settings reads the real address |
 | 2 | Publish `auris-device` and `auris-bh1750`, by the owner | A second computer adds the driver and builds, with plain `cargo` |
-| 3 | `auris marketplace add`, `list`, `remove` | Tests with local repositories cover each refusal, and `remove` leaves the Cargo settings as before `add` |
+| 3 | `auris marketplace add`, `list`, `remove` | Tests with local repositories cover each refusal and both broken settings, and `remove` leaves the Cargo settings as before `add` |
 | 4 | `auris add` with every added marketplace, writing `registry-index`. For `cargo add`, Auris gives Cargo the name in a variable and then changes the line. Not tried | A project from it builds with an empty `CARGO_HOME` and no settings |
 | 5 | The name checks in `add`, `publish`, `build` for every prefix | `scripts/registry_test.sh` has two marketplaces, a dependency between them, and a clash that is refused |
 | 6 | Private ones | A project builds from a private clone with `--offline` |
@@ -191,6 +221,7 @@ form `owner/repo`.
 | 2 | What does `publish = [...]` say for the official one? | `auris` |
 | 3 | What may others use as an address? | The raw address by default, their own domain if they declare one |
 | 4 | `registry-index` in projects, or a name in `.cargo/config.toml` of each project? | `registry-index`. It is one place, and Cargo writes it into packages itself. It is not the usual way to write a dependency, so a test should watch each new Cargo |
-| 5 | Must a marketplace have a prefix of its own? | Yes, and `auris-` is reserved |
+| 5 | Must a marketplace have a prefix of its own? Which are refused? | Yes. Refused: `auris-`, `crates-io-` and the starts of what Auris brings |
 | 6 | May a package depend on another marketplace? | Yes, shown and asked in `auris add` |
 | 7 | May Auris write into `~/.cargo/config.toml` for a private one? | Yes, only those two tables, after "yes" |
+| 8 | May a marketplace have names outside its prefix? | No |
