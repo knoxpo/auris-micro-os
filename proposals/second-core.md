@@ -582,7 +582,8 @@ for the other's report, and each missing check of a call from core 1.
 - **A time put together wrongly.** `second-core-test` moves the clock over the wrap of its lower half while both cores read it, 12 times in the emulator. A version that
   does not look at the upper half again was noticed there, but by only one wrong time on each core. So the proof is a test on the computer: it uses the real function that puts the halves together, with every way in which the other core can copy the time between its reads.
 - **The wait until the cache of core 1 is idle**, and the second start of the watchdog in a crash. The emulator has neither the wait nor that watchdog. The board has both, but no test there takes them away to see what happens.
-- **The repair of fault 3.15.** It is off there.
+- **The repair of fault 3.15.** It is off there. On the board, the test measures on both cores how long the repair holds them, and fails if a
+  core does not get its time alone. A run without the wait of core 0, and one without the wait of core 1, failed there.
 
 **On the board**, `second-core-test` runs all of its checks, and `second-core-bench` has the rest of the rows for step 1:
 
@@ -621,7 +622,7 @@ advertisements of others and dropped none. No phone looked at what it sent.
 | 2 | The lock is fair for a core that waits masked: it never waits for two sections | Every order of steps, by a small search of our own | No | Yes, longest wait measured |
 | 2 | Nobody waits for ever: a waiting core is parked while the turn is its own, a handler wants the lock that its thread waits for, and a kernel call with several steps from inside a section | Every order of steps | No | `stress-test` |
 | 1 | The clock never jumps while both read it, also where the lower half wraps | Every way to copy it between two reads | Yes, but it hits the moment only now and then | Yes, 50,000 wraps |
-| 1 | No signal between cores gets lost (fault 3.16) | | No | Yes, 10 million, with other traffic on the same registers |
+| 1 | No signal between cores gets lost (fault 3.16) | | No | Yes, 10 million, with other traffic on the same registers. Core 1 does not use them, so not the fault itself |
 | 1 | Fault 3.15: try to provoke it, with code and constants of both cores in the same cache set, then with the repair | | No | Yes |
 | 1 | Flash written while core 1 runs from flash. The contents and the program stay right | | Only the order of steps | Yes, 1,000 erases |
 | 1 | A core that does not park ends in a panic with that reason | | Yes | Yes |
