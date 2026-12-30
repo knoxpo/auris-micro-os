@@ -155,7 +155,7 @@ A program without the table holds nothing of it.
 |---|---|
 | The rules: each kind of jump, sources that disagree, drift, damaged data, a year with both changes of summer time | Tests on the computer |
 | The time from `auris flash`, `auris monitor`, `auris shell` and `auris time set`, a stand-in for a network, a restart, a crash, and that no wait notices | In the emulator, except `auris flash`, which only a board can show |
-| `auris time set` with a signed release: the right key, a wrong one, a command that is sent twice, held back or kept for another session, a wrong time, and releases without a clock or a shell | In the emulator, with `scripts/shell_test.sh emulator time`. **Not run on the ESP32** |
+| `auris time set` with a signed release: the right key, a wrong one, a command that is sent twice, held back or kept for another session, a wrong time, and releases without a clock or a shell | In the emulator and on the ESP32, with `scripts/shell_test.sh emulator time` and `board time` |
 | The time over the cable in a development build, and how it goes on through light and deep sleep | On the ESP32, with `scripts/clock_test.sh board` |
 | That the time is unknown after the reset line | On the ESP32 |
 | **Power that goes away, and a whole day** | **Not tested** |

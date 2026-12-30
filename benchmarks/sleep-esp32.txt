@@ -32,6 +32,16 @@ AFTER A LATER CHANGE, commit da2293c93774: a command of the shell holds a wake l
 - scripts/schedule_test.sh board and scripts/clock_test.sh board: NOT RUN AGAIN TO THE END. The USB adapter went
   away once more, so they stopped without a result. Both passed before this change, and in the emulator after it.
 
+WITH THE SIGNED TIME, commit 037f348, the same board, later on 30 December 2026. The Mac did not sleep.
+scripts/shell_test.sh board time                  all passed, 38 checks
+scripts/clock_test.sh board                       all passed, 67 checks
+scripts/schedule_test.sh board                    all passed, 45 checks
+scripts/shell_test.sh board                       all passed, 208 checks
+scripts/update_test.sh board shell                all passed, 54 checks
+scripts/run.sh hello 10                           ran, and stays on the board
+A signed time counted as right within 1,259 ms. One that was held back for 12 s counted as within 16,322 ms.
+The sleep and light sleep tests did not run again after the signed time.
+
 WHY OUTPUT WAS LOST. This was found later in the log of the computer, a Mac. Nobody tried it again on purpose.
 - In the log: the lid was closed from 09:14:39 to 09:16:03, and the computer slept for these 84 s.
   An explanation that fits: a computer that sleeps reads nothing. In 84 s the device wakes about 17 times, once each
