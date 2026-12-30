@@ -69,9 +69,10 @@ Device = Emulator if sys.argv[1] == "emulator" else Board
 real = sys.argv[1] == "board"
 
 
-def watch(name, seconds, done, ask=None, then=None):
+def watch(name, seconds, done, ask=None, then=None, quiet=False):
     """The lines with the time at which each began to arrive, until `done(line)` says so. `ask` is a text
-    after which it sends a request of an update. `then(device)` comes after the last line."""
+    after which it sends a request of an update. `then(device)` comes after the last line.
+    `quiet` is for a run in which some checks cannot pass."""
     print(f"\n== {name}", flush=True)
     device = Device(f"{sys.argv[2]}/{name}/all.img")
     lines, rest, began, end = [], b"", None, time.monotonic() + seconds
@@ -89,7 +90,8 @@ def watch(name, seconds, done, ask=None, then=None):
                 line, rest = rest.decode(), b""
                 lines.append((began, line))
                 began = None
-                print(line, flush=True)
+                if not quiet:
+                    print(line, flush=True)
                 if ask and ask in line:
                     device.write(encode(HELLO, 1))
                 if done(line):
@@ -230,9 +232,9 @@ if os.path.exists(f"{sys.argv[2]}/trial"):
     trial()
     update()
 if not real:
-    lines = watch("real", 60, lambda line: "still awake" in line)
+    # The steps that need sleep fail here. Only a crash counts, and what it says at the end.
+    lines = watch("real", 60, lambda line: "still awake" in line, quiet=True)
     check("still awake: Emulator" in lines[-1][1], "without pretending, it says that the emulator cannot sleep")
-    # The steps that need sleep fail here. Only a crash counts.
     check(not test_log.crashes("\n".join(line for _, line in lines).encode()), "real: no crash and no other restart")
 what = "on the ESP32" if real else "pretended sleep in the emulator, not hardware"
 print(f"\nsleep, {what}: " + ("FAILED: " + "; ".join(failed) if failed else "all passed"))
