@@ -47,3 +47,18 @@ pub async fn blink(mut lamp: board::lamp::Device) {
     let done = lamp.turn(true).await;
     println!("{done:?}");
 }
+
+/// No board of this program has a light sensor, so this is only compiled. `examples/light.rs` runs it.
+#[allow(dead_code)]
+mod light_sensor {
+    use auris::println;
+
+    use auris::device::{light_sensor::v1::LightSensor, wait};
+
+    fn show(mut room: impl LightSensor) {
+        match wait(room.measure_light()) {
+            Ok(light) => println!("{} mlx, {:?}", light.value.millilux, light.quality),
+            Err(error) => println!("no light value: {error:?}"),
+        }
+    }
+}

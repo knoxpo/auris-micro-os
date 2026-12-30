@@ -115,9 +115,9 @@ fn show(mut room: impl LightSensor) {
         Err(error) => println!("no light value: {error:?}"),
     }
 }
-
-show(board.room.in_thread(&cx));
 ```
+
+A program gives it the sensor of the board file, with `show(board.room.in_thread(&cx))`.
 
 - A value is in thousandths of a lux. `quality` says `AtLeast` at the end of the range, `AtMost` for what cannot be told from darkness, and `Uncertain` for a value in doubt.
 - What a part can measure differs. `light_limits()` says where its range ends and how long a value takes.
