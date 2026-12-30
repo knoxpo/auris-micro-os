@@ -10,6 +10,7 @@ use crate::{
     output::{array, object, string},
     packages::Package,
     program::{Kind, Program, Symbol, crate_of},
+    release_shell,
     toolchain::REGIONS,
 };
 
@@ -37,6 +38,17 @@ pub struct Report {
     pub extras: Vec<Found>,
     /// What made it, as JSON.
     tools: String,
+    /// None for a program without one.
+    pub shell: Option<Shell>,
+}
+
+/// The shell of the program.
+pub struct Shell {
+    pub kind: auris_shell::Kind,
+    /// Whether the built-in commands that change something are there.
+    pub control: bool,
+    /// Whether the owner of a key can set the time with a command.
+    pub time: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -71,6 +83,19 @@ type Fields = Vec<(&'static str, String)>;
 
 fn strings(list: &[String]) -> String {
     array(list.iter().map(|s| string(s)))
+}
+
+impl Shell {
+    /// The names of the groups. Those that somebody chooses are as in `auris.toml`.
+    fn groups(&self) -> impl Iterator<Item = &'static str> {
+        [
+            ("look", true),
+            ("control", self.control),
+            ("time", self.time),
+        ]
+        .into_iter()
+        .filter_map(|(name, is_there)| is_there.then_some(name))
+    }
 }
 
 impl Budget {
@@ -196,6 +221,7 @@ impl Report {
             drivers,
             extras,
             tools,
+            shell: None,
         }
     }
 
@@ -259,6 +285,16 @@ impl Report {
             ("drivers", array(drivers)),
             ("optional_code", array(extras)),
             ("tools", self.tools.clone()),
+            (
+                "shell",
+                self.shell.as_ref().map_or("null".into(), |shell| {
+                    let groups = shell.groups().map(string);
+                    object(&[
+                        ("kind", string(release_shell::word(Some(shell.kind)))),
+                        ("built_in_commands", array(groups)),
+                    ])
+                }),
+            ),
         ]
     }
 
@@ -409,6 +445,14 @@ impl Report {
                 out,
                 "  Compiled, but the linker kept nothing of them: {}",
                 names.join(", ")
+            );
+        }
+        if let Some(shell) = &self.shell {
+            let _ = writeln!(
+                out,
+                "\nShell\n  {}\n  built-in commands: {}, beside those of the program",
+                release_shell::text(Some(shell.kind)).unwrap_or_default(),
+                shell.groups().collect::<Vec<_>>().join(" and ")
             );
         }
         out.trim_end().into()
@@ -604,6 +648,7 @@ mod tests {
                 region("iram", 0x4008_0400, 127 * 1024),
             ],
             stack_least: 8192,
+            kept: 0,
             code: vec![
                 code(0, "auris_kernel", 250),
                 code(4, "auris_kernel", 500),
@@ -627,7 +672,9 @@ mod tests {
         let board = Board {
             buses: Vec::new(),
             devices: Vec::new(),
+            clock: None,
             power: None,
+            sleep: None,
         };
         let sizes = vec![Budget {
             name: "program".into(),
@@ -706,7 +753,7 @@ mod tests {
         for (value, expected) in [
             (
                 &json,
-                "budgets drivers largest_in_flash largest_in_memory main_stack_bytes memory optional_code packages padding_bytes schema stacks tools unnamed_flash_bytes",
+                "budgets drivers largest_in_flash largest_in_memory main_stack_bytes memory optional_code packages padding_bytes schema shell stacks tools unnamed_flash_bytes",
             ),
             (&json["budgets"][0], "bytes limit_bytes name ok"),
             (

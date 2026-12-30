@@ -64,26 +64,57 @@ pub fn over_cable(cx: ThreadCx, product: &Product, ready: fn() -> Result<(), Not
     run(cx, product, ready, |_, _| ())
 }
 
-/// The same with the shell beside it, in this one thread. The stack is [`STACK`] too.
+/// The same with the shell beside it, in this one thread. The stack is [`STACK`] too. `commands` are those
+/// of the program, as for `shell::over_cable`. While one runs, no update goes on. In a release with
+/// `release = "off"`, this is [`over_cable`].
 #[cfg(feature = "shell")]
+#[cfg_attr(feature = "shell-signed", inline(always))]
 pub fn with_shell(
     cx: ThreadCx,
     product: &Product,
     ready: fn() -> Result<(), NotReady>,
     access: &crate::shell::Access,
+    commands: &'static auris_shell::Commands,
 ) -> ! {
-    let mut shell = auris_shell::Shell::new(access.product);
-    run(cx, product, ready, |cx, input| {
-        crate::shell::take(&mut shell, cx, input);
+    #[cfg(feature = "shell-off")]
+    {
+        let _ = (access, commands);
+        over_cable(cx, product, ready)
+    }
+    #[cfg(not(feature = "shell-off"))]
+    {
+        crate::shell::answers::look_for_keys(access);
+        beside_shell(cx, product, ready, access, commands)
+    }
+}
+
+#[cfg(all(feature = "shell", not(feature = "shell-off")))]
+fn beside_shell(
+    cx: ThreadCx,
+    product: &Product,
+    ready: fn() -> Result<(), NotReady>,
+    access: &crate::shell::Access,
+    commands: &'static auris_shell::Commands,
+) -> ! {
+    if cfg!(feature = "shell-signed") && access.has_only(product.keys) {
+        println!("nobody can use the shell: each of its keys is also one for updates");
+    }
+    let mut shell = crate::shell::answers::Running::new(access, product.keys, commands);
+    run(cx, product, ready, |cx, input| match input {
+        Some(input) => shell.take(cx, input),
+        #[cfg(feature = "clock")]
+        None => shell.turn(cx),
+        #[cfg(not(feature = "clock"))]
+        None => {}
     })
 }
 
-/// `beside` gets everything that arrives, also the requests of updates.
+/// `beside` gets everything that arrives, also the requests of updates. In between, it gets nothing.
 fn run(
     cx: ThreadCx,
     product: &Product,
     ready: fn() -> Result<(), NotReady>,
-    mut beside: impl FnMut(&ThreadCx, &Input),
+    mut beside: impl FnMut(&ThreadCx, Option<&Input>),
 ) -> ! {
     let Some(running) = running_slot() else {
         println!("this program runs from no slot, so it takes no updates");
@@ -119,9 +150,10 @@ fn run(
     let mut service = Service::new();
     let mut selected: Option<Instant> = None;
     loop {
+        beside(&cx, None);
         // After each request, the restart and less urgent threads get their turn.
         cable.read(&cx, |input| {
-            beside(&cx, &input);
+            beside(&cx, Some(&input));
             let Input::Frame(frame) = input else {
                 return true;
             };
@@ -135,12 +167,22 @@ fn run(
                 while !Console::send_together(reply) {}
             };
             service.take(&frame, &device, &mut flash, pause, ready, send);
+            #[cfg(feature = "sleep")]
+            if asked {
+                crate::sleep::note_update();
+            }
             !asked
         });
+        #[cfg(feature = "sleep")]
+        if service.is_selected() {
+            crate::sleep::note_update();
+        }
         if !service.is_selected() {
             selected = None;
         } else if cx.now() - *selected.get_or_insert(cx.now()) > BEFORE_RESTART && ready().is_ok() {
             println!("restarting with the new version");
+            #[cfg(feature = "clock")]
+            crate::clock::last_save(None);
             Console::flush();
             watchdog::reset()
         }

@@ -1,6 +1,6 @@
 ---
 description: The scripts for checks, board tests, benchmarks and the emulator.
-branch: main
+branch: phase/5-packages-and-power
 code:
   - README.md
   - scripts/check.sh
@@ -10,6 +10,9 @@ code:
   - scripts/update_test.sh
   - scripts/update_line.py
   - scripts/shell_test.sh
+  - scripts/sleep_test.sh
+  - scripts/light_sleep_test.sh
+  - scripts/clock_test.sh
   - scripts/log_test.sh
   - scripts/power_cuts.py
   - scripts/cut_points.py
@@ -32,8 +35,13 @@ code:
 | `scripts/recovery_test.sh signed-start` | Sends an unsigned and then a signed program to a bootloader with [signed start](../ota/signed-start.md), in the emulator |
 | `scripts/signed_start_test.sh` | [Signed start](../ota/signed-start.md) on and off, and the secure boot of an emulated chip, with programs and bootloaders that are signed, unsigned, changed or signed with another key. The fuses are a file. It has no mode for a board |
 | `scripts/update_test.sh emulator signed-start` | [Sends updates](#updates-over-the-cable) to a program behind a bootloader with signed start on, in the emulator. The last one is not signed for the start and is refused there |
-| `scripts/update_test.sh emulator shell` | The same updates, but the first version has a [shell](../sdk/shell.md) in the thread of the updates. Before that, `auris ota sign` has to refuse it |
-| `scripts/shell_test.sh emulator` | Sends commands to the [shell](../sdk/shell.md) of `shell-test` with [`auris shell`](../cli/shell.md), in frames, and as somebody types them, with cut frames and noise. It restarts the device, also while a version is on trial. It also prints what the shell takes |
+| `scripts/update_test.sh emulator shell` | The same updates, with a [shell](../sdk/shell.md) in the thread of the updates. The first version has an open one, and `auris ota sign` has to refuse it. The releases run only what is signed |
+| `scripts/shell_test.sh emulator` | Sends commands to the [shell](../sdk/shell.md) of `shell-test` with [`auris shell`](../cli/shell.md), in frames, and as somebody types them, with cut frames and noise. Some of them belong to the program, and one takes longer than 15 seconds. It restarts the device, also while a version is on trial. Then the same with `apps`, where two apps have a `level`, and with `--app`. Then with a [release](../sdk/shell.md#in-a-release): signatures that are changed, recorded, repeated, foreign or made for an update run nothing. The emulator has no ADC, so the program only pretends to have random numbers there. And with a release without a shell. At last, [`auris time set`](../cli/time.md#a-release) with a release: the right key and a wrong one, a time that is sent twice, held back or out of range, and releases without a clock or a shell. It also prints what the shell takes |
+| `scripts/shell_test.sh emulator time` | Only that last part, in about a minute |
+| `scripts/sleep_test.sh emulator` | [Deep sleep](../sdk/sleep.md) as far as the emulator can show it. It cannot sleep, so a restart takes that place: wake-ups by time, kept data, a trial, an update, and a program that is damaged meanwhile. About 5 minutes |
+| `scripts/light_sleep_test.sh emulator` | [Light sleep](../sdk/light-sleep.md) as far as the emulator can show it. It cannot sleep, so waiting takes that place, and the clock stands still meanwhile: deadlines, the clock, wake locks, an interrupt, the supervisor, a trial, and `auris inspect power`. No pin wakes anything there. About 3 minutes |
+| `scripts/clock_test.sh emulator` | [The time of day](../sdk/clock.md): unknown at first, set by `auris time set`, `auris monitor` and `auris inspect power`, a stand-in for a network, wrong sources, a restart, a crash, and sleep as far as the emulator can show it. It also checks that no other thread waits longer. The emulator never loses its power, and drift does not show there. About 4 minutes |
+| `scripts/schedule_test.sh emulator` | [Sleep by itself](../sdk/sleep-schedules.md) as far as the emulator can show it, with waiting and a restart in place of sleep: the time without use, a lock, waking at noon, three nights of one minute with the clock moved forward and back, and `auris inspect power`. No pin wakes anything there. About 8 minutes |
 | `scripts/shell_test.sh size` | Only builds, and prints what the shell takes |
 | `scripts/log_test.sh emulator` | Compares what [`auris monitor`](../cli/monitor.md#log-messages) shows of the [log](../sdk/log.md) with what `log-test` has written: from threads and an interrupt handler, too many at once, and with wrong or missing texts. Three panics are made on purpose: before anything ran, right after messages, and with a damaged log |
 | `scripts/log_test.sh size` | Only builds, and compares 20 messages as a log, as text, and without them |
@@ -51,6 +59,8 @@ code:
 
 [`auris flash`](../cli/flash.md) is different: it leaves settings, crash records and factory data alone.
 
+**The computer must stay awake during a test, with its lid open.** While it sleeps it reads nothing, and the USB adapter can go away.
+
 | Command | What it does |
 |---|---|
 | `scripts/run.sh hello 10` | Runs an example and shows its output for 10 seconds |
@@ -66,8 +76,12 @@ code:
 | `scripts/update_test.sh board` | Signs updates and [sends them over the cable](#updates-over-the-cable) |
 | `scripts/update_test.sh board load`, `scripts/update_test.sh board resets 5` | [Measures, floods and resets](#updates-under-load-and-with-resets) the board during updates |
 | `scripts/update_test.sh board cuts` | [Cuts the real power](#real-power-cuts), with a person who pulls the cable |
-| `scripts/shell_test.sh board`, `scripts/update_test.sh board shell` | The [shell](../sdk/shell.md), alone and beside updates. They need nobody at the board, and the last line says if all passed. The first one ends after at most 15 minutes. Both write the bootloader and slot A, and the second one also erases slot B and all settings. Nobody has run these on a board yet |
+| `scripts/shell_test.sh board`, `scripts/update_test.sh board shell` | The [shell](../sdk/shell.md), alone and beside updates. They need nobody at the board, and the last line says if all passed. The first one ends after at most 30 minutes, writes nine programs one after the other, and leaves the last one on the board. That is `shell-test` with a clock, as a release without a shell. `scripts/shell_test.sh board time` runs only the last three, for [the time of a release](../cli/time.md#a-release). **Nobody has run that part on a board yet.** Both write the bootloader and slot A, and the second one also erases slot B and all settings. Without that part, both [passed on the ESP32](../../../../../benchmarks/shell-joined-esp32.txt) in `micro`. Only there can the first one show that a program can read voltages while the shell takes random numbers from the ADC |
 | `scripts/log_test.sh board` | The [log](../sdk/log.md) on the ESP32, with the cycles that a message takes. It needs nobody at the board, and ends after at most 3 minutes. It writes the bootloader and slot A, and leaves crash records. It [passed](../../../../../benchmarks/log-and-update-points-esp32.txt) in `micro` |
+| `scripts/sleep_test.sh board`, `scripts/sleep_test.sh board night` | [Deep sleep](../sdk/sleep.md) by time by a pin and by the reset line, for about 25 minutes or 8 hours. **Nobody has run them with `night` yet.** They need nobody at the board and no wires, and the last line says if all passed. They write the bootloader, both slots and the slot choice |
+| `scripts/light_sleep_test.sh board`, `scripts/light_sleep_test.sh board night` | [Light sleep](../sdk/light-sleep.md) for about 15 minutes or 8 hours: deadlines, the clock against that of the computer, a button that a resistor inside the chip plays, waking over the cable, a version on trial, and the watchdogs. **Nobody has run them with `night` yet.** They need nobody at the board and no wires, and the last line says if all passed. They write the bootloader, slot A and the slot choice |
+| `scripts/clock_test.sh board`, `scripts/clock_test.sh board night` | [The time of day](../sdk/clock.md) for about 5 minutes or 8 hours, compared with the clock of the computer. **Nobody has run them with `night` yet.** They need nobody at the board and no wires, and the last line says if all passed. They write the bootloader, slot A and the slot choice, and erase the crash records |
+| `scripts/schedule_test.sh board`, `scripts/schedule_test.sh board night` | [Sleep by itself](../sdk/sleep-schedules.md) for about 12 minutes, or with a night of 8 hours after that, compared with the clock of the computer. **Nobody has run them with `night` yet.** They need nobody at the board and no wires, and the last line says if all passed. They write the bootloader, slot A and the slot choice |
 | `scripts/recovery_test.sh board` | Damages every slot and [recovers](../ota/recovery.md) with `auris ota recover`. It prints how long the bootloader needs until it waits |
 | `scripts/signed_start_board.sh` | [Signed start](../ota/signed-start.md) on and off, and four programs that it takes or refuses. Erases slot A, changes no fuse, and ends with signed start off |
 | `scripts/run.sh supervisor-test 60 "supervisor tests done"` | Stops checking in, loops and hangs on purpose, and restarts three times |
@@ -143,7 +157,9 @@ It ends with `update tests done, all passed` and exit code 0, or with `update te
 
 On the board, it first writes the bootloader, the slot choice and slot A as `run.sh` does, and all in there is lost. The updates erase slot A, slot B, the slot choice and the progress of updates, in each profile. It also writes zeros over all settings, so the first start has to prepare them. Crash records stay, and the versions 0.0.3 and 0.0.4 add one each. The security epoch in the settings ends at 2. The board is left with 0.0.1 in slot A.
 
-Nano has one slot, so there the script stops. On a very busy computer, the emulator is slower than the time that `auris ota install` waits. Then a check fails although nothing is wrong, and the script has to run again.
+Nano has one slot, so there the script stops.
+
+The emulator needs about [ten times as long as the ESP32](../../../../../benchmarks/update-test-emulator.txt) for the check of a signature, and more on a busy computer. After four seconds, `auris` sends the release again, and that costs the device another check. So before each command, the script waits until the device has answered everything. It also measures how fast the device runs, and waits if the computer is too busy. It says so, and waits for ten minutes at most in one run. After that it goes on, and a check can fail although nothing is wrong. The tests [with resets and cuts](#updates-under-load-and-with-resets) do not wait like this.
 
 ### Updates under load and with resets
 
@@ -237,7 +253,7 @@ An erase takes 20 ms, and a write less than 1 ms. So the test makes a write long
 
 In all of these, a small write is not the whole write of a real update, which stores all its bytes at once. After each end, the version that fits the point has to start, in the right state, and the settings must not be damaged. Then the same update has to go through, and the new version is read from flash and compared with its release. If the write was over before the watchdog came, the script says `missed`, checks what is left all the same, and tries again with half the time.
 
-`pull` does the same with real power, at the points that no real cut has met for sure: 3, 4, 5, 6, 9, 10 and 11. That is **7 pulls**, about a minute each. A list such as `4,5,6` after the command takes others. At the end, it says what each cut meets. **At 3 that is no write, and at 9, 10 and 11 seldom a bit that changes.** So these 7 pulls do not show a cut in the middle of each real write.
+`pull` does the same with real power, at the points that no real cut has met for sure: 3, 4, 5, 6, 9, 10 and 11. That is **7 pulls**, about a minute each. A list such as `4,5,6` after the command takes others. At the end, it says what each cut meets. **At 3 that is no write, and at 9, 10 and 11 seldom a bit that changes.** So these 7 pulls do not show a cut in the middle of each real write. They [passed on the ESP32](../../../../../benchmarks/power-pulls-at-points-esp32.txt) in `micro`.
 
 1. Hold the USB cable at the board. Nothing else may give it power. Lines for you start with `>>>`.
 2. Wait for `PULL THE CABLE NOW`. There is no countdown. The device waits, or goes on until you pull.

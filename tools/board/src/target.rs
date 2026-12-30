@@ -33,6 +33,10 @@ pub struct Pins {
     pub adc_glitch: Vec<u8>,
     /// First and last pin of each group in which only one pin can use edge interrupts.
     pub edge_groups: Vec<[u8; 2]>,
+    /// Pins that can wake the chip from deep sleep.
+    pub deep_sleep_wake: Vec<u8>,
+    /// Pins whose output can keep its level in deep sleep.
+    pub deep_sleep_hold: Vec<u8>,
     /// With what the pin decides at a reset.
     pub strapping: Vec<(u8, String)>,
 }
@@ -111,6 +115,8 @@ fn pins(section: &Section) -> Result<Pins, Problem> {
         "adc2",
         "adc_glitch",
         "edge_groups",
+        "deep_sleep_wake",
+        "deep_sleep_hold",
         "strapping",
     ])?;
     let available = section.pins("available")?;
@@ -140,6 +146,8 @@ fn pins(section: &Section) -> Result<Pins, Problem> {
         adc1: some("adc1")?,
         adc2: some("adc2")?,
         adc_glitch: some("adc_glitch")?,
+        deep_sleep_wake: some("deep_sleep_wake")?,
+        deep_sleep_hold: some("deep_sleep_hold")?,
         edge_groups: section.pin_ranges("edge_groups")?,
         strapping: strapping.collect::<Result<_, _>>()?,
         available,

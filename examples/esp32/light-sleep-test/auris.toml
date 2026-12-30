@@ -1,0 +1,8 @@
+schema = 1
+
+[app]
+profile = "micro"
+board = "boards/light-sleep.toml"
+
+[services.sleep]
+mode = "light"

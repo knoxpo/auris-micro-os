@@ -1,0 +1,11 @@
+schema = 1
+
+[app]
+profile = "micro"
+board = "boards/button.toml"
+
+# After light sleep the program goes on where it was. With mode = "deep" it starts from its top, and the rest stays
+# as it is.
+[services.sleep]
+mode = "light"
+after = "5min"

@@ -22,6 +22,8 @@ code: [tools/cli/src/main.rs, tools/cli/src/output.rs, tools/cli/src/port.rs]
 | `auris board check`, `auris board init` | [Checks](../boards/checks.md) a board file, and starts a new one |
 | `auris inspect pins`, `auris inspect memory` | Shows the wiring of the project, and what takes its flash and memory |
 | [`auris inspect crashes`](crashes.md) | Reads the crash records from the board |
+| [`auris inspect power`](power.md) | Asks the running device how it sleeps, what keeps it awake, and its time |
+| [`auris time set`](time.md), [`auris time zone`](time.md#auris-time-zone) | Gives the device the time of this computer, and finds the line of a time zone |
 | `auris explain` | Explains the code of a check, or why something is in the program |
 | [`auris add`](add.md) | Adds a package to the project, after showing what it brings |
 | [`auris publish`](publish.md) | Puts a package into a private registry |

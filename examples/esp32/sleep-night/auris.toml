@@ -1,0 +1,15 @@
+schema = 1
+
+[app]
+profile = "micro"
+board = "boards/panel.toml"
+
+# `auris time zone Europe/Berlin` prints this line.
+[services.clock]
+time_zone = "CET-1CEST,M3.5.0,M10.5.0/3"
+
+# Whoever presses the button at night can use the device. After a minute without use it goes off again.
+[services.sleep]
+mode = "deep"
+off_at = "22:00"
+on_at = "07:00"

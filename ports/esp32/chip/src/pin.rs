@@ -328,7 +328,9 @@ mod registers {
                 reg::write(self.of(EDGE_CLEAR), self.bit());
                 if let Some(edge) = edge {
                     for other in group {
-                        let used = reg::read(register(other)) & EDGE_KIND != 0;
+                        let used = reg::read(register(other)) & EDGE_KIND;
+                        // Interrupts by a level do not disturb anything.
+                        let used = (RISING..=BOTH).contains(&used);
                         assert!(!used, "pin {other} already watches for edges");
                     }
                     reg::write(
@@ -347,6 +349,25 @@ mod registers {
         unsafe { reg::write(register + 12 * group, pins) };
     }
 
+    /// As [`outputs_off`], but leaves out the pins in `keep`, one bit each. Then it calls `hold` with each
+    /// output.
+    #[cfg(feature = "sleep")]
+    pub(crate) fn outputs_for_sleep(keep: u64, hold: impl Fn(Pin)) {
+        for (level, groups) in OFF.iter().enumerate() {
+            for (group, pins) in groups.iter().enumerate() {
+                let pins = pins.load(Relaxed);
+                for number in (0..32).filter(|number| pins >> number & 1 != 0) {
+                    let pin = Pin(32 * group as u8 + number);
+                    if keep >> pin.0 & 1 == 0 {
+                        pin.set(level == 1);
+                        pin.leave_peripheral();
+                    }
+                    hold(pin);
+                }
+            }
+        }
+    }
+
     /// Drops the edges of these pins, one bit each, that nobody has taken yet.
     pub(crate) fn forget_edges(pins: u64) {
         // SAFETY: clears nothing but these edges.
@@ -362,6 +383,73 @@ mod registers {
         let (low, high) = unsafe { (reg::read(EDGES[0]), reg::read(EDGES[1])) };
         pins & (u64::from(high) << 32 | u64::from(low))
     }
+
+    const RISING: u32 = (Edge::Rising as u32) << 7;
+    const BOTH: u32 = (Edge::Both as u32) << 7;
+
+    #[cfg(feature = "light-sleep")]
+    mod levels {
+        use super::*;
+
+        const LOW: u32 = 4 << 7;
+        const HIGH: u32 = 5 << 7;
+        const WAKES: u32 = 1 << 10;
+        /// The input of the serial line. No program gets it as a pin.
+        pub const CABLE: Pin = Pin(3);
+
+        impl Pin {
+            /// Raises `Source::PINS` and wakes the chip from light sleep as soon as the pin has this level,
+            /// and as long as it does. The handler has to end that with [`ignore`](Self::ignore).
+            pub fn await_level(self, high: bool) {
+                let register = INTERRUPT + 4 * usize::from(self.0);
+                let level = if high { HIGH } else { LOW };
+                // SAFETY: this register only belongs to this pin.
+                cpu::masked(|| unsafe {
+                    let open_drain = reg::read(register) & OPEN_DRAIN;
+                    reg::write(register, open_drain | WAKES | level | INTERRUPT_CORE_0);
+                });
+            }
+
+            /// Whether somebody waits for a level of this pin.
+            pub fn is_awaited(self) -> bool {
+                // SAFETY: reading changes nothing.
+                let set_up = unsafe { reg::read(INTERRUPT + 4 * usize::from(self.0)) };
+                set_up & WAKES != 0
+            }
+
+            /// Ends [`await_level`](Self::await_level).
+            pub fn ignore(self) {
+                self.watch(None);
+            }
+        }
+
+        /// The pins that have the level somebody waits for, one bit each. Ends [`Pin::await_level`] for them.
+        /// The handler of `Source::PINS` must call this, or it comes again at once.
+        pub fn take_levels() -> u64 {
+            let pins = waiting_edges(u64::MAX);
+            for pin in (0..40).filter(|pin| pins >> pin & 1 != 0) {
+                Pin(pin).ignore();
+            }
+            pins
+        }
+
+        /// The pins that had the level somebody waits for, one bit each, also if they have lost it since then. Ends
+        /// nothing. The chip notes that only while its clock runs, so a signal that was over before it woke is
+        /// not in it.
+        pub fn seen_levels() -> u64 {
+            waiting_edges(u64::MAX)
+        }
+
+        /// Whether a pin watches for edges. Light sleep would miss them.
+        pub fn any_edges() -> bool {
+            // SAFETY: reading changes nothing.
+            let kind = |pin: usize| unsafe { reg::read(INTERRUPT + 4 * pin) } & EDGE_KIND;
+            (0..40).any(|pin| (RISING..=BOTH).contains(&kind(pin)))
+        }
+    }
+
+    #[cfg(feature = "light-sleep")]
+    pub use levels::{CABLE, any_edges, seen_levels, take_levels};
 
     /// The pins that saw an edge since the last call, one bit each. The handler of
     /// `Source::PINS` must call this, or it comes again at once.
@@ -429,6 +517,9 @@ mod registers {
             };
             following.fetch_or(self.bit(), Relaxed);
             self.follow(signal);
+            // As in `Output::new`: deep sleep held it at the level for off.
+            #[cfg(feature = "sleep")]
+            crate::sleep::let_go(self);
         }
 
         /// Makes it an input that a peripheral listens to, as this signal. It has a pull-up, so that a
@@ -458,8 +549,12 @@ mod registers {
     }
 }
 
+#[cfg(all(target_arch = "xtensa", feature = "sleep"))]
+pub(crate) use registers::outputs_for_sleep;
 #[cfg(target_arch = "xtensa")]
 pub use registers::take_edges;
+#[cfg(all(target_arch = "xtensa", feature = "light-sleep"))]
+pub use registers::{CABLE, any_edges, seen_levels, take_levels};
 #[cfg(target_arch = "xtensa")]
 pub(crate) use registers::{INVERTED, feed_level, forget_edges, waiting_edges};
 
@@ -500,7 +595,15 @@ mod traits {
         /// As [`Pin::input`] does.
         pub fn new(pin: Pin, pull: Pull) -> Self {
             pin.input(pull);
+            #[cfg(feature = "sleep")]
+            crate::sleep::let_go(pin);
             Self(pin)
+        }
+
+        /// Which pin it is, to wake the chip by it.
+        #[cfg(feature = "sleep")]
+        pub fn number(&self) -> u8 {
+            self.0.number()
         }
     }
 
@@ -529,6 +632,9 @@ mod traits {
         pub fn new(pin: Pin, high: bool) -> Self {
             pin.output(high);
             pin.remember_off(high);
+            // Only now, so that a level which was held in deep sleep does not change in between.
+            #[cfg(feature = "sleep")]
+            crate::sleep::let_go(pin);
             Self(pin)
         }
     }

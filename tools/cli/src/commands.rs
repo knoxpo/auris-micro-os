@@ -2,8 +2,8 @@
 //! from this one table.
 
 use crate::{
-    IS_RELEASE, add, build, completion, crashes, doctor, explain, flash, inspect, monitor, new,
-    ota, output::Failure, publish, recover, setup, shell, start_key, tools, wiring,
+    IS_RELEASE, add, build, clock, completion, crashes, doctor, explain, flash, inspect, monitor,
+    new, ota, output::Failure, publish, recover, setup, shell, start_key, tools, wiring,
 };
 
 pub struct Command {
@@ -37,6 +37,11 @@ const LOCKED: Flag = flag(
     "",
     "fail if Cargo.lock would change. For automatic builds",
 );
+const RELEASE: Flag = flag(
+    "--release",
+    "",
+    "make a release. auris.toml says what it does with a shell: signed or off",
+);
 const PORT: Flag = flag(
     "--port",
     "<PORT>",
@@ -65,16 +70,20 @@ const LOG_TEXTS: Flag = flag(
 );
 
 /// The first word of the commands that have two, and what they are about.
-pub const GROUPS: [(&str, &str); 4] = [
+pub const GROUPS: [(&str, &str); 5] = [
     ("board", "Check a board file, or start a new one"),
     (
         "inspect",
-        "Show the pins, the memory or the crashes of a project",
+        "Show the pins, the memory, the crashes or the sleep of a project",
     ),
     ("ota", "Sign an update and send it, or recover a device"),
     (
         "tools",
         "Show, choose or remove versions of the compiler and espflash",
+    ),
+    (
+        "time",
+        "Set the time of a device, or find the line of a time zone",
     ),
 ];
 
@@ -127,7 +136,7 @@ Compiles the project in the current folder and its bootloader, checks them, and 
 target/auris/flash.bin, which holds the start of flash with both. It reports how much flash
 and memory they take, what is in the program and why, and also writes that to
 target/auris/report.json.",
-        options: &[LOCKED],
+        options: &[RELEASE, LOCKED],
         example: "auris build --locked",
         run: build::run,
     },
@@ -148,6 +157,7 @@ project. Without --signed-start, it stays on or off as it is on the board.",
                 "<on|off>",
                 "turn signed start on or off. On needs a key from `auris start-key`",
             ),
+            RELEASE,
             flag("--no-build", "", "write the result of the last build"),
             flag(
                 "--dry-run",
@@ -196,11 +206,29 @@ Log messages of `auris::log` get their texts from the last builds of the project
         word: "<command>",
         details: "\
 Asks the running device, without a restart: which threads there are, how much of their stacks
-they used, what the last crashes left. The program needs the feature `shell` of Auris.
+they used, what the last crashes left. The program needs the feature `shell` of Auris, and can
+bring commands of its own.
 With <command>, in quotes if it has several words, it runs only that one. Then the exit code is
 0 if it worked, 1 if the device says no, 2 for a command or arguments that do not exist, and 3
-if no shell answers or nobody knows if the command ran.",
-        options: &[PORT],
+if no shell answers, the time is over, or nobody knows if the command ran.",
+        options: &[
+            PORT,
+            flag(
+                "--app",
+                "<NAME>",
+                "only this app: its commands, without its name, and what it prints",
+            ),
+            flag(
+                "--timeout",
+                "<N>",
+                "wait this many seconds for the end of <command>, and not 60",
+            ),
+            flag(
+                "--key",
+                "<FILE>",
+                "signs for the shell of a release, and not ~/.auris/keys/<program>-shell.key",
+            ),
+        ],
         example: "auris shell \"priority 1 5\"",
         run: shell::run,
     },
@@ -269,6 +297,29 @@ on trial, that ends the trial, and the old version comes back.",
         options: &[PORT],
         example: "auris inspect crashes",
         run: crashes::run,
+    },
+    Command {
+        name: "inspect power",
+        about: "Show how the device sleeps, and what keeps it awake",
+        word: "",
+        details: "\
+Asks the program that runs on the board: how it sleeps, how long it slept, what woke it, how
+late a deadline was at most, and which wake locks are held. With `[services.clock]` it also shows
+the time, and the device gets that of this computer. It changes nothing else. The program needs the
+feature `shell` of Auris. The question itself keeps the device awake for 30 seconds. A release
+answers only the owner of a key, and gets no time from this command.
+
+A device in deep sleep does not answer. Then this command ends with exit code 3.",
+        options: &[
+            PORT,
+            flag(
+                "--key",
+                "<FILE>",
+                "signs for the shell of a release, and not ~/.auris/keys/<program>-shell.key",
+            ),
+        ],
+        example: "auris inspect power",
+        run: shell::power,
     },
     Command {
         name: "ota key",
@@ -367,6 +418,7 @@ writes only slot A, checks the SHA-256, and starts the program. It cannot check 
 anybody with the cable can do this. After a break, the same command goes on where it stopped.",
         options: &[
             PORT,
+            RELEASE,
             flag("--no-build", "", "send the result of the last build"),
             LOCKED,
         ],
@@ -386,6 +438,38 @@ off. Needs the program openssl. No key is ever overwritten.",
         options: &[],
         example: "auris start-key",
         run: start_key::run,
+    },
+    Command {
+        name: "time set",
+        about: "Give the device the time of this computer",
+        word: "",
+        details: "\
+Sends the time to the program that runs on the board, without a restart, and shows what the device
+did with it. `auris flash`, `auris monitor` and `auris shell` do this by themselves, so it is only
+for a device that runs already. The program needs `[services.clock]` in auris.toml, and the shell or
+a thread that calls `clock::over_cable`. A release takes the time only with this command, only
+in its shell, and only from the owner of a key.",
+        options: &[
+            PORT,
+            flag(
+                "--key",
+                "<FILE>",
+                "signs for the shell of a release, and not ~/.auris/keys/<program>-shell.key",
+            ),
+        ],
+        example: "auris time set",
+        run: clock::set,
+    },
+    Command {
+        name: "time zone",
+        about: "Print the time zone line for auris.toml",
+        word: "<place>",
+        details: "\
+Prints the line for a place such as Europe/Berlin, with its rule for summer time, from the database
+of this computer. Without <place>, it takes the time zone of this computer. It changes no file.",
+        options: &[],
+        example: "auris time zone Asia/Kolkata",
+        run: clock::zone,
     },
     Command {
         name: "explain",
@@ -890,7 +974,7 @@ mod tests {
             ),
             (
                 "inspect --json",
-                "Use `auris inspect pins` or `auris inspect memory` or `auris inspect crashes`",
+                "Use `auris inspect pins` or `auris inspect memory` or `auris inspect crashes` or `auris inspect power`",
             ),
             (
                 "board chek",

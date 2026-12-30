@@ -23,6 +23,8 @@ Restarts the board and shows its output at 115200 baud, until you press Ctrl-C.
 | `--log-texts <PATH>` | The file or folder with the texts of [log messages](#log-messages) |
 | `--json` | Prints one JSON object for each line, and one at the end |
 
+If the device asks for [the time](../sdk/clock.md), it gets the one of this computer. That happens at each start of a program with `[services.clock]`. The question is not text, so it is not shown.
+
 ## The full screen
 
 ```bash

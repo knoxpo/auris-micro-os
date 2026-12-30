@@ -56,6 +56,6 @@ The [reference](reference/power.md) has every call. [All rules](../../../../../d
 
 ## What is tested
 
-The [`power` example](../../../../../examples/esp32/power/src/main.rs) ran in the emulator and [on the ESP32](../../../../../benchmarks/phase-5-esp32.txt), for a battery and for mains. **No real battery was connected, and no voltage was compared with a multimeter.** The program that takes updates and asks this service passes [its test](../contributing/scripts.md#updates-and-the-power-service) in the emulator, on mains, with a made-up voltage and without a battery. It did not run on the ESP32 yet.
+The [`power` example](../../../../../examples/esp32/power/src/main.rs) ran in the emulator and [on the ESP32](../../../../../benchmarks/phase-5-esp32.txt), for a battery and for mains. **No real battery was connected, and no voltage was compared with a multimeter.** The program that takes updates and asks this service passes [its test](../contributing/scripts.md#updates-and-the-power-service) in the emulator and [on the ESP32](../../../../../benchmarks/log-and-update-points-esp32.txt), on mains, with a made-up voltage and without a battery.
 
 It never says how full a battery is, because the voltage alone does not tell.

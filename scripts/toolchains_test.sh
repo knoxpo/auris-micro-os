@@ -177,6 +177,16 @@ forget with_c
 build with_c
 images with_c | diff "$work/second" - || fail "a clean build gives another image"
 echo "   the same image"
+# A report compiles into the same target folder as a build. After one with another GCC, the old one is back,
+# with its file as it was, and the next build must not take what that other one has made.
+gcc=${gcc/15.2.0_1/15.3.0_1}
+mv "$gcc" "$work/gcc-as-before"
+call_itself "$gcc" "$XTENSA_GCC_VERSION" 15.3.0_1
+in_project with_c inspect memory >"$work/report.log" 2>&1 || { cat "$work/report.log"; fail "inspect memory"; }
+mv -f "$work/gcc-as-before" "$gcc"
+build with_c
+images with_c | diff "$work/second" - || fail "after a report with another GCC, its C code is in the image"
+echo "   the same image after a report with another GCC"
 
 echo "8. Uninstalling takes away what is from Auris, and nothing else"
 in_project new tools use "esp32-compiler@$XTENSA_VERSION" >/dev/null 2>&1

@@ -145,6 +145,9 @@ impl embedded_hal::i2c::I2c for ThreadBus<'_> {
             *first == self.shared,
             "two different buses on one controller"
         );
+        // Its clock stops in sleep. Every transfer has a time limit, which is far shorter.
+        #[cfg(feature = "sleep")]
+        let _awake = crate::awake::Awake::for_system("i2c", 1_000);
         i2c.transaction_with(address, operations, &mut Sleep(self.cx))
     }
 }

@@ -159,6 +159,13 @@ impl Watch {
         }
     }
 
+    /// The device was in a long sleep, in which no thread could run. All of them have their whole limit again.
+    pub fn slept(&mut self, now: Instant) {
+        for thread in self.supervisor.threads {
+            thread.last.store(milliseconds(now), Relaxed);
+        }
+    }
+
     /// The bootloader knows now that this version works, so the trial is over.
     pub fn confirmed(&mut self) {
         self.trial = None;

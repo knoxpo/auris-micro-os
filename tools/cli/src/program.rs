@@ -14,6 +14,8 @@ pub struct Program {
     pub regions: Vec<Region>,
     /// The main stack gets what is left of the main data RAM, but at least this.
     pub stack_least: usize,
+    /// Bytes that are marked with `#[auris::kept]`.
+    pub kept: usize,
     /// Every piece of code.
     pub code: Vec<Code>,
 }
@@ -75,6 +77,7 @@ pub struct Code {
 const REGION: &str = "_region_";
 const REGION_SIZE: &str = "_size";
 const STACK_LEAST: &str = "_stack_least";
+const KEPT: &str = "_kept_size";
 
 impl Program {
     pub fn read(toolchain: &Toolchain, file: &std::path::Path) -> Result<Self, Failure> {
@@ -97,8 +100,11 @@ impl Program {
             text.push('\n');
         })?;
         let regions = regions(&text);
-        let mut names = text.lines().filter_map(name_line);
-        let stack_least = names.find(|(.., name)| *name == STACK_LEAST);
+        let value = |wanted| {
+            let mut names = text.lines().filter_map(name_line);
+            names.find(|(.., name)| *name == wanted)
+        };
+        let (stack_least, kept) = (value(STACK_LEAST), value(KEPT));
         let symbols = symbols(&text, &sections, &debug.stacks());
 
         let mut code = Vec::new();
@@ -143,6 +149,7 @@ impl Program {
             symbols,
             regions,
             stack_least: stack_least.map_or(0, |(value, ..)| value),
+            kept: kept.map_or(0, |(value, ..)| value),
             code,
         };
         if program.regions.is_empty() || program.code.iter().all(|c| c.from.is_none()) {

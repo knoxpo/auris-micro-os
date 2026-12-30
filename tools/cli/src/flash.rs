@@ -4,16 +4,18 @@
 use std::{ffi::OsStr, path::Path, time::Instant};
 
 use auris_pack::Region;
+use auris_shell::Kind;
 
 use crate::{
     board,
-    build::{self, Image},
+    build::{self, Image, Wanted},
+    clock,
     commands::Options,
     log, monitor,
     output::{self, Failure, array, object, string},
     port,
     project::{self, Project},
-    start_key, toolchain, ui,
+    release_shell, start_key, toolchain, ui,
 };
 
 /// Returns what to print.
@@ -53,27 +55,43 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
         (None, _) => None,
     };
     let locked = options.has("--locked");
+    // With signed start, no program with an open shell may start.
+    let release = options.has("--release") || signed_start == Some(true);
     let image = if options.has("--no-build") {
-        let image = build::existing(locked)?;
+        let image = build::existing(locked, release)?;
         check_built(&image, signed_start)?;
         image
     } else {
-        let (image, text, _) = build::build(locked, false, signed_start)?;
+        let (image, text, _) = build::build(Wanted {
+            locked,
+            json: false,
+            signed_start,
+            release,
+        })?;
         if !json {
             output::print(&ui::result(&text));
         }
         image
     };
-    image.warn_of_shell();
     let settings = settings.with_log_texts(image.folder.join(log::FOLDER));
     // Nobody has to hear about a switch that they never used.
     let tell = options.has("--signed-start") || start_key::exists(&image.name);
     if let (Ok(port), false) = (&port, dry_run) {
-        let again = match signed_start {
-            Some(on) if tell => format!("auris flash --signed-start {}", on_off(on)),
-            _ => "auris flash".into(),
-        };
+        let mut again = String::from("auris flash");
+        if options.has("--release") {
+            again += " --release";
+        }
+        if let Some(on) = signed_start.filter(|_| tell) {
+            again += &format!(" --signed-start {}", on_off(on));
+        }
         write_all(&image, port, &again)?;
+    }
+    // With --monitor, the device asks for the time after its restart, and gets it.
+    if let (Ok(port), true) = (&port, image.takes_time())
+        && !dry_run
+        && !options.has("--monitor")
+    {
+        clock::after_flash(port);
     }
     let written = auris_pack::written(image.layout);
     let kept = auris_pack::kept(image.layout);
@@ -93,7 +111,12 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
                 "signed_start",
                 signed_start.map_or("null".into(), |on| on.to_string()),
             ),
-            ("open_shell", image.has_shell().to_string()),
+            ("release", image.release.to_string()),
+            ("shell", string(release_shell::word(image.shell()))),
+            (
+                "open_shell",
+                (image.shell() == Some(Kind::Open)).to_string(),
+            ),
             ("dry_run", dry_run.to_string()),
             ("written", array(written.iter().map(region_json))),
             ("kept", array(kept.iter().map(region_json))),
@@ -123,10 +146,9 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
             (Some(false), _) if tell => "\nSigned start is off".into(),
             _ => String::new(),
         };
-        let shell = match image.has_shell() {
-            true => "\nThe program has a shell that is open to whoever has the cable",
-            false => "",
-        };
+        let shell = release_shell::text(image.shell()).map_or(String::new(), |text| {
+            format!("\nThe program has a shell, {text}")
+        });
         let text = format!(
             "{first}\n{}\nKept\n{}{signed_start}{shell}",
             lines(&written),

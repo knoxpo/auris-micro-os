@@ -1,5 +1,8 @@
 //! Flash for threads, while the kernel runs.
 
+#[cfg(feature = "sleep")]
+use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
+
 use auris_boot::Flash;
 use auris_chip_esp32::flash::{FlashError, RomFlash};
 use auris_kernel::{ThreadCx, flash_window};
@@ -41,6 +44,8 @@ impl Flash for WindowedFlash<'_> {
 
     fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), FlashError> {
         self.flash.check(offset, data.len(), 4)?;
+        #[cfg(feature = "sleep")]
+        let _under_way = UnderWay::begin();
         for (at, part) in (offset..).step_by(PAGE).zip(data.chunks(PAGE)) {
             flash_window(self.cx, || self.flash.program(at, part))?;
         }
@@ -48,6 +53,38 @@ impl Flash for WindowedFlash<'_> {
     }
 
     fn erase_sector(&mut self, offset: u32) -> Result<(), FlashError> {
+        #[cfg(feature = "sleep")]
+        let _under_way = UnderWay::begin();
         flash_window(self.cx, || self.flash.erase_sector(offset))
     }
+}
+
+/// How many threads are in the middle of a write or an erase. Between two pages, another one can run.
+#[cfg(feature = "sleep")]
+static WRITES: AtomicU32 = AtomicU32::new(0);
+
+#[cfg(feature = "sleep")]
+struct UnderWay;
+
+#[cfg(feature = "sleep")]
+impl UnderWay {
+    fn begin() -> Self {
+        WRITES.fetch_add(1, Relaxed);
+        Self
+    }
+}
+
+#[cfg(feature = "sleep")]
+impl Drop for UnderWay {
+    fn drop(&mut self) {
+        WRITES.fetch_sub(1, Relaxed);
+    }
+}
+
+/// Whether a write or an erase has begun and not ended, so that the chip must not sleep. A change that takes
+/// several of them can still be cut in between. Whoever makes one is prepared for that, because the power
+/// can go at any time.
+#[cfg(feature = "sleep")]
+pub fn is_writing() -> bool {
+    WRITES.load(Relaxed) != 0
 }

@@ -277,9 +277,10 @@ pub fn stop_for_restart() {
     stop_all();
 }
 
-// Only with the feature `log`, because functions that nobody calls still change the order of the others.
+// Only with the features `log` and `sleep`, because functions that nobody calls still change the order of the others.
 /// The first 8 bytes of the hash of the program that runs, as `collect` has read them. Zeros if it could not.
-#[cfg(feature = "log")]
+/// Data that survives a restart is only good for the same program.
+#[cfg(any(feature = "log", feature = "sleep"))]
 #[inline(always)]
 pub fn running_build() -> [u8; 8] {
     // SAFETY: any content is valid, and only `collect` writes it, before the threads start.

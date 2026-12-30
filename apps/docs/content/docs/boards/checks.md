@@ -12,7 +12,7 @@ A message has the file, the line, the code and the reason:
 boards/device.toml:10: HW-001: output of light has to drive GPIO34, which is only an input, so use another pin, such as GPIO4
 ```
 
-Mistakes in the format itself, such as an unknown setting, are refused too, but have no code.
+Mistakes in the format itself, such as an unknown setting, are refused too, but have no code. Neither has a pin that cannot do what [deep sleep](../sdk/sleep.md) needs.
 
 ## Refused
 
@@ -34,7 +34,7 @@ Mistakes in the format itself, such as an unknown setting, are refused too, but 
 | Code | Warns about |
 |---|---|
 | HW-101 | A pin that decides how the chip starts |
-| HW-102 | An input on a pin that chip fault 3.11 disturbs, on a board that uses the ADC |
+| HW-102 | An input on a pin that chip fault 3.11 disturbs, on a board that uses the ADC or with a signed shell in a release |
 | HW-103 | A bus without `pull_up_ohms` |
 
 Each check has one example that passes and one that fails, in the tests of `tools/board`.
@@ -61,11 +61,12 @@ The limits are for a bus with 50 pF. Longer wires need lower values than the che
 | 34, 35, 36 and 39 | Only inputs, without pulls |
 | 0, 2, 5, 12 and 15 | Decide how the chip starts |
 | 32 to 36 and 39 | ADC1 |
+| 4, 13, 14, 25 to 27, 32 to 36 and 39 | Can wake the chip from [deep sleep](../sdk/sleep.md#what-wakes-it). 0, 2, 12 and 15 could too, but are refused until that is tested, because they decide how the chip starts |
+| 4, 13, 14, 25 to 27, 32 and 33 | Can keep their level in deep sleep |
 | 0 to 31, and 32 to 39 | In each of these two groups, only one pin can use edge interrupts |
 
 ## Not checked yet
 
 - Whether a driver really uses an edge interrupt. HW-006 believes the setting `edge_interrupt`.
-- Whether `wake` works on the pin.
 - Whether the resistors are really there, and how long the wires are.
 - Whether the two resistors of a voltage keep the pin below 3.3 V, and whether a calibration belongs to this board.

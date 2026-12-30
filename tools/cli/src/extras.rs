@@ -127,6 +127,16 @@ impl Extra {
         if self.name == "ADC" {
             let devices = board.devices.iter().filter(|d| d.kind == "VoltageInput");
             asked_by.extend(devices.map(|d| format!("the device {}", d.name)));
+            // Its sessions need random numbers, and without the radio those come from the ADC.
+            let has = |p: &Package, feature| p.features.iter().any(|f| f == feature);
+            let auris = |p: &&Package| p.auris && p.name == "auris";
+            if packages
+                .iter()
+                .find(auris)
+                .is_some_and(|p| has(p, "shell-signed") && !has(p, "shell-off"))
+            {
+                asked_by.push("the shell of a release, for random numbers".into());
+            }
         }
         // On mains, the same service has nothing to measure and needs none of it.
         if self.name == "battery" && matches!(board.power, Some(Power::Battery { .. })) {
@@ -165,11 +175,14 @@ mod tests {
             place: String::new(),
             pins: Vec::new(),
             fields: Vec::new(),
+            keeps_in_sleep: false,
         };
         Board {
             buses: Vec::new(),
             devices: kinds.iter().map(device).collect(),
+            clock: None,
             power: None,
+            sleep: None,
         }
     }
 
@@ -326,6 +339,27 @@ mod tests {
             let files = [update].into_iter();
             let found = extra.find("battery-lamp", &packages, files, [].into_iter(), &none);
             assert_eq!(found.is_unwanted(), !expected.is_empty(), "{found:?}");
+        }
+        // The shell of a release takes random numbers from it.
+        for (features, expected) in [
+            (&["shell"][..], "ADC: auris-kernel-esp32/adc.rs"),
+            (&["shell", "shell-signed"], ""),
+            (
+                &["shell", "shell-signed", "shell-off"],
+                "ADC: auris-kernel-esp32/adc.rs",
+            ),
+        ] {
+            let auris = Package {
+                features: features.iter().map(|f| (*f).into()).collect(),
+                ..package("auris", true, "battery-lamp")
+            };
+            let packages = [auris, package("auris-kernel-esp32", true, "auris")];
+            let extra = EXTRAS.iter().find(|e| e.name == "ADC").unwrap();
+            let files = [("auris_kernel_esp32", "adc.rs")].into_iter();
+            let found = extra.find("battery-lamp", &packages, files, [].into_iter(), &none);
+            let unwanted = found.is_unwanted().then(|| found.found.join(", "));
+            let expected = expected.strip_prefix("ADC: ").map(str::to_owned);
+            assert_eq!(unwanted, expected);
         }
         // A device asks for the ADC, but not for the radio.
         let analog = board(&["VoltageInput"]);

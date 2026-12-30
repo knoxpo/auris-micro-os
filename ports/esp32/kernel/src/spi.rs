@@ -190,6 +190,9 @@ impl embedded_hal::spi::SpiDevice for ThreadSpi<'_> {
             (*wanted, spi.expect("only this module uses the controller"))
         });
         assert!(first == wanted, "two different buses on one controller");
+        // Its clock stops in sleep. A long transfer on a slow bus takes seconds.
+        #[cfg(feature = "sleep")]
+        let _awake = crate::awake::Awake::for_system("spi", 10_000);
         let mut sleep = Sleep { bus, cx: self.cx };
         spi.transaction(*settings, operations, select, &mut sleep)
     }

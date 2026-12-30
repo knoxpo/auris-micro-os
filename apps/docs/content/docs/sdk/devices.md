@@ -38,7 +38,7 @@ if board.bell.next(&cx, Deadline::NEVER) == Ok(ButtonEvent::Pressed) {
 
 - A press counts once the contact has been steady for `debounce_ms`.
 - A button that is held or stuck at the start does nothing until it was let go once.
-- A button costs a look every 5 ms. The drivers use neither the edge interrupt nor the wake-up from sleep yet.
+- A button costs a look every 5 ms. With [light sleep](light-sleep.md), `next` does not look while the button is at rest, and the button wakes the device. With `wake = true`, a button can wake it from [deep sleep](sleep.md).
 
 ## Lights
 

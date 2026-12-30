@@ -1,6 +1,6 @@
 ---
 description: How much flash and memory a program takes, what is in it and why, as text and as JSON.
-branch: main
+branch: phase/5-packages-and-power
 code: [docs/build-report.md, tools/cli/src/report.rs, tools/cli/src/program.rs]
 ---
 
@@ -18,6 +18,7 @@ code: [docs/build-report.md, tools/cli/src/report.rs, tools/cli/src/program.rs]
 | Upper data RAM: large buffers | 98,768 bytes |
 | Instruction RAM | 127 KiB, after 1 KiB for the vectors |
 | RTC memory | 8 KiB |
+| Data that is [kept in deep sleep](../sdk/sleep.md#data-that-stays), if there is any | 4 KiB, which is a part of the RTC memory |
 
 If one is exceeded, the build ends with exit code 4 and leaves no `flash.bin`. For a program or bootloader that is too big, the report still comes and shows the largest parts. If a memory region overflows, there is only a message, because the linker makes no program that could be measured. In JSON, that message is in `over_budget`.
 
@@ -50,6 +51,7 @@ The parts of a program follow each other in flash without gaps, so every new byt
 | `drivers` | `name` of each driver in the board file, and the `devices` that ask for it |
 | `optional_code` | For radio, ADC, update and battery: `name`, `compiled`, `found` and `asked_by` |
 | `tools` | The compiler and espflash that made the image: `name`, `version`, `gcc`, `chosen_by`, `without_override`, `override` and `tested`. [Who decides](tools.md#who-decides) explains `chosen_by` |
+| `shell` | `null` without a [shell](../sdk/shell.md). Otherwise its `kind`, `open`, `signed` or `without-key`, and `built_in_commands`, the groups of commands that the program has besides its own: `look`, `control`, and `time` in a signed release with a clock |
 
 ## How it counts
 
