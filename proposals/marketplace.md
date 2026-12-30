@@ -16,7 +16,7 @@ auris marketplace remove owner/repo
 
 ## The three models
 
-| | Homebrew tap | apt repository | Claude Code plugin marketplace | Auris marketplace |
+| | Homebrew | apt repository | Claude Code plugin marketplace | Auris marketplace |
 |---|---|---|---|---|
 | What it is | A Git repository of formulae | Files on a web server | A Git repository with a list of plugins | A Git repository that is a Cargo registry |
 | Adding one | `brew tap owner/repo` | A source line and a signing key | `/plugin marketplace add owner/repo` | `auris marketplace add owner/repo` |
@@ -84,7 +84,7 @@ like the repository:
 With `knoxpo/auris-packages` itself, `curl` read `index/config.json` and `prefix` from
 `raw.githubusercontent.com`, and Cargo read its `config.json` and got 404 for `auris-device`, which is
 right because nothing is published. The host answers with `cache-control: max-age=300`, so a new
-version may show up to 5 minutes late. Three of about six Cargo runs against it waited a minute or
+version may show up to 5 minutes late. Three of six Cargo runs against it waited a minute or
 more with `transfer too slow`. The cause was not found.
 
 Not tried: downloading a package from a real Git host, redirects over HTTPS, any other Git host, rate
@@ -125,7 +125,7 @@ a new computer with plain `cargo`, with nothing added. The two light sensor pack
 - One program with the same crate name from two places is refused, because a board file names a driver
   by its crate name alone. Cargo itself would allow it.
 - **A dependency on another marketplace** is allowed. The index line names its address. `auris publish`
-  wants that marketplace added. Every third party driver does this, with `auris-device`. `auris add`
+  wants that marketplace added. Every driver of somebody else that depends on `auris-device` does this. `auris add`
   shows each address that is new for the project, and asks. `auris build` only warns about one that was
   not added, so a cloned project still builds.
 
@@ -190,7 +190,7 @@ form `owner/repo`.
 | 1 | Make `packages.auris.knoxpo.com` answer before the first publish? | Yes, with redirects to the raw files |
 | 2 | What does `publish = [...]` say for the official one? | `auris` |
 | 3 | What may others use as an address? | The raw address by default, their own domain if they declare one |
-| 4 | `registry-index` in projects, or a name in `.cargo/config.toml` of each project? | `registry-index`. It is one place, and Cargo writes it into packages itself. Cargo's documentation speaks of names, so a test should watch each new Cargo |
+| 4 | `registry-index` in projects, or a name in `.cargo/config.toml` of each project? | `registry-index`. It is one place, and Cargo writes it into packages itself. It is not the usual way to write a dependency, so a test should watch each new Cargo |
 | 5 | Must a marketplace have a prefix of its own? | Yes, and `auris-` is reserved |
 | 6 | May a package depend on another marketplace? | Yes, shown and asked in `auris add` |
 | 7 | May Auris write into `~/.cargo/config.toml` for a private one? | Yes, only those two tables, after "yes" |
