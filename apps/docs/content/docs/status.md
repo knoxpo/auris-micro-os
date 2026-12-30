@@ -69,7 +69,7 @@ An iPhone paired with the [`bluetooth` example](connect/first-connection.md) on 
 
 - **An app for phones, and pairing tried with a real phone.** The `auris` package has [Bluetooth](connect/device.md) with the feature `bluetooth`, and [pairing with the code on the label](connect/pairing.md) with the feature `connect`. The pairing was tried only with simulated phones: on a computer, in the emulator and on the ESP32 without the radio. No outside expert has reviewed it, so do not rely on it.
 - **Updates from a phone or a network.** Signed updates work [over the USB cable](ota/cable.md).
-- **Threads on the second core.** Auris uses one core of the ESP32. A program that names the kernel port itself can run [one function on the other core](kernel/second-core.md), and that was only tried in the emulator.
+- **Threads on the second core.** Auris uses one core of the ESP32. A program that names the kernel port itself can run [one function on the other core](kernel/second-core.md), and that was tried in the emulator and on one board. The supervisor does not watch it yet.
 - **A normal release.** Previews are on the [releases page](https://github.com/knoxpo/auris-micro-os/releases). If it is empty, projects need a local copy of the repository.
 
 ## Computers
