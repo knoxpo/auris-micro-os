@@ -171,6 +171,10 @@ off from `Board::take` on, once it is dropped, and after a panic. A new duty cou
 `frequency_hz`. **If the program hangs, the output goes on.** Nothing here makes it safe to connect a heater
 or a motor that can hurt somebody.
 
+While the chip restarts after a panic, a weak pull inside it keeps pins 0, 2, 4, 12 to 15, 25 to 27, 32 and 33
+off. All other pins need a resistor for that, and after power comes on or a reset by the watchdog, so do these:
+10 kOhm from the pin to the level that is off.
+
 ### Pulses
 
 ```rust
@@ -257,7 +261,8 @@ for each single `read`, `write` and `flush`, and `read_exact` and `write_all` ma
 - PWM, pulse inputs and 1-Wire with real parts. `scripts/run.sh pulse-test 60 "pulse tests done"` passes on the
   ESP32, with nothing connected.
 - All of these at once with real parts. `scripts/run.sh io-test 120 "io tests done"` passes on the ESP32, with nothing
-  connected. I2C only hears there that nobody answers.
+  connected. The device on I2C is pretended there.
+- Any of these beside the radio with real parts. RADIO
 
 The [roadmap](roadmap.md) says what is missing, and [bench.md](bench.md) how to wire a board with
 all of these devices.

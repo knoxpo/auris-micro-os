@@ -5,7 +5,8 @@
 //!
 //! `uart-test`, `spi-test` and `pulse-test` look at each driver alone. This one asks whether they leave
 //! each other alone: all blocks work at the same time, and meanwhile some of them are reset, stopped,
-//! started or asked for twice. Outputs and inputs are joined inside the chip.
+//! started or asked for twice. Outputs and inputs are joined inside the chip. On I2C, the chip pretends a
+//! device with a memory, as `bus-test` does.
 //!
 //! It also prints how much of each stack was used, and what is left of the processor.
 #![no_std]
@@ -14,21 +15,27 @@
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 use auris::{
-    Deadline, Duration, Priority, Queue, Stack, Thread, ThreadCx, println,
+    Deadline, Duration, Priority, Queue, Stack, Thread, ThreadCx,
+    embedded_hal::i2c::I2c as _,
+    println,
     wiring::{I2cDevice, OneWire, Parity, PulseInput, PwmOutput, SpiDevice, Uart},
 };
 use auris_chip_esp32::{
-    cpu,
+    cpu, i2c,
+    interrupt::Source,
     peripheral::{Claim, Peripheral},
     pin::{self, Pin},
     pulse, reg, spi, timer,
     uart::{Config, Port},
 };
 use auris_kernel::{MAX_THREADS, flash_window, info};
-use auris_kernel_esp32::uart;
-use auris_runtime_esp32::interrupt;
+use auris_kernel_esp32::{i2c::I2cBus, uart};
+use auris_runtime_esp32::interrupt::{self, Level};
 
+#[path = "../../bus-test/src/device.rs"]
+mod device;
 mod load;
+mod memory;
 use load::{Load, WITHOUT_ONE};
 
 auris::board!();
@@ -41,6 +48,8 @@ const MOSI: [Pin; 2] = [pin(23), pin(27)];
 const SELECTS: [Pin; 2] = [pin(4), pin(32)];
 const FAN: Pin = pin(25);
 const BACKLIGHT: Pin = pin(5);
+const CLOCK: Pin = pin(22);
+const DATA: Pin = pin(33);
 
 static UARTS: Load = Load::new("UART1 and UART2");
 static SPI2: Load = Load::new("SPI2");
@@ -109,9 +118,9 @@ fn one_wire1(cx: ThreadCx) -> ! {
 }
 
 #[auris::thread(priority = 5, stack = 4096)]
-fn i2c(cx: ThreadCx) -> ! {
+fn i2c0(cx: ThreadCx) -> ! {
     let device = get(&cx, &FOR_I2C);
-    load::i2c(&cx, &I2C, device)
+    memory::load(&cx, &I2C, device)
 }
 
 /// Counts while nobody else needs the processor.
@@ -138,7 +147,7 @@ auris::app!(
     waves::THREAD,
     one_wire0::THREAD,
     one_wire1::THREAD,
-    i2c::THREAD,
+    i2c0::THREAD,
     REST
 );
 
@@ -202,7 +211,7 @@ fn left_over(cx: &ThreadCx, ms: u64) -> u32 {
 }
 
 /// Whether somebody else gets any of the blocks, or the board.
-fn is_refused() -> bool {
+fn is_refused(cx: &ThreadCx) -> bool {
     let blocks = [
         Peripheral::Uart1,
         Peripheral::Uart2,
@@ -212,9 +221,16 @@ fn is_refused() -> bool {
         Peripheral::Rmt,
     ];
     let config = const { Config::new(9600, Parity::None, 1) };
+    // With other pins, and with another speed.
+    let wire = i2c::Config::new(100_000);
+    let controller = i2c::I2c::new(i2c::Bus::Zero, DATA, CLOCK, wire, i2c::Spin);
+    const SHARED: I2cBus = I2cBus::new(i2c::Bus::Zero, CLOCK, DATA, i2c::Config::new(100_000));
+    let shared = SHARED.in_thread(cx).write(device::ADDRESS, &[0]);
     blocks.into_iter().all(|block| Claim::take(block).is_none())
         && uart::Uart::new(Port::One, Some(UART_OUT[0]), None, config).is_none()
         && spi::Spi::new(spi::Bus::Two, pin(18), Some(MOSI[0]), None).is_none()
+        && matches!(controller, Err(i2c::ConfigError::InUse))
+        && shared == Err(i2c::Error::InUse)
         && board::Board::take().is_none()
 }
 
@@ -236,6 +252,8 @@ fn test(cx: ThreadCx) -> ! {
         is(&SELECTS, true) && is(&UART_OUT, true) && is(&[FAN], false) && is(&[BACKLIGHT], true),
         "every output is off at first",
     );
+    // Above everything else, because the pretended device has to answer in time.
+    interrupt::connect(Source::PINS, Level::Three, memory::on_edge);
     pulse::hear(0, FAN);
     pulse::hear(1, BACKLIGHT);
     let waves = (
@@ -257,7 +275,7 @@ fn test(cx: ThreadCx) -> ! {
         FOR_ONE_WIRES[1]
             .send(&cx, board.onewire1, Deadline::NOW)
             .is_ok(),
-        FOR_I2C.send(&cx, board.clock, Deadline::NOW).is_ok(),
+        FOR_I2C.send(&cx, board.memory, Deadline::NOW).is_ok(),
     ];
     assert!(sent == [true; 7], "the queues are empty at first");
     // Each thread sets its blocks up.
@@ -290,7 +308,7 @@ fn test(cx: ThreadCx) -> ! {
     let (mut asked, mut refused) = (0, 0);
     let right = run(&cx, &ALL, 3000, 0, |cx| {
         asked += 1;
-        refused += u32::from(is_refused());
+        refused += u32::from(is_refused(cx));
         nap(cx);
     });
     println!("  {refused} of {asked} times refused");

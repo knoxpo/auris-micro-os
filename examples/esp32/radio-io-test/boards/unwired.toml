@@ -1,0 +1,62 @@
+# The blocks that work beside the radio, for a bare development board. Nothing may be connected to these
+# pins: the test drives them, and joins outputs and inputs inside the chip. So the warnings about the
+# resistors are right.
+schema = 1
+
+[board]
+name = "Unwired board beside the radio"
+target = "esp32-wroom-32"
+test_only = true
+
+# Each hears the other in the test, so both need the same settings.
+[buses.uart1]
+type = "uart"
+bind = { tx = 17, rx = 16 }
+baud = 921600
+parity = "even"
+
+[buses.uart2]
+type = "uart"
+bind = { tx = 13, rx = 14 }
+baud = 921600
+parity = "even"
+
+[buses.spi2]
+type = "spi"
+bind = { sck = 18, mosi = 23, miso = 34 }
+
+[buses.onewire0]
+type = "one-wire"
+bind = { data = 19 }
+
+[buses.onewire1]
+type = "one-wire"
+bind = { data = 33 }
+
+[devices.display]
+driver = "auris-spi-device"
+bind = { bus = "spi2", cs = 4 }
+frequency_hz = 10000000
+mode = 0
+
+# 40 us long, so a quarter of it is the shortest level that has to be right.
+[devices.fast]
+driver = "auris-pwm"
+bind = { output = 25 }
+frequency_hz = 25000
+
+# 100 ms long, and 98 % of it is the longest one.
+[devices.slow]
+driver = "auris-pwm"
+bind = { output = 26 }
+frequency_hz = 10
+
+[devices.fast_signal]
+driver = "auris-pulse-input"
+bind = { input = 35 }
+longest_us = 100
+
+[devices.slow_signal]
+driver = "auris-pulse-input"
+bind = { input = 39 }
+longest_us = 98000

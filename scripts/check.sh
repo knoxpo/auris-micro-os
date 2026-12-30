@@ -95,7 +95,7 @@ small() {
   for AURIS_PROFILE in lite-1m lite-512k nano; do
     export AURIS_PROFILE
     choose_layout || return
-    tests="kernel-test start-test crash-test board-test flash-test chip-test bus-test uart-test spi-test pulse-test io-test storage-test signature-test supervisor-test shell-test log-test"
+    tests="kernel-test start-test crash-test board-test flash-test chip-test bus-test uart-test spi-test pulse-test panic-test io-test storage-test signature-test supervisor-test shell-test log-test"
     [ "$AURIS_PROFILE" = nano ] || tests+=" ota-test update-test update-power trial-test"
     for test in $tests; do
       build_esp32 -p auris-bootloader-esp32 -p "example-esp32-$test" $layout_args &&

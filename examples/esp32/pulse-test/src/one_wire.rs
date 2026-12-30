@@ -9,7 +9,7 @@ use core::{
 use auris_chip_esp32::{
     cpu,
     one_wire::OneWire,
-    pin::{Edge, Pull, take_edges},
+    pin::{Edge, Pin, Pull, take_edges},
     timer,
 };
 use auris_ds18b20::{Ds18b20, FAMILY};
@@ -30,15 +30,30 @@ const RAW: [i16; 3] = [0x0191, -8, 0x0550];
 struct Shared(UnsafeCell<Line<3>>);
 // SAFETY: only `with_line` reaches the content, with interrupts masked, and one core runs.
 unsafe impl Sync for Shared {}
-static DEVICES: Shared = Shared(UnsafeCell::new(Line::new([
-    Device::new(FAMILY, [1, 2, 3, 4, 5, 6], RAW[0]),
-    Device::new(FAMILY, [1, 2, 3, 4, 5, 7], RAW[1]),
-    Device::new(FAMILY, [0xFF, 0, 0, 0, 0, 0x80], RAW[2]),
-])));
+static DEVICES: Shared = Shared(UnsafeCell::new(devices()));
+
+/// Before their first measurement. After it they differ, and then all of them together answer nonsense.
+const fn devices() -> Line<3> {
+    Line::new([
+        Device::new(FAMILY, [1, 2, 3, 4, 5, 6], RAW[0]),
+        Device::new(FAMILY, [1, 2, 3, 4, 5, 7], RAW[1]),
+        Device::new(FAMILY, [0xFF, 0, 0, 0, 0, 0x80], RAW[2]),
+    ])
+}
 
 fn with_line<R>(work: impl FnOnce(&mut Line<3>) -> R) -> R {
     // SAFETY: nothing else can have a reference meanwhile, because no `work` calls this again.
     cpu::masked(|| work(unsafe { &mut *DEVICES.0.get() }))
+}
+
+/// The pins of the two buses. One after the other has the devices.
+const LINES: [Pin; 2] = [LINE, SECOND];
+static BUS: AtomicU32 = AtomicU32::new(0);
+
+/// The pin with the devices. In the handler, so not a function in flash.
+#[inline(always)]
+fn line() -> Pin {
+    if BUS.load(Relaxed) == 0 { LINE } else { SECOND }
 }
 
 /// Without it, the handler only counts.
@@ -66,9 +81,10 @@ pub fn on_edge() {
     if take_edges() == 0 {
         return;
     }
+    let line = line();
     let pulls = PULLS.load(Relaxed);
     if PRETEND.load(Relaxed) && pulls && !LOW.load(Relaxed) {
-        LINE.set_pull(Pull::Down);
+        line.set_pull(Pull::Down);
     }
     let now = timer::now() as u32;
     EDGES.fetch_add(1, Relaxed);
@@ -79,27 +95,27 @@ pub fn on_edge() {
         // The line rose. After a long time, that was a reset, and the devices say that they are there.
         LOW.store(false, Relaxed);
         if now.wrapping_sub(FELL.load(Relaxed)) > 300 {
-            with_line(|line| line.devices.iter_mut().for_each(Device::reset));
+            with_line(|devices| devices.devices.iter_mut().for_each(Device::reset));
             PULLS.store(false, Relaxed);
             wait_until(now, 30);
-            LINE.set_pull(Pull::Down);
+            line.set_pull(Pull::Down);
             wait_until(now, 150);
-            LINE.set_pull(Pull::Up);
+            line.set_pull(Pull::Up);
             wait_until(now, 155);
         }
     } else {
         // A bit has begun. A device looks at the line about 30 us later, and holds it for as long.
         wait_until(now, 30);
-        let high = LINE.read();
+        let high = line.read();
         if pulls {
-            LINE.set_pull(Pull::Up);
+            line.set_pull(Pull::Up);
         }
         FELL.store(now, Relaxed);
         // If a device pulls, the line is only low because of that, or it does not matter.
         LOW.store(!high && !pulls, Relaxed);
-        let next = with_line(|line| {
-            line.slot(high || pulls);
-            line.devices.iter().any(Device::pulls)
+        let next = with_line(|devices| {
+            devices.slot(high || pulls);
+            devices.devices.iter().any(Device::pulls)
         });
         PULLS.store(next, Relaxed);
         wait_until(now, 40);
@@ -108,13 +124,14 @@ pub fn on_edge() {
 }
 
 fn pretend(on: bool) {
-    LINE.watch(None);
-    LINE.set_pull(Pull::Up);
+    let line = line();
+    line.watch(None);
+    line.set_pull(Pull::Up);
     wait_us(20);
     PULLS.store(false, Relaxed);
     LOW.store(false, Relaxed);
     PRETEND.store(on, Relaxed);
-    LINE.watch(on.then_some(Edge::Both));
+    line.watch(on.then_some(Edge::Both));
 }
 
 struct Sleep<'a>(&'a ThreadCx);
@@ -190,25 +207,36 @@ pub fn two_buses(cx: &ThreadCx) {
     SECOND.input(Pull::None);
 }
 
+/// The same devices on one bus after the other.
 pub fn run(cx: &ThreadCx) {
-    let shared = OneWireBus::new(0, LINE);
+    for number in 0..2 {
+        println!("1-Wire bus {number}");
+        BUS.store(number, Relaxed);
+        one_bus(cx, number as u8);
+    }
+}
+
+fn one_bus(cx: &ThreadCx, number: u8) {
+    let pin = LINES[usize::from(number)];
+    let shared = OneWireBus::new(number, pin);
     let mut bus = shared.in_thread(cx);
-    LINE.watch(None);
+    pin.watch(None);
     wait_us(20);
-    check(LINE.read(), "the 1-Wire line is free at first");
+    check(pin.read(), "the 1-Wire line is free at first");
     check(bus.reset() == Err(Error::NoDevice), "nobody answers");
     let mut alone = true;
     for byte in 0..=u8::MAX {
         alone &= bus.exchange(byte, 8) == Ok(byte);
     }
     check(alone, "every byte comes back as it was sent");
-    LINE.set_pull(Pull::Down);
+    pin.set_pull(Pull::Down);
     wait_us(20);
     let shorted = bus.reset() == Err(Error::Shorted) && bus.write(&[1]) == Err(Error::Shorted);
     check(shorted, "a line that stays low is shorted");
-    LINE.set_pull(Pull::Up);
+    pin.set_pull(Pull::Up);
     wait_us(20);
 
+    with_line(|line| *line = devices());
     pretend(true);
     // So that the handler is in the cache.
     let _ = bus.reset();

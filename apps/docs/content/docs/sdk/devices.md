@@ -115,7 +115,16 @@ frequency_hz = 25000
 - 0 and the maximum are a steady level.
 - There are 8 outputs, with 4 different frequencies. The build refuses more.
 
-It is off from `Board::take` on, once the program drops it, and after a panic. **If the program hangs, it goes on.** Nothing here makes it safe to connect a heater or a motor that can hurt somebody.
+It is off from `Board::take` on, once the program drops it, and after a panic. **If the program hangs, it goes on** until the watchdog restarts the chip, if there is one. Nothing here makes it safe to connect a heater or a motor that can hurt somebody.
+
+While the chip restarts, no output drives its pin. What holds it then depends on the pin:
+
+| Pin | After a panic, for about 150 ms, until `Board::take` | After power comes on, or a reset by the watchdog or the reset pin |
+|---|---|---|
+| 0, 2, 4, 12 to 15, 25 to 27, 32 and 33 | A weak pull inside the chip, towards off | Only a resistor on the board |
+| 5, 16 to 19 and 21 to 23 | Only a resistor on the board | Only a resistor on the board |
+
+So use a resistor from the pin to the level that is off, 10 kOhm for example, wherever it matters. The pull inside the chip is about 45 kOhm, so a part that pulls harder wins. On the ESP32, `panic-test` panicked with eight outputs on, with nothing connected. Each was off within TIME us, and none that can be watched went on again before the next start had it.
 
 ## Pulses
 

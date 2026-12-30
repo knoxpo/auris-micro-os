@@ -1,18 +1,13 @@
 //! One thread for each kind of peripheral. It works in rounds while the test wants it to, and counts
-//! the rounds and what went wrong.
+//! the rounds and what went wrong. `radio-io-test` uses this file too.
 
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
 use auris::{
     Deadline, Duration, ThreadCx,
-    embedded_hal::{
-        i2c::{Error as _, ErrorKind, I2c as _, NoAcknowledgeSource::Address},
-        pwm::SetDutyCycle,
-        spi::SpiDevice as _,
-    },
+    embedded_hal::{pwm::SetDutyCycle, spi::SpiDevice as _},
     wiring::{
-        I2cDevice, OneWire, OneWireError, OneWireTrait, PulseInput, PwmOutput, SpiDevice, SpiError,
-        Uart, Wave,
+        OneWire, OneWireError, OneWireTrait, PulseInput, PwmOutput, SpiDevice, SpiError, Uart, Wave,
     },
 };
 use auris_chip_esp32::{
@@ -31,7 +26,7 @@ pub struct Load {
     pub stuck: AtomicU32,
 }
 
-enum Round {
+pub enum Round {
     Right,
     Wrong,
     Stuck,
@@ -57,9 +52,18 @@ impl Load {
 
     /// Starts to count from zero.
     pub fn start(&self) {
+        self.clear();
+        self.go_on();
+    }
+
+    pub fn clear(&self) {
         for count in [&self.rounds, &self.wrong, &self.stuck] {
             count.store(0, Relaxed);
         }
+    }
+
+    /// Starts again after [`stop`](Self::stop), and goes on counting.
+    pub fn go_on(&self) {
         self.wanted.store(true, Relaxed);
     }
 
@@ -72,7 +76,7 @@ impl Load {
         self.busy.load(Relaxed)
     }
 
-    fn work(&self, cx: &ThreadCx, mut round: impl FnMut() -> Round) -> ! {
+    pub fn work(&self, cx: &ThreadCx, mut round: impl FnMut() -> Round) -> ! {
         loop {
             self.busy.store(true, Relaxed);
             if !self.wanted.load(Relaxed) {
@@ -90,11 +94,11 @@ impl Load {
     }
 }
 
-fn within(cx: &ThreadCx, ms: u64) -> Deadline {
+pub fn within(cx: &ThreadCx, ms: u64) -> Deadline {
     Deadline::at(cx.now() + Duration::from_millis(ms))
 }
 
-fn fill(bytes: &mut [u8], seed: u8) {
+pub fn fill(bytes: &mut [u8], seed: u8) {
     for (n, byte) in bytes.iter_mut().enumerate() {
         *byte = (n as u8).wrapping_mul(37).wrapping_add(seed);
     }
@@ -222,17 +226,6 @@ pub fn one_wire(cx: &ThreadCx, load: &Load, bus: OneWire) -> ! {
             let bits = byte & (0xFF >> (8 - count));
             right &= bus.exchange(bits, count) == Ok(bits);
         }
-        right.into()
-    })
-}
-
-/// There is no device here either, and the bus has to say so.
-pub fn i2c(cx: &ThreadCx, load: &Load, device: I2cDevice) -> ! {
-    load.work(cx, || {
-        let result = device.bus.in_thread(cx).write(device.address, &[0]);
-        let right = result.is_err_and(|e| e.kind() == ErrorKind::NoAcknowledge(Address));
-        // It fails after the address, so without this it would only do that.
-        cx.sleep(Duration::from_millis(1));
         right.into()
     })
 }

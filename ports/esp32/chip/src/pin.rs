@@ -417,10 +417,15 @@ mod registers {
         /// that, after [`end_output`](Self::end_output) and after a panic: the one that does no harm
         /// to what is connected.
         ///
+        /// It also pulls to that level. While the chip resets, no output drives its pin, and one that
+        /// nothing holds follows the hum around it: `panic-test` saw that. For a pin that the low-power
+        /// part has too, the pull stays through a restart by software. For all others, and for a reset
+        /// by the RTC watchdog, only a resistor on the board helps.
+        ///
         /// # Panics
         /// As [`output`](Self::output) does.
         pub(crate) fn output_from(self, signal: u32, off: bool) {
-            self.output(off);
+            self.start_output(off, false, if off { Pull::Up } else { Pull::Down });
             self.remember_off(off);
             let following = if self.0 < 32 {
                 &FOLLOWING_LOW
@@ -468,7 +473,7 @@ pub(crate) use registers::{INVERTED, feed_level, forget_edges, waiting_edges};
 /// this. Pins that were set up in another way since then stay as they are.
 ///
 /// Only software does this. While the chip resets, no output drives its pin, so only a resistor on
-/// the board decides its level then.
+/// the board decides its level then. For PWM, a pull inside the chip can do it too: see `pwm`.
 #[cfg(target_arch = "xtensa")]
 #[inline(always)]
 pub fn outputs_off() {

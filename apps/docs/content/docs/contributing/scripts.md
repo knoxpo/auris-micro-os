@@ -61,6 +61,8 @@ code:
 | `scripts/run.sh uart-test 120 "uart tests done"` | Tests [serial lines](../drivers/serial-lines.md) on UART1 and UART2, with nothing wired to the board |
 | `scripts/run.sh pulse-test 60 "pulse tests done"` | Tests PWM, pulse capture and 1-Wire, with nothing wired to the board |
 | `scripts/run.sh io-test 120 "io tests done"` | Uses UART, SPI, PWM, pulse capture, 1-Wire and I2C at once, with nothing wired to the board, and prints how much stack each thread used |
+| `scripts/run.sh radio-io-test 480 "radio io tests done"` | Uses UART, SPI, pulse capture and 1-Wire while the radio advertises and listens, and counts what the radio does with and without them. Nothing may be wired to the board. It writes the calibration of the radio to flash |
+| `scripts/run.sh panic-test 40 "panic tests done"` | Panics four times with eight PWM outputs on, and shows how long they stayed on, and what their pins did until the next start. Nothing may be wired to the board. |
 | `scripts/run.sh flash-test 180 "flash tests done"` | Tests the flash driver, and measures how long erasing and writing take |
 | `scripts/run.sh ota-test 90 "ota tests done"` | Updates itself with a signed copy of its own image, and restarts five times |
 | `scripts/update_test.sh board` | Signs updates and [sends them over the cable](#updates-over-the-cable) |
@@ -83,7 +85,7 @@ code:
 | `scripts/benchmark.sh` | [Measures the kernel](../kernel/performance.md) and stores the result |
 | `scripts/stress.sh minute` | Stresses the kernel for a minute, then makes faults on purpose to test the test |
 
-The test commands fail if the board reports a failure, or skips a test. They also fail if the program panics or restarts when it did not plan to, even if all tests pass after that. `crash-test` and `start-test` crash on purpose, and check each crash themselves.
+The test commands fail if the board reports a failure, or skips a test. They also fail if the program panics or restarts when it did not plan to, even if all tests pass after that. `crash-test`, `start-test` and `panic-test` crash on purpose, and check each crash themselves.
 
 Some tests also erase flash behind slot A. In `micro`:
 

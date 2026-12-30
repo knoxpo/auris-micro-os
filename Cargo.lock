@@ -1065,6 +1065,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "example-esp32-panic-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris-chip-esp32",
+ "auris-kernel",
+ "auris-kernel-esp32",
+ "auris-runtime-esp32",
+ "embedded-hal 1.0.0",
+]
+
+[[package]]
 name = "example-esp32-power"
 version = "0.1.0-preview.1"
 dependencies = [
@@ -1082,6 +1093,17 @@ dependencies = [
  "auris-one-wire",
  "auris-runtime-esp32",
  "embedded-hal 1.0.0",
+]
+
+[[package]]
+name = "example-esp32-radio-io-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-chip-esp32",
+ "auris-kernel",
+ "auris-kernel-esp32",
+ "auris-radio-esp32",
 ]
 
 [[package]]

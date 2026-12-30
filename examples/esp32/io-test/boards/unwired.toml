@@ -29,10 +29,12 @@ bind = { sck = 18, mosi = 23, miso = 34 }
 type = "spi"
 bind = { sck = 26, mosi = 27, miso = 36 }
 
+# One line in each group of pins, because only one pin of a group can watch for edges. The test pretends
+# the device with such an interrupt, and at 10 kHz there is enough time for that.
 [buses.i2c0]
 type = "i2c"
-bind = { sda = 21, scl = 22 }
-frequency_hz = 100000
+bind = { sda = 33, scl = 22 }
+frequency_hz = 10000
 
 [buses.onewire0]
 type = "one-wire"
@@ -40,7 +42,7 @@ bind = { data = 19 }
 
 [buses.onewire1]
 type = "one-wire"
-bind = { data = 33 }
+bind = { data = 21 }
 
 [devices.display]
 driver = "auris-spi-device"
@@ -54,10 +56,10 @@ bind = { bus = "spi3", cs = 32 }
 frequency_hz = 10000000
 mode = 3
 
-[devices.clock]
+[devices.memory]
 driver = "auris-i2c-device"
 bind = { bus = "i2c0" }
-address = 0x68
+address = 0x42
 
 [devices.fan]
 driver = "auris-pwm"

@@ -39,6 +39,7 @@ crashes("a crash at each start", (START + b"\npanic: again\n") * 9, ["panic: aga
 crashes("words inside a line", START + b"pass a panic in thread two is stored\n" + END, [])
 crashes("crash-test crashes on purpose", START + b"\npanic: once\n" + START, [], b"crash tests done")
 crashes("start-test crashes on purpose", START + b"\npanic: once\n" + START, [], b"start tests done")
+crashes("panic-test crashes on purpose", START + b"\npanic: once\n" + START, [], b"panic tests done")
 
 # Old bytes may come before the reset. A crash right after it must not be cut off with them.
 new = POWER + START + b"\npanic: early\n" + SOFTWARE + START
