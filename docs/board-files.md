@@ -352,4 +352,5 @@ standard, for a bus with 50 pF. Longer wires need lower values than the check as
 - Whether the two resistors of a voltage keep the pin below 3.3 V, and whether a calibration belongs to
   this board.
 - `test_only` boards in a release, because there is no release build yet.
-- Whether a button wakes a real chip. The rules come from the manual, and no board has slept yet.
+- Whether a finger on a button wakes a real chip from deep sleep. On the ESP32, a resistor inside the chip did it,
+  with both levels, on GPIO4.

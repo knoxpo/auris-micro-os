@@ -8,7 +8,7 @@ code: [crates/auris/src/sleep/device.rs, crates/sleep/src/unused.rs, crates/cloc
 
 A device can go to sleep by itself: when nobody used it for some time, or because it is night. For that the program needs no line. `auris.toml` says when. The [light](light-sleep.md) and [deep](sleep.md) sleep behind it are the same as on the other pages.
 
-> **It has not run on a real chip yet.** The emulator cannot sleep. There, waiting and a restart took the place of sleep. [What is tested](#what-is-tested) has the details.
+> It works on the ESP32, on a board with nothing wired to it, with [these results](../../../../../benchmarks/sleep-esp32.txt). [What is tested](#what-is-tested) has the details.
 
 ## Four devices
 
@@ -174,8 +174,8 @@ Small programs in Micro that differ only in the settings, by the build report:
 |---|---|
 | The rules for times of day, the time without use, the settings and their messages | Tests on the computer, with made-up times. One compares each minute with a slow and simple second version, and one moves the clock at random |
 | All settings together, three nights with the clock moved forward and back, a lock, a jump over two times to wake, a supervisor, and `auris inspect power` | In the emulator, with waiting and a restart in place of sleep |
-| That its watchdog pauses in a long light sleep | **Not tested.** The emulator has no such watchdog. On the board, a mistake there would restart the device in the middle of the test |
-| **Real sleep, and waking by a button or the cable** | **Not tested.** `scripts/schedule_test.sh board` is written for the sleep, the nights and the cable. A resistor inside the chip plays a button that is held. That a press ends the long light sleep, and what a contact that bounces does then, needs a finger |
+| The same with real sleep, the nights against the clock of the computer, the cable, and that the watchdog of the supervisor pauses in a long light sleep | On the ESP32, with `scripts/schedule_test.sh board`. A night of one minute was 0.2 seconds too short |
+| A press that ends the long light sleep, and what a contact that bounces does then | **Not tested.** It needs a finger |
 | Current | Not measured. It needs a meter |
 
 The [reference](reference/sleep.md) has every call.

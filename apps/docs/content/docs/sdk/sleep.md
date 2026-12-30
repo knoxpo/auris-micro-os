@@ -10,7 +10,7 @@ A device that measures every 15 minutes has nothing to do in between. In deep sl
 
 **Waking up is a new start.** The program begins at its top, and its variables are gone. Only what it marked as kept is still there. A device that has to answer a button at once, or that only pauses for seconds, uses [light sleep](light-sleep.md).
 
-> **It has not run on a real chip yet.** The emulator cannot sleep. There, a restart took the place of sleep. [What is tested](#what-is-tested) has the details.
+> It works on the ESP32, on a board with nothing wired to it, with [these results](../../../../../benchmarks/sleep-esp32.txt). No finger has pressed a button there, and nobody has measured the current. [What is tested](#what-is-tested) has the details.
 
 It is on when `auris.toml` has this table:
 
@@ -124,7 +124,18 @@ That works on pins 4, 13, 14, 25 to 27, 32 and 33. **What needs a level to be of
 
 ## How fast it starts
 
-The bootloader runs its clock faster after a wake-up and prints nothing. It leaves out **no check**: the whole program is hashed at every wake-up, and with [signed start](../ota/signed-start.md) its signature is checked. How long that takes is not measured yet.
+The bootloader runs its clock faster after a wake-up and prints nothing. It leaves out **no check**: the whole program is hashed at every wake-up, and with [signed start](../ota/signed-start.md) its signature is checked. So a large program takes longer. From the moment of the alarm to the first line of the program, on the ESP32 in Micro:
+
+| Program | Time |
+|---|---|
+| 68 KB | 72 ms |
+| 718 KB, almost the largest | 445 ms |
+
+That is without signed start, whose time at a wake-up is not measured. A device that has to answer sooner uses [light sleep](light-sleep.md).
+
+## How exact the time is
+
+In deep sleep only the slow clock inside the chip counts. Auris counts it against the crystal right before each sleep. **It then runs a little faster while the chip sleeps, so the device woke 0.3 to 0.6 % too early** on our board: 5 seconds took 4.97, and a minute took 59.8. Another chip or another temperature can give other numbers. This error adds up. [The time of day](clock.md#how-exact-it-is) has what that means for a clock.
 
 ## What is tested
 
@@ -132,7 +143,9 @@ The bootloader runs its clock faster after a wake-up and prints nothing. It leav
 |---|---|
 | The rules for steps, kept data, pins and settings | Tests on the computer. Each byte of a kept value was damaged once |
 | A wake-up by time, the kept data, a missed step, a trial, an update, a write to flash, and a program that is damaged while the device sleeps | In the emulator, with a restart in place of sleep |
-| **Real sleep, a wake-up by a pin, pins that hold their level, the speed of the clock in sleep, the time of the start** | **Not tested.** `scripts/sleep_test.sh board` is written for it |
+| The same with real sleep, 200 wake-ups in a row, both levels of a wake-up pin, an output that keeps its level, off, and coming back by the reset line | On the ESP32, with `scripts/sleep_test.sh board`. A resistor inside the chip plays the button |
+| `auris flash` while the device sleeps | On the ESP32. It worked each time, but sometimes only at its second try, which it makes by itself |
+| **A finger on a button, a whole night, signed start at a wake-up, random numbers after a wake-up** | **Not tested** |
 | Current | Not measured. It needs a meter |
 
 A device can also sleep [by itself](sleep-schedules.md), after a time without use or at a time of day. The [reference](reference/sleep.md) has every call.

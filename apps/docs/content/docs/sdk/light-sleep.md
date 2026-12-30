@@ -8,7 +8,7 @@ code: [crates/auris/src/sleep/device.rs, crates/sleep/src/light.rs, crates/sleep
 
 A program waits most of the time: for a button, for the next measurement, for a second to pass. With light sleep, the device sleeps in those pauses by itself. **The program stays as it is.** It goes on where it was, with all its data, and its waits end when they should.
 
-> **It has not run on a real chip yet.** The emulator cannot sleep. There, waiting took the place of sleep. [What is tested](#what-is-tested) has the details.
+> It works on the ESP32, on a board with nothing wired to it, with [these results](../../../../../benchmarks/sleep-esp32.txt). Nobody has measured the current. [What is tested](#what-is-tested) has the details.
 
 It is on when `auris.toml` has this table:
 
@@ -63,9 +63,9 @@ It sleeps for at most 10 seconds at a time, because it then counts its clock ane
 
 The clock of the system stands still in light sleep. A second, slower clock goes on, and after each sleep the first one is moved on by the time that passed there. That happens before any thread runs, so time never goes back.
 
-The slow clock changes with the temperature. It is counted against the crystal every 10 seconds. How exact that is on a real chip **is not measured yet**.
+The slow clock changes with the temperature. It is counted against the crystal every 10 seconds. On the ESP32, the clock of the device was less than 0.1 seconds off after 10 minutes, compared with the computer. In the first seconds it was worse, about 0.3 %, because the chip was still warm.
 
-**A deadline can be late.** The chip needs time to wake. Auris measures how long that takes and wakes it that much earlier. It begins with 3 ms and learns with each sleep. If it was late all the same, `auris inspect power` shows the longest delay.
+**A deadline can be late.** The chip needs time to wake. Auris measures how long that takes and wakes it that much earlier. It begins with 3 ms and learns with each sleep. On the ESP32 it came down to 1.9 ms, and no deadline was more than 0.02 ms late. If it was late all the same, `auris inspect power` shows the longest delay.
 
 ## What keeps it awake
 
@@ -126,7 +126,8 @@ A program without the table holds nothing of it.
 |---|---|
 | The rules for deadlines, the clock, the margin and the locks | Tests on the computer |
 | 60 waits of different lengths, the clock against the slow clock, locks, the warning, an interrupt in the middle of a sleep, the supervisor, a trial, and `auris inspect power` | In the emulator, with waiting in place of sleep. The clock stands still there too |
-| **Real sleep, waking by a pin or the cable, how long waking takes, how exact the clock is** | **Not tested.** `scripts/light_sleep_test.sh board` is written for it |
+| The same with real sleep, the clock against that of the computer for 10 minutes, a button, waking over the cable, a thread that does not check in, and a system that hangs | On the ESP32, with `scripts/light_sleep_test.sh board`. A resistor inside the chip plays the button |
+| **A whole night, another chip, warm and cold places** | **Not tested** |
 | Current | Not measured. It needs a meter |
 
 The [reference](reference/sleep.md) has every call.

@@ -8,7 +8,7 @@ code: [crates/auris/src/clock/mod.rs, crates/auris/src/clock/device.rs, crates/c
 
 A chip does not know the time by itself. When its power goes away, it forgets it. So **whatever connects to the device brings the time**, and nobody has to set a clock. From then on the device goes on counting.
 
-> **It has not run on a real chip yet,** only in the emulator. So how exact the time is there is not measured.
+> It works on the ESP32, with [these results](../../../../../benchmarks/sleep-esp32.txt).
 
 It is on when `auris.toml` has this table:
 
@@ -55,8 +55,8 @@ The thread that takes the board has to do that at the start, because the board b
 
 | | When | |
 |---|---|---|
-| The cable | By itself, at `auris flash`, `auris monitor` and `auris shell`. Or with [`auris time set`](../cli/time.md) | Works in the emulator |
-| Your program | When it calls `clock::offer` | Works in the emulator |
+| The cable | By itself, at `auris flash`, `auris monitor` and `auris shell`. Or with [`auris time set`](../cli/time.md) | Works on the ESP32 |
+| Your program | When it calls `clock::offer` | Works on the ESP32, with a stand-in for a network |
 | Bluetooth, Wi-Fi | By itself, after each connection | Not built yet |
 
 A program with [the shell](shell.md) needs no thread for the cable. The shell takes the time beside its commands.
@@ -95,7 +95,18 @@ A change of more than 2 seconds is a jump. The log says so, and `clock::changed(
 the time jumped from 2026-12-29 00:41:22 UTC to 2026-12-29 01:41:22 UTC, set by a network
 ```
 
-`clock::state()` says who set the time, how long ago, and how far off it can be by now. That grows with time, because no clock is exact. From two good times at least a day apart, the device learns how fast its own clock runs, and corrects it. Until then it assumes a lot, above all for time in sleep. These numbers are chosen, not measured on a chip.
+`clock::state()` says who set the time, how long ago, and how far off it can be by now. That grows with time, because no clock is exact. From two good times at least a day apart, the device learns how fast its own clock runs, and corrects it. Until then it assumes a lot, above all for time in sleep. These numbers are chosen, and they are wider than what we measured.
+
+## How exact it is
+
+On one ESP32 in a room, compared with the clock of the computer:
+
+| | Off by |
+|---|---|
+| Awake, or in light sleep, over 10 minutes | Less than 0.1 seconds |
+| Mostly in deep sleep, over 10 minutes and 42 seconds | 3.1 seconds too fast. The device itself said "within 50 seconds" |
+
+**So a device that is mostly in deep sleep can be some minutes off after a day.** That is only arithmetic from those 10 minutes. No test ran for a day, and what the device learns from two good times a day apart has only run on the computer.
 
 ## Threads do not notice
 
@@ -142,6 +153,8 @@ A program without the table holds nothing of it.
 |---|---|
 | The rules: each kind of jump, sources that disagree, drift, damaged data, a year with both changes of summer time | Tests on the computer |
 | The time from `auris flash`, `auris monitor`, `auris shell` and `auris time set`, a stand-in for a network, a restart, a crash, and that no wait notices | In the emulator, except `auris flash`, which only a board can show |
-| **How exact the time is, real sleep, power that goes away** | **Not tested.** `scripts/clock_test.sh board` is written for the first two |
+| The same, and how the time goes on through light and deep sleep | On the ESP32, with `scripts/clock_test.sh board` |
+| That the time is unknown after the reset line | On the ESP32 |
+| **Power that goes away, and a whole day** | **Not tested** |
 
 The [reference](reference/clock.md) has every call.
