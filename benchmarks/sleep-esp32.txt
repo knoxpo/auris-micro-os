@@ -27,10 +27,19 @@ AFTER A LATER CHANGE, commit da2293c93774: a command of the shell holds a wake l
   command of 40 s kept the device awake, got one warning after 30 s, and the device slept again after it. A pin that
   watches for edges is named. 600.000 s by the device were 600.021 s by the computer.
 - scripts/sleep_test.sh board: all passed, 78 checks, in the second run. In the first run the computer got no output
-  for 14 of the 200 wake-ups in a row, so two checks failed. The device counted all 200 and missed none. Why the
-  output was lost is not known. In the part "off" of that run, the USB adapter went away from the computer.
+  for 14 of the 200 wake-ups in a row, so two checks failed. The device counted all 200 and missed none. See
+  below for the reason. In the part "off" of that run, the USB adapter went away from the computer.
 - scripts/schedule_test.sh board and scripts/clock_test.sh board: NOT RUN AGAIN TO THE END. The USB adapter went
   away once more, so they stopped without a result. Both passed before this change, and in the emulator after it.
+
+WHY OUTPUT WAS LOST. This was found later in the log of the computer, a Mac. Nobody tried it again on purpose.
+- In the log: the lid was closed from 09:14:39 to 09:16:03, and the computer slept for these 84 s.
+  An explanation that fits: a computer that sleeps reads nothing. In 84 s the device wakes about 17 times, once each
+  5 s, and 14 lines are missing in a row. It is not proven that each of the 14 was lost in that time.
+- In the log: the USB adapter went away at 09:24:38, when the power supply was unplugged, and at 10:26:14, when
+  something changed at a USB-C port while the lid was closed. These are the two times named above. That one caused
+  the other is likely, because they came together, and is not proven.
+- Nothing points to a fault in Auris or on the board: the device counted every wake-up.
 
 DEEP SLEEP
 - 200 wake-ups in a row, one each 5 seconds. Each came once, by time, with the kept data right. None was missed.
