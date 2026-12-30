@@ -10,6 +10,7 @@ use std::{
 use auris_board::{Dependency, Problem, QUESTION, Refused, SETTINGS, Sources, Target};
 
 use crate::{
+    device_crate,
     output::{Failure, array, object, print_error, string},
     toolchain,
 };
@@ -106,6 +107,10 @@ pub fn find_to_build(from: &Path, locked: bool) -> Result<Project, Failure> {
 
 fn find_with(from: &Path, packages: Packages) -> Result<Project, Failure> {
     let folder = need_folder(from)?;
+    if matches!(packages, Packages::ForBuild { .. }) {
+        // Before Cargo is asked for anything, which a wrong entry can already stop.
+        device_crate::check_entry(folder)?;
+    }
     let open = |file: &str| fs::read_to_string(folder.join(file)).map_err(|e| e.to_string());
     let ask = |target: &Target| packages.ask(folder, target);
     project(folder, auris_board::read_from(&Sources::new(&open, &ask)))

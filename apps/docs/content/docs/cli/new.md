@@ -29,6 +29,8 @@ It checks everything first, so a command that fails writes nothing. The [files](
 
 In a script, nothing is asked. A missing name, profile or target then ends with exit code 2, and so does a missing `--os-path`.
 
+`Cargo.toml` has `auris`, and an entry in `[patch]` for [`auris-device`](add.md#one-copy-of-auris-device), so that drivers from a registry use the copy of Auris. A project without such a driver does not notice it.
+
 ## Names
 
 A name starts with a letter from a to z, and has only a to z, 0 to 9, `-` and `_`. Names that Rust, Cargo or Windows use are refused. So is a folder that exists already.

@@ -11,6 +11,7 @@ use crate::{
     IS_RELEASE,
     choice::{PREFIX, Tool, Wanted},
     commands::{Options, did_you_mean},
+    device_crate,
     output::{Failure, array, object, print_error, string},
     prompt, ui,
 };
@@ -159,7 +160,11 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
     let manifest = MANIFEST
         .replace("{name}", &name)
         .replace("{chip}", chip)
-        .replace("{auris}", &dependency(auris.as_deref()));
+        .replace("{auris}", &dependency(auris.as_deref()))
+        .replace(
+            "{device}",
+            &device_crate::new_entry(&dependency(auris.as_deref())),
+        );
     let files: [File; 9] = [
         ("Cargo.toml".into(), manifest),
         ("Cargo.lock".into(), LOCKFILE.into()),

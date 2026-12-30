@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 use crate::{
     choice::{self, By, TOOLS},
     commands::Options,
-    log,
+    device_crate, log,
     output::{self, Failure, object, string},
     packages::{self, Espressif, Package, Packages, System},
     program::Program,
@@ -203,6 +203,10 @@ fn compile(
     for setting in ["debug=2", "strip='none'"] {
         arguments.extend(["--config".into(), format!("profile.release.{setting}")]);
     }
+    // After the old program is gone, and before the checks of the names, which would call the copy of the
+    // registry a package of somebody else.
+    let manifest = fs::read_to_string(project.folder.join("Cargo.toml")).unwrap_or_default();
+    device_crate::check_one_copy(&metadata, &project.folder, &manifest)?;
     sources::check(here, project, &toolchain, &metadata, &mut arguments, json)?;
     let system = packages.system()?;
     let root = packages.root()?;

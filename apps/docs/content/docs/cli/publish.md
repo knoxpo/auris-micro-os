@@ -64,6 +64,8 @@ cargo update --workspace
 2. It checks the package, and packs it with `cargo package`. This also builds the packed copy on your computer.
 3. It adds the package and its line in the index to the checkout, in one commit.
 
+For a [driver that a board file can name](../../../../../docs/packages.md#drivers-for-board-files), step 2 also writes the call that a board file would lead to, and compiles it against the packed copy. So a type, a name or a class in `Cargo.toml` that the code does not have is refused here, and not in somebody's project. Each option has its default or its first value there. Nothing of the driver runs.
+
 ```text
 Added acme-pressure 1.0.0 to auris-private
   checkout  /Users/you/auris-packages
@@ -106,7 +108,10 @@ These end with exit code 1 and change nothing in the checkout, except for what t
 | The name of a package of Auris itself, such as `auris-kernel` | Two packages would have one name |
 | A dependency from Git, or from a folder without a version and `registry = "auris-private"` | Cargo would drop the address or the folder, and take a package of that name from crates.io |
 | A dependency from crates.io whose name has the prefix, or is in the registry | It is somebody else's package, or `registry` was forgotten |
-| A dependency on Auris itself | Auris is in no registry yet. Such a package stays a Git package |
+| A dependency on Auris itself, except `auris-device` | The rest of Auris is in no registry yet. Such a package stays a Git package |
+| `auris-device` from anywhere else than `auris-private` | A project could not put the copy of Auris in its place |
+| A class of version 2 or later in `provides` without version 1 | The driver would not work in programs that exist |
+| A driver whose call from a board file does not compile | Every project that uses it would fail |
 | A `.cargo` folder in the package | It can hold a token |
 | A link in the package, a file in a linked folder, and a `readme` or `license-file` outside the package | Cargo packs what they lead to. That can be a private file |
 | A file name with characters that a screen does not show | You could not see in the list what is packed |
@@ -117,6 +122,16 @@ These end with exit code 1 and change nothing in the checkout, except for what t
 | C code without `c_code = true` | Users have to know about it |
 
 A dependency only for tests may come from Git or a folder, if it has no version. Cargo leaves it out of the package.
+
+## auris-device
+
+A driver for a [kind of device](../drivers/device-classes.md) depends on `auris-device`, the one package of Auris that a registry has. It comes from the folder `crates/device` of the repository of Auris, and `auris publish` there publishes it. It has to be in the registry, and pushed, before a driver that depends on it.
+
+```toml
+auris-device = { version = "0.1", registry = "auris-private" }
+```
+
+The drivers in the repository of Auris also name its folder. They write the address of the registry as `registry-index`, and not `registry`, so that a build of the repository needs no settings for Cargo.
 
 ## If somebody else was faster
 

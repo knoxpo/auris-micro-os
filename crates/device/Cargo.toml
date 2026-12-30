@@ -1,12 +1,22 @@
 [package]
 name = "auris-device"
 description = "What every light sensor, light and other kind of device has in common, for programs and for drivers"
-version.workspace = true
+# Its own, not that of Auris. Drivers name it in their Cargo.toml, so see "Versions" in
+# proposals/device-classes.md before you change it.
+version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 # Not the MPL of the system, because everybody who writes a driver depends on it.
 license = "MIT OR Apache-2.0"
-publish.workspace = true
+repository = "https://github.com/knoxpo/auris-micro-os"
+readme = "README.md"
+# Only what is named here is packed. Cargo adds Cargo.lock and its own files.
+include = ["/src/**/*.rs", "/README.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
+publish = ["auris-private"]
+
+[package.metadata.auris]
+schema = 1
+kind = "library"
 
 [features]
 # Pretended devices, and the tests that every driver has to pass. Only for tests on the computer.

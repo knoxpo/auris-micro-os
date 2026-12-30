@@ -13,7 +13,7 @@ dependencies = [
 
 [[package]]
 name = "auris-device"
-version = "0.1.0-preview.1"
+version = "0.1.0"
 dependencies = [
  "embedded-hal",
  "embedded-hal-async",

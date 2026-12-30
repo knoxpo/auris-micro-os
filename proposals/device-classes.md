@@ -1,7 +1,7 @@
 # Proposal: one interface for each kind of device
 
 Status: **agreed on 29 December 2026**, with the recommendation in each of the [twelve decisions](#open-decisions) at the
-end. [Step 1](#step-1-as-built), [step 2](#step-2-as-built) and [step 3](#step-3-as-built) are built, the others are not. Before that, the main points were [tried in
+end. [Step 1](#step-1-as-built), [step 2](#step-2-as-built), [step 3](#step-3-as-built) and [step 4](#step-4-as-built) are built, the others are not. Before that, the main points were [tried in
 code](#what-was-tried) outside this repository, only on the computer and in the emulator. **No real sensor and no real light was used.**
 
 ## What it is for
@@ -386,14 +386,15 @@ The entry replaces the copy of the registry with the one of Auris:
 auris-device = { git = "https://github.com/knoxpo/auris-micro-os", tag = "..." }
 ```
 
-- `auris new` writes it, and `auris add` adds it to a project that does not have it.
+- `auris new` writes it, and `auris add` adds it, with the address of the person's registry, when a driver needs it and
+  the project does not have it.
 - `auris build` first compares its tag with that of `auris`, and names the line to change. Only if the tags are the same
   and there are still two copies does a driver need a newer Auris. Then it says "Update Auris".
 
 Later, with `auris-device` on crates.io, all take the same one and the entry goes away. That was not tried.
 
-`auris publish` refuses the names of Auris itself. `auris-device` has to be the one exception there, in `auris add` and
-in `auris build`.
+`auris publish` refuses the names of Auris itself. `auris-device` is the one exception there. `auris add` and
+`auris build` refuse a copy from a registry before they compare names, with what to do about it.
 
 ### Versions
 
@@ -603,8 +604,32 @@ Building added these details. No decision changes with them:
 - The VEML7700 has a number for what it is, so its driver says `WrongDevice`. It reads its settings back before a value,
   and says `Restarted` if the sensor forgot them. It turns the power saving modes off, which would make a value come later.
 - A setting that the part cannot have, in a program that makes the driver itself, is `Unsupported`.
-- The packages take `auris-device` from its folder in the repository. So they cannot be published before step 4, and are
-  not in the workspace.
+- The packages take `auris-device` from its folder in the repository, and are not in the workspace.
+
+### Step 4 as built
+
+`auris publish` takes `auris-device` and compiles the call of a board module for each driver. `auris new` and `auris add`
+write the entry, and `auris build` checks it. `scripts/registry_test.sh` publishes `auris-device` and both light sensor
+drivers into a registry of its own, on one computer, builds `examples/light.rs` with one sensor and then with the other,
+and runs both images in the emulator. **The sensors are only simulated,** and nothing was published to the real registry.
+A project with `auris` from a release tag was not tried: the tag in the entry was checked in unit tests.
+
+The program with the driver from the registry was as large as with the driver from its folder, to the byte, in Micro
+and in Nano, and as large as when it takes the driver's own type with `part_in_thread`:
+
+| `examples/light.rs` | Micro | Nano |
+|---|---|---|
+| With `auris-bh1750` | 53,792 | 49,520 |
+| With `auris-veml7700` | 55,840 | 51,568 |
+
+Building added these details. No decision changes with them:
+
+- A `[patch]` that nothing uses gives no warning and nothing in `Cargo.lock`, so `auris new` can always write it.
+- `auris-device` has its own version, 0.1.0. A requirement such as `0.1` does not take the preview version of Auris.
+- The drivers in this repository name the registry with `registry-index`. With `registry`, every build of the
+  repository would need the settings for Cargo. Cargo's documentation does not describe `registry-index`: it is what
+  Cargo itself writes into a published package.
+- `auris-device` is a package of the kind `library` for this purpose.
 
 ## Open decisions
 

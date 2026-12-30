@@ -11,6 +11,7 @@ mod dependencies;
 mod drivers;
 mod json;
 mod module;
+mod module_check;
 mod package;
 mod power;
 mod profile;

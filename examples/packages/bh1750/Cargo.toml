@@ -30,8 +30,9 @@ values = ["half-lux", "one-lux", "four-lux"]
 default = "one-lux"
 
 [dependencies]
-# From the folder of the repository, so that a project has one copy of it. It is in no registry yet.
-auris-device = { path = "../../../crates/device" }
+# From the folder of the repository, so that a project has one copy of it. The published package takes it
+# from the registry. registry-index and not registry, so that a build of this repository needs no settings.
+auris-device = { version = "0.1", path = "../../../crates/device", registry-index = "sparse+https://packages.auris.knoxpo.com/index/" }
 embedded-hal = "1.0.0"
 embedded-hal-async = "1.0.0"
 

@@ -2,8 +2,11 @@
 # The whole way of a package through a private registry, which this script makes itself: publishes a
 # driver with `auris publish`, adds it with `auris add` to a new project outside this repository,
 # builds that for the ESP32 with `auris build`, and runs it in Espressif's emulator with a simulated
-# sensor. Then it updates and yanks a version, and changes a package, which has to be refused. Uses no
-# network, no settings of Cargo or Git and no registry of this computer, and no board.
+# sensor. Then it updates and yanks a version, and changes a package, which has to be refused.
+# Last, it publishes `auris-device` and both drivers of the light sensors into a second registry, builds
+# one program with one sensor and then with the other, and checks what is refused so that there is only
+# one copy of `auris-device`. The emulator has no light sensor.
+# Uses no network, no settings of Cargo or Git and no registry of this computer, and no board.
 # Without the emulator, which `setup.sh emulator` gets, it says SKIPPED and does the rest.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -269,5 +272,123 @@ git -C "$packages" checkout -q .
 forget
 "$auris" build --locked
 cmp "$result/flash.bin" "$work/flash.bin" || fail "the first version gave another image"
+
+# The light sensors, in a registry whose names start with auris-, as those of Auris do.
+packages=$work/auris-packages
+address=sparse+https://packages.example.com/index/
+mkdir -p "$packages/index" "$work/auris/crates" "$work/sensors"
+echo auris >"$packages/prefix"
+cp "$work/packages/index/config.json" "$packages/index"
+commit "$packages"
+sed -i.bak "s|^local-registry = .*|local-registry = \"$packages\"|" "$CARGO_HOME/config.toml"
+rm "$CARGO_HOME/config.toml.bak"
+export AURIS_CHECKOUT=$packages
+# A copy of what Auris publishes itself, so that this also works before a change is committed.
+sed -e 's|^members = .*|members = ["crates/device"]|' -e '/^exclude = /d' -e '/^default-members = /d' \
+  "$repo/Cargo.toml" >"$work/auris/Cargo.toml"
+cp -R "$repo/crates/device" "$work/auris/crates"
+echo target >"$work/auris/.gitignore"
+commit_package "$work/auris"
+for name in bh1750 veml7700; do
+  from=$repo/examples/packages/$name to=$work/sensors/$name
+  mkdir "$to"
+  cp -R "$from/src" "$from/README.md" "$from/LICENSE-MIT" "$from/LICENSE-APACHE" "$from/Cargo.lock" "$to"
+  sed -e "s|\.\./\.\./\.\./crates/device|$work/auris/crates/device|g" \
+    -e "s|sparse+https://packages.auris.knoxpo.com/index/|$address|" "$from/Cargo.toml" >"$to/Cargo.toml"
+  echo target >"$to/.gitignore"
+  commit "$to"
+done
+# Publishes the package in this folder and expects a refusal with this text.
+unpublished() {
+  local code=0 out
+  out=$(publish "$1" 2>&1) || code=$?
+  echo "$out" | tail -4
+  [ "$code" -ne 0 ] && grep -qF -- "$2" <<<"$out" || { echo "$out"; fail "publish did not say: $2"; }
+  [ -z "$(git -C "$packages" status --porcelain)" ] || fail "the registry was changed"
+}
+unpublished "$work/sensors/bh1750" "auris-device is not in auris-private yet. Publish it first"
+publish "$work/auris/crates/device"
+# A driver whose Cargo.toml does not say what its code has.
+cp -R "$work/sensors/bh1750" "$work/sensors/wrong"
+rm -rf "$work/sensors/wrong/.git"
+sed -i.bak -e 's/^name = "auris-bh1750"/name = "auris-wrong"/' -e 's/bind\.bus\]/bind.wire]/' \
+  "$work/sensors/wrong/Cargo.toml"
+sed -i.bak 's/^name = "auris-bh1750"/name = "auris-wrong"/' "$work/sensors/wrong/Cargo.lock"
+rm "$work/sensors/wrong/"*.bak
+commit "$work/sensors/wrong"
+unpublished "$work/sensors/wrong" "a board module of auris-wrong does not compile"
+publish "$work/sensors/bh1750"
+publish "$work/sensors/veml7700"
+
+# A newer auris-device than the one of this Auris, and a driver that needs it.
+cp -R "$work/auris" "$work/newer"
+sed -i.bak 's/^version = "0\.1\.0"/version = "0.2.0"/' "$work/newer/crates/device/Cargo.toml"
+rm "$work/newer/crates/device/Cargo.toml.bak"
+commit_package "$work/newer"
+publish "$work/newer/crates/device"
+sed -i.bak -e 's/^version = "0\.1\.0"/version = "0.2.0"/' \
+  -e "s|version = \"0\.1\", path = \"$work/auris/|version = \"0.2\", path = \"$work/newer/|" \
+  -e "s|path = \"$work/auris/|path = \"$work/newer/|" "$work/sensors/veml7700/Cargo.toml"
+rm "$work/sensors/veml7700/Cargo.toml.bak"
+(cd "$work/sensors/veml7700" && rustup run "$ESP" cargo update -q -p auris-device)
+git -C "$work/sensors/veml7700" commit -qam Newer
+publish "$work/sensors/veml7700"
+
+(cd "$work" && "$auris" new light --profile micro --target esp32-wroom-32 --os-path "$repo")
+cd "$work/light"
+program=$CARGO_TARGET_DIR/xtensa-esp32-none-elf/release/light
+rm -f "$program"
+cp "$repo/examples/light.rs" src/main.rs
+sensor() { cp "$repo/examples/esp32/light-$1/boards/room.toml" boards/light.toml; }
+# Usage: measures <line of the limits of the sensor>
+measures() {
+  "$auris" build
+  if "$qemu" --version >/dev/null 2>&1; then
+    local out
+    out=$(/usr/bin/python3 -I "$repo/scripts/emulator.py" "$qemu" "$result/flash.bin" "$flash_size" 120 "light done")
+    grep -qF "$1" <<<"$out" || { echo "$out"; fail "the image does not say: $1"; }
+    grep "light done\|^up to" <<<"$out"
+  else
+    echo "SKIPPED: the emulator is not installed, so the image was built and not run"
+  fi
+}
+cp Cargo.toml "$work/before/light.toml"
+"$auris" add auris-bh1750@0.1
+# The driver, and the entry for the address of this registry.
+diff "$work/before/light.toml" Cargo.toml | grep '^>' >"$work/diff" || true
+grep -qF "[patch.\"$address\"]" "$work/diff" && grep -qF "auris-device = { path = \"$repo/crates/device\" }" "$work/diff" &&
+  grep -qF 'auris-bh1750 = ' "$work/diff" || { cat "$work/diff"; fail "auris add did not write the entry"; }
+sensor bh1750
+measures "up to 27306 lx"
+cp "$result/flash.bin" "$work/bh1750.bin"
+
+# Another sensor: the dependency and the board file, and the program stays.
+"$auris" add auris-veml7700@0.1.0
+[ "$(grep -c "^auris-device = " Cargo.toml)" = 2 ] || fail "the entry was written again"
+sed -i.bak '/^auris-bh1750 = /d' Cargo.toml
+rm Cargo.toml.bak
+sensor veml7700
+measures "up to 12351 lx"
+cmp -s "$result/flash.bin" "$work/bh1750.bin" && fail "both sensors gave the same image"
+cmp -s "$repo/examples/light.rs" src/main.rs || fail "the program was changed"
+cp Cargo.toml Cargo.lock "$work/before"
+
+# A driver that needs a newer auris-device than this Auris has.
+refuses 1 "needs auris-device 0.2.0, which this Auris does not have. Update Auris" add auris-veml7700@0.2.0
+cmp Cargo.toml "$work/before/Cargo.toml" && cmp Cargo.lock "$work/before/Cargo.lock"
+# A second copy: without the entry for the registry, the driver takes the one from there.
+sed -i.bak "\|^\[patch.\"$address\"\]|,+1d" Cargo.toml
+rm Cargo.toml.bak
+refuses 1 "so the program would have a second copy of it" build
+refuses 1 "auris-device = { path = \"$repo/crates/device\" }" build
+[ ! -e "$result/flash.bin" ] || fail "an image was built with two copies"
+# The lines of the message put it right.
+printf '\n[patch."%s"]\nauris-device = { path = "%s/crates/device" }\n' "$address" "$repo" >>Cargo.toml
+"$auris" build
+# An entry with another tag than that of auris.
+sed -i.bak "s|^auris-device = .*|auris-device = { git = \"https://example.com/auris\", tag = \"v0.0.0\" }|" Cargo.toml
+rm Cargo.toml.bak
+refuses 1 "auris-device does not come from the same place as auris" build
+refuses 1 "Cargo.toml:$(grep -n -m1 '^auris-device = ' Cargo.toml | cut -d: -f1):" build
 rm -rf "$work"
 echo "ok"

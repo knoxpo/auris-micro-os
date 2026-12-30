@@ -147,8 +147,8 @@ The board module writes the same call for every driver:
 - Names of bindings and options are small letters, digits and `_`, and no word of Rust. An option cannot be named
   `driver`, `class`, `bind`, `address`, `pull`, `active_low` or `frequency_hz`.
 
-[`drivers/pwm-led`](../drivers/pwm-led) is an example. `auris publish` does not try the board module of a driver yet, so
-a mistake in the type or in `new` shows up at the first build of a project.
+[`drivers/pwm-led`](../drivers/pwm-led) is an example. [`auris publish`](../apps/docs/content/docs/cli/publish.md) writes
+the call of a board module for a driver and compiles it, so a mistake in the type or in `new` shows up at its author.
 
 ## Checks
 
@@ -235,8 +235,9 @@ connected to them: they are only simulated.**
 They are made for the [registry](../proposals/private-registry.md). They are not in the workspace of this repository,
 and each has its own version, `Cargo.lock` and licence files, because `auris publish` packs only what is in the folder
 of the package. A [light sensor](../apps/docs/content/docs/drivers/device-classes.md#a-light-sensor) shows them in a board file.
-**They cannot be published yet:** they take `auris-device` from its folder in this repository, and it is
-not in a registry. So a copy of one of them builds only if that path still leads to `auris-device`.
+**They are not published yet.** Each takes `auris-device` from its folder in this repository, and names the
+registry for when it is published. `auris-device` has to be published first. `scripts/registry_test.sh` publishes all
+three into a registry of its own and builds a project with each sensor.
 
 ```bash
 cd examples/packages/bh1750

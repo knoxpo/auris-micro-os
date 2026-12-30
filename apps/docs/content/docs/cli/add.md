@@ -68,6 +68,17 @@ A package that is needed only with a compiler flag, such as `--cfg special`, is 
 
 **The same goes for `auris add` in somebody else's project.** It uses the settings for Cargo in that project, from `.cargo/config.toml`. It does not start a compiler that they name. But other settings there can still start a program or load a library, such as one for passwords. So look at that file first.
 
+## One copy of auris-device
+
+A driver for a [kind of device](../drivers/device-classes.md) depends on `auris-device`. Auris brings that package itself, so the driver must not take a second copy from the registry. `auris add` writes the entry that sees to it, if the project does not have it, with the address of your registry and the place that `auris` comes from:
+
+```toml
+[patch."sparse+https://packages.auris.knoxpo.com/index/"]
+auris-device = { git = "https://github.com/knoxpo/auris-micro-os", tag = "v..." }
+```
+
+If a driver needs a newer `auris-device` than your Auris has, `auris add` says to update Auris, and changes nothing. A program does not add `auris-device`: it uses it as `auris::device`.
+
 ## What it refuses
 
 These end with exit code 1, and your project stays as it is:
@@ -75,7 +86,8 @@ These end with exit code 1, and your project stays as it is:
 | Refused | Why |
 |---|---|
 | A package from crates.io whose name has the prefix of your registry, or is in it | It is somebody else's package, perhaps after a typing mistake. This counts for packages that come along too, also for those that only other systems need |
-| A package from a registry with the name of one of Auris, such as `auris-kernel` | Auris is in no registry yet |
+| A package from a registry with the name of one of Auris, such as `auris-kernel` | Except `auris-device`, Auris is in no registry |
+| `auris-device` itself, or a driver that needs a newer one than your Auris has | It comes with `auris`, and there can be only one copy |
 | A package from Git that brings one with a name of Auris or of your registry, from another address | You did not choose that address. It is right if you added it yourself, or if the project has such packages from there already |
 | A package from `auris-private` that the checkout does not have | The names were compared with another registry than the one Cargo uses |
 | A package that does not fit the chip or the profile of the project, or has wrong metadata | [`auris build`](build.md) would refuse it too |

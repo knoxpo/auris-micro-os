@@ -9,6 +9,7 @@ mod commands;
 mod compiler;
 mod completion;
 mod crashes;
+mod device_crate;
 mod doctor;
 mod explain;
 mod extras;

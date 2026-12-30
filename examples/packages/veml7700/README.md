@@ -26,7 +26,7 @@ let light = wait(room.measure_light())?;
 println!("{} mlx, {:?}", light.value.millilux, light.quality);
 ```
 
-The package is in no registry yet. Until then, a project names its folder: `auris add auris-veml7700 --path
+The package is not published yet. Until then, a project names its folder: `auris add auris-veml7700 --path
 <the repository of Auris>/examples/packages/veml7700`.
 
 ## Without a board file

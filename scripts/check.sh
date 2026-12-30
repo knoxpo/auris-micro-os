@@ -69,6 +69,8 @@ release_mode() {
   (cd "$work" && "$auris" new device --profile micro --target esp32-wroom-32) || return
   grep -F 'auris = { git = "https://github.com/knoxpo/auris-micro-os", tag = "v'"$version"'", ' "$work/device/Cargo.toml" ||
     { echo "wrong dependency"; return 1; }
+  grep -xF 'auris-device = { git = "https://github.com/knoxpo/auris-micro-os", tag = "v'"$version"'" }' "$work/device/Cargo.toml" ||
+    { echo "wrong entry for auris-device"; return 1; }
   if (cd "$work" && "$auris" new other --profile micro --target esp32-wroom-32 --os-path /); then
     echo "a release took --os-path"
     return 1

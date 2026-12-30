@@ -131,7 +131,7 @@ A board file can name the driver of any package that the `Cargo.toml` of the pro
 auris add auris-pwm-led --path ../auris-micro-os/drivers/pwm-led
 ```
 
-`--path` is the folder of the package on your computer. The drivers of Auris for kinds of devices are not in a registry yet.
+`--path` is the folder of the package on your computer. From a [registry](../cli/publish.md), it is `auris add` with the name alone, and the board file is the same. `auris add` then also writes the entry for [`auris-device`](../cli/add.md#one-copy-of-auris-device). The drivers of Auris for kinds of devices are not published yet. The whole way was tried with a registry that a test makes on one computer.
 
 - **`class`** says which kind of device this place needs. If the driver does not have it, the build stops and names the line. Without `class`, the program gets everything that the driver provides.
 - **`bind`, `address` and the options** depend on the driver. After you put in another driver, `auris board check` lists everything that has to change, and which options the new one has.

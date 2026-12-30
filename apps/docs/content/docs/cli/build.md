@@ -82,7 +82,9 @@ These stop the build with exit code 1, before anything is compiled and before a 
 | Refused | Why |
 |---|---|
 | A package from crates.io, or from another registry, whose name has the prefix of your [private registry](publish.md) or is in it | It is somebody else's package. Perhaps `registry = "auris-private"` is missing in `Cargo.toml` |
-| A package from a registry with the name of one of Auris, such as `auris-kernel` | Auris is in no registry yet |
+| A package from a registry with the name of one of Auris, such as `auris-kernel` | Except `auris-device`, Auris is in no registry |
+| An entry for `auris-device` in `[patch]` with another tag, address or folder than `auris` | The program would have two copies of it. The message names the line to change |
+| A second copy of `auris-device`, such as a driver from the registry without that entry | The message has the lines to add. If the entry is there, the driver needs a newer Auris |
 | A package from Git with a name of your registry or of Auris, if the project does not name its address | Another package from Git has brought it, from a place that you did not choose. If the address is right, name it in `Cargo.toml` too, under `[dependencies]` or `[patch]` |
 | A package with a build script or macros, if the project does not want any | Both run on your computer, with all that you may do there |
 | A package whose metadata does not fit the project | It is for another chip or profile, for example |

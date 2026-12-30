@@ -16,6 +16,7 @@ use toml_edit::{DocumentMut, Item, Table, TableLike, value};
 use crate::{
     build,
     commands::Options,
+    device_crate,
     output::{Failure, array, object, print_error, string},
     packages::Packages,
     project::{self, Project},
@@ -37,6 +38,11 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
         Failure::usage("the package is missing, such as `auris add acme-pressure`")
     })?;
     let name = check_word(word)?;
+    if plain(name) == device_crate::NAME {
+        return Err(Failure::usage(format!(
+            "{name} comes with auris. A program uses it as auris::device"
+        )));
+    }
     let here = project::here()?;
     let request = Request {
         name,
@@ -182,7 +188,7 @@ fn add(
         (address, _) => address.ok(),
     };
     let before = Files::read(folder)?;
-    let copy = Copy::new(folder, &before, work)?;
+    let copy = Copy::new(folder, &before, address.as_deref(), work)?;
 
     ui::step(1, 2, "what comes along, in a copy of the project");
     let known = metadata(folder, &copy.manifest, Systems::Used)?;
@@ -199,9 +205,15 @@ fn add(
         })
     })?;
     let all = metadata(folder, &copy.manifest, Systems::Used)?;
+    device_crate::check_one_copy(&all, folder, &read(&copy.manifest)?)?;
+    // Only a driver from the registry needs the entry. It goes in only then.
+    let entry = address
+        .as_deref()
+        .filter(|address| device_crate::needs_entry(&all, address))
+        .and_then(|address| device_crate::with_entry(&before.manifest, address));
     let elsewhere = elsewhere(folder, &copy, &all, &known_lock)?;
     let found = Found::new(&all, &known, &elsewhere, request.name, address)?;
-    if read(&copy.manifest)? == manifest {
+    if entry.is_none() && read(&copy.manifest)? == manifest {
         let text = format!(
             "{} is in {MANIFEST} already, just like this. Nothing was changed",
             label(found.wanted)
@@ -255,7 +267,14 @@ fn add(
         )));
     }
     let cannot = "Cargo cannot change the project";
-    let done = cargo_add(folder, &folder.join(MANIFEST), request, cannot)
+    let written = match &entry {
+        // First, so that Cargo never takes the copy of the registry.
+        Some(manifest) => fs::write(folder.join(MANIFEST), manifest)
+            .map_err(|e| Failure::failed(format!("cannot write {MANIFEST}: {e}"))),
+        None => Ok(()),
+    };
+    let done = written
+        .and_then(|()| cargo_add(folder, &folder.join(MANIFEST), request, cannot))
         .and_then(|()| check_lock(folder, &before, &copy));
     if let Err(failure) = done {
         return Err(match before.put_back(folder) {
@@ -274,6 +293,13 @@ fn add(
         project::name(folder),
         found.origin(found.wanted),
     );
+    let text = match entry {
+        Some(_) => format!(
+            "{text}\n  entry    [patch] for {}, so that the driver uses the one of Auris",
+            device_crate::NAME
+        ),
+        None => text,
+    };
     Ok(format!(
         "{}\n\nNext: {}",
         ui::result(&text),
@@ -346,11 +372,19 @@ struct Copy {
 }
 
 impl Copy {
-    fn new(project: &Path, files: &Files, work: &Path) -> Result<Self, Failure> {
+    /// `address` is that of the private registry. The copy gets the entry for `auris-device` for it.
+    fn new(
+        project: &Path,
+        files: &Files,
+        address: Option<&str>,
+        work: &Path,
+    ) -> Result<Self, Failure> {
         check_workspace(project)?;
         let shown = project.join(MANIFEST);
-        let mut manifest: DocumentMut = files
-            .manifest
+        let added = address.and_then(|a| device_crate::with_entry(&files.manifest, a));
+        let mut manifest: DocumentMut = added
+            .as_deref()
+            .unwrap_or(&files.manifest)
             .parse()
             .map_err(|e| Failure::failed(format!("cannot read {}: {e}", shown.display())))?;
         let has_members = change_for_copy(&mut manifest, project);

@@ -25,7 +25,7 @@ let light = wait(room.measure_light())?;
 println!("{} mlx, {:?}", light.value.millilux, light.quality);
 ```
 
-The package is in no registry yet. Until then, a project names its folder: `auris add auris-bh1750 --path
+The package is not published yet. Until then, a project names its folder: `auris add auris-bh1750 --path
 <the repository of Auris>/examples/packages/bh1750`.
 
 ## Without a board file

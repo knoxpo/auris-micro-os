@@ -18,6 +18,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     commands::Options,
+    device_crate,
     doctor::new_folder,
     output::{CANCELLED, Failure, array, object, print_error, string},
     project, prompt, serial, toolchain, ui,
@@ -297,6 +298,7 @@ fn pack(folder: &Path, checkout: &Checkout, work: &Path) -> Result<Packed, Failu
         problems.extend(auris_board::check_c_code(&file, source));
     }
     refuse(problems)?;
+    check_board_module(&copy, &packed, &registry, work, &out)?;
 
     let crate_file = format!("{name}-{version}.crate");
     let from = out.join("package").join(&crate_file);
@@ -532,6 +534,73 @@ fn check_workspace_files(folder: &Path) -> Result<Vec<String>, Failure> {
     Ok(found)
 }
 
+/// Compiles the call that a board module makes for this driver, against the packed copy, so that a driver
+/// whose type, names or classes do not fit its Cargo.toml is noticed by its author and not in a project.
+fn check_board_module(
+    copy: &Path,
+    packed: &Value,
+    registry: &Registry,
+    work: &Path,
+    out: &Path,
+) -> Result<(), Failure> {
+    let manifest = copy.join("Cargo.toml");
+    let file = manifest.display().to_string();
+    let source = fs::read_to_string(&manifest)
+        .map_err(|e| Failure::failed(format!("cannot read {file}: {e}")))?;
+    let library = list(packed, "targets")
+        .find(|t| list(t, "kind").any(|kind| kind.as_str().is_some_and(|k| k.ends_with("lib"))));
+    let Some(library) = library else {
+        return Ok(());
+    };
+    let crate_name = text(library, "name").replace('-', "_");
+    let read = auris_board::Package::read(&file, source);
+    let read = read.map_err(|problem| {
+        project::refused(Refused {
+            problems: vec![problem],
+            warnings: Vec::new(),
+        })
+    })?;
+    let Some(code) = read.board_module_check(&crate_name) else {
+        return Ok(());
+    };
+    let name = text(packed, "name");
+    let device = list(packed, "dependencies")
+        .find(|d| d["name"] == device_crate::NAME && d["kind"].is_null());
+    let Some(device) = device else {
+        return Err(Failure::failed(format!(
+            "{name} is a driver of version 2 of the driver interface and does not depend on {}. The registry was not changed",
+            device_crate::NAME
+        )));
+    };
+    let quoted = |text: &str| string(text);
+    let text_of_check = format!(
+        "[package]\nname = \"board-module\"\nversion = \"0.0.0\"\nedition = \"2024\"\n[workspace]\n[lib]\npath = \"lib.rs\"\n[dependencies]\n{name} = {{ path = {} }}\nauris-device = {{ version = {}, registry-index = {} }}\nembedded-hal = \"1\"\nembedded-hal-async = \"1\"\n",
+        quoted(&copy.display().to_string()),
+        quoted(text(device, "req")),
+        quoted(&registry.address),
+    );
+    let folder = work.join("board-module");
+    let write = || {
+        fs::create_dir(&folder)?;
+        fs::write(folder.join("lib.rs"), code)?;
+        fs::write(folder.join("Cargo.toml"), text_of_check)
+    };
+    write().map_err(|e| Failure::failed(format!("cannot write to {}: {e}", folder.display())))?;
+    let mut cargo = toolchain::cargo()?;
+    cargo.current_dir(&folder).stdout(Stdio::null());
+    cargo.arg("check");
+    in_folder(&mut cargo, out);
+    let status = cargo
+        .status()
+        .map_err(|e| toolchain::no_start("rustup", &e))?;
+    if status.success() {
+        return Ok(());
+    }
+    Err(Failure::failed(format!(
+        "a board module of {name} does not compile. The messages of the compiler are above. Compare the type, Bind, Options and the classes of the driver with [package.metadata.auris]. The registry was not changed"
+    )))
+}
+
 /// Whether the build script of the packed copy links C code or a finished library. Cargo has built
 /// the copy already, so it only has to say again what it did.
 fn links_c(copy: &Path, packed: &Value, out: &Path) -> Result<bool, Failure> {
@@ -602,7 +671,28 @@ fn check_metadata(package: &Value, file: &str, source: String) -> Vec<Problem> {
         return vec![problem(file, text.into())];
     }
     let read = auris_board::Package::read(file, source);
-    read.err().into_iter().collect()
+    if let Err(problem) = read {
+        return vec![problem];
+    }
+    check_versions(package)
+        .into_iter()
+        .map(|text| problem(file, text))
+        .collect()
+}
+
+/// A driver for a newer version of a class has the first one too, so that it works in a program that exists.
+fn check_versions(package: &Value) -> Vec<String> {
+    let provides: Vec<_> = list(&package["metadata"]["auris"], "provides")
+        .filter_map(Value::as_str)
+        .collect();
+    let newer = provides.iter().filter_map(|interface| {
+        let (class, version) = interface.rsplit_once(".v")?;
+        let first = format!("{class}.v1");
+        (version != "1" && !provides.contains(&first.as_str())).then(|| {
+            format!("provides has {interface} without {first}. A driver for a newer version of a class has the first one too")
+        })
+    });
+    newer.collect()
 }
 
 /// Whether the name is one of Auris itself.
@@ -620,7 +710,8 @@ fn is_like_auris(name: &str) -> bool {
 
 fn check_name(name: &str, prefix: &str) -> Vec<String> {
     let mut found = Vec::new();
-    if is_like_auris(name) {
+    // Auris publishes this one, so that drivers from the registry can depend on it.
+    if is_like_auris(name) && name != device_crate::NAME {
         found.push(format!(
             "the name {name} belongs to Auris itself. Choose another one"
         ));
@@ -654,7 +745,11 @@ fn check_dependencies(package: &Value, registry: &Registry) -> Vec<String> {
     for dependency in list(package, "dependencies").filter(|d| !is_left_out(d)) {
         let name = text(dependency, "name");
         let ours = registry.has(dependency);
-        if is_auris(name) {
+        if name == device_crate::NAME && !ours {
+            found.push(format!(
+                "the dependency {name} has to come from {REGISTRY}. Write registry = \"{REGISTRY}\" or registry-index beside its version"
+            ));
+        } else if is_auris(name) && name != device_crate::NAME {
             // Any other package of that name is not from Auris.
             found.push(format!(
                 "the dependency {name} belongs to Auris itself, which is in no registry. A package that needs it stays a Git package"
@@ -1177,6 +1272,41 @@ mod tests {
         }
     }
 
+    #[test]
+    fn auris_device_is_the_one_name_of_auris_that_a_registry_has() {
+        assert!(check_name("auris-device", "auris-").is_empty());
+        assert_eq!(check_name("auris_device", "auris-").len(), 2);
+        assert!(!check_name("auris-device", "acme-").is_empty());
+        let mut registry = registry();
+        registry.owner.names.push("auris-device".into());
+        let found = |change: Value, registry: &Registry| {
+            let package = json!({"dependencies": [dependency("auris-device", change)]});
+            check_dependencies(&package, registry)
+        };
+        assert!(found(json!({"registry": ADDRESS}), &registry).is_empty());
+        for change in [json!({}), json!({"registry": "https://example.com/index"})] {
+            let said = found(change, &registry).concat();
+            assert!(said.contains("has to come from auris-private"), "{said}");
+        }
+        registry.owner.names.pop();
+        let said = found(json!({"registry": ADDRESS}), &registry).concat();
+        assert!(said.contains("Publish it first"), "{said}");
+    }
+
+    #[test]
+    fn a_newer_class_comes_with_its_first_version() {
+        for (provides, right) in [
+            (json!(["sensor.light.v1"]), true),
+            (json!(["sensor.light.v2", "sensor.light.v1"]), true),
+            (json!(["sensor.light.v2"]), false),
+            (json!(["sensor.light.v2", "light.v1"]), false),
+            (Value::Null, true),
+        ] {
+            let package = json!({"metadata": {"auris": {"provides": provides}}});
+            assert_eq!(check_versions(&package).is_empty(), right, "{provides}");
+        }
+    }
+
     /// The names of all packages of Auris below this folder. One that is made for the registry is not part
     /// of Auris, and has to have a name that the registry takes.
     fn packages(folder: &Path, names: &mut Vec<String>) {
@@ -1195,7 +1325,10 @@ mod tests {
                 };
                 let name = package["name"].as_str().unwrap();
                 let publish = package.get("publish").and_then(|p| p.as_array());
-                if publish.is_some_and(|p| p.iter().any(|r| r.as_str() == Some(REGISTRY))) {
+                // Auris itself publishes auris-device, and it stays a package of Auris.
+                let registry =
+                    publish.is_some_and(|p| p.iter().any(|r| r.as_str() == Some(REGISTRY)));
+                if registry && name != device_crate::NAME {
                     assert_eq!(check_name(name, "auris-"), [""; 0]);
                 } else {
                     names.push(name.to_owned());
