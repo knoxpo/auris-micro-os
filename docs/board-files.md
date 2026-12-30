@@ -261,7 +261,8 @@ for each single `read`, `write` and `flush`, and `read_exact` and `write_all` ma
   ESP32, with nothing connected.
 - All of these at once with real parts. `scripts/run.sh io-test 120 "io tests done"` passes on the ESP32, with nothing
   connected. The device on I2C is pretended there.
-- Any of these beside the radio with real parts. RADIO
+- Any of these beside the radio with real parts. `scripts/run.sh radio-io-test 480 "radio io tests done"` passes
+  on the ESP32 with UART, SPI, pulse inputs and 1-Wire, with nothing connected.
 
 The [roadmap](roadmap.md) says what is missing, and [bench.md](bench.md) how to wire a board with
 all of these devices.

@@ -31,6 +31,10 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 - Pulse inputs, with `auris-pulse-input`: `capture` measures each level of one signal, and `measure` the high time, low time and period of one that repeats. Lost levels are an error.
 - 1-Wire buses, with a search for the devices on them, and `auris-ds18b20` for the temperature sensor DS18B20.
 - PWM, pulse inputs and 1-Wire pass their tests on the computer, and on the ESP32 with nothing connected. No real part was tried.
+- The pin of a PWM output is also pulled towards off, so that pins 0, 2, 4, 12 to 15, 25 to 27, 32 and 33 are held while the chip restarts after a panic. Other pins need a resistor. See [PWM](apps/docs/content/docs/sdk/devices.md#pwm).
+- I2C: a byte that was read could be wrong while other drivers were busy. It is read in another way now.
+- I2C: a second bus on a controller that is taken gives the error `InUse`. Before, the program panicked.
+- UART, SPI, pulse inputs and 1-Wire were right [beside the radio](benchmarks/io-drivers-esp32.txt), on the ESP32 with nothing connected.
 - A package can bring a driver in C, with a Rust adapter. See [drivers in C](docs/c-drivers.md), with an example for the temperature and humidity sensors SHT30, SHT31 and SHT35. It is tested only with a simulated sensor.
 - `[services.power]` in `auris.toml` turns on the power service, on a battery or on mains. `board.power` measures the voltage, and `board::enough_power()` says whether there is enough for something like an update. It never shows a percentage. It starts on the ESP32, but no real battery was measured yet. See [power](docs/power.md).
 - Serial lines: `[buses.uart1]` and `[buses.uart2]` in the board file, and `board.uart1.read`, `write` and `flush` in the program, each with a deadline. 300 to 921,600 baud, with or without parity, and one or two stop bits. Bytes that were lost or damaged are always reported, in their place. It is tested on the ESP32 with the two ports joined inside the chip, and not with a real device yet. See [serial lines](apps/docs/content/docs/drivers/serial-lines.md).
