@@ -39,5 +39,8 @@ if [ "$1" = emulator ]; then
 fi
 make sleep sleep ""
 find_port
+# The program crashes once on purpose, if there is no crash record yet. So an old one has to go.
+head -c "$(of_layout crash_records_size)" /dev/zero | tr '\0' '\377' >"$work/no-crashes.img"
 # Nobody else gets the board while it sleeps.
-exec scripts/board.sh /usr/bin/python3 -I scripts/clock_test.py board "$work" target/host/debug/auris "$port" "${2:-short}"
+exec scripts/board.sh bash -c 'AFTER=no-reset scripts/flash.sh "$1" "$2" && exec "${@:3}"' "clock_test.sh $*" \
+  "$(of_layout crash_records)" "$work/no-crashes.img" /usr/bin/python3 -I scripts/clock_test.py board "$work" target/host/debug/auris "$port" "${2:-short}"

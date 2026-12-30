@@ -295,6 +295,9 @@ def by_auris(device, watch):
     print(f"     {line}")
     check(code == 0 and expected in line, "`auris monitor` alone sets the time after a start", (code, out, err))
     check("\0" not in out and all(c.isprintable() or c in "\n\t" for c in out), "and shows none of the frames", out)
+    if real:
+        # Its first start tries all sources again, and one of them is an hour ahead for some seconds.
+        watch.line("clock tests done", 60)
     late = watch.send(now(), 13)
     check(late[1] == KEPT, "so it had the time of this computer again", late)
 
