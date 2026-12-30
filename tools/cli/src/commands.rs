@@ -443,8 +443,8 @@ off. Needs the program openssl. No key is ever overwritten.",
 Sends the time to the program that runs on the board, without a restart, and shows what the device
 did with it. `auris flash`, `auris monitor` and `auris shell` do this by themselves, so it is only
 for a device that runs already. The program needs `[services.clock]` in auris.toml, and the shell or
-a thread that calls `clock::over_cable`. A release takes the time only with this command, only in its
-shell, and only from the owner of a key.",
+a thread that calls `clock::over_cable`. A release takes the time only with this command, only
+in its shell, and only from the owner of a key.",
         options: &[
             PORT,
             flag(
