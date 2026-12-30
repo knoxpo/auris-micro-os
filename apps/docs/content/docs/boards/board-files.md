@@ -69,8 +69,8 @@ address = 0x29
 | Driver | `bind` | Settings | Type in the module |
 |---|---|---|---|
 | `auris-gpio-button` | `input` | `active_low`, `pull`, `debounce_ms`, `long_press_ms`, `wake`, `edge_interrupt` | [`Button`](../sdk/devices.md#buttons) |
-| `auris-gpio-led` | `output` | `active_low` | [`Light`](../sdk/devices.md#lights) |
-| `auris-mock-indicator` | `output` | `active_low` | [`Indicator`](../sdk/devices.md#lights) |
+| `auris-gpio-led` | `output` | `active_low`, `in_sleep` | [`Light`](../sdk/devices.md#lights) |
+| `auris-mock-indicator` | `output` | `active_low`, `in_sleep` | [`Indicator`](../sdk/devices.md#lights) |
 | `auris-vl53l0x` | `bus` | `address`, required, always `0x29` | [`DistanceSensor`](../sdk/devices.md#a-distance) |
 | `auris-adc-voltage` | `input` | `upper_ohms` and `lower_ohms`, `calibration` | [`VoltageInput`](../sdk/devices.md#a-voltage) |
 | `auris-ds18b20` | `bus`, of the type `one-wire` | None | [`TemperatureSensor`](../sdk/devices.md#a-temperature) |
@@ -82,7 +82,9 @@ address = 0x29
 - `pull` is `"up"`, `"down"` or `"none"`. Without it, there is none.
 - `debounce_ms` is 50 if it is not there, and at most 1000.
 - `long_press_ms` is 1000 if it is not there, and at most 60,000. With 0, there is no long press.
-- `wake` and `edge_interrupt` are read and checked, but nothing uses them yet.
+- With `wake = true`, a button wakes the device from [deep sleep](../sdk/sleep.md#what-wakes-it), on the pins that can do it. Without `[services.sleep]` it does nothing. In [light sleep](../sdk/light-sleep.md) every button wakes the device without it.
+- `in_sleep = "keep"` leaves an output as it is [in deep sleep](../sdk/sleep.md#outputs). Without it, or with `"off"`, the output goes off. In light sleep, outputs always stay as they are.
+- `edge_interrupt` is read and checked, but nothing uses it yet.
 - `frequency_hz` of PWM is 10 to 40,000. `longest_us` is 10 to 98,000, and 20,000 if it is not there.
 - An I2C bus needs `frequency_hz`, from 10,000 to 400,000. Without `pull_up_ohms`, the build warns.
 - The other settings are `false` if they are not there.

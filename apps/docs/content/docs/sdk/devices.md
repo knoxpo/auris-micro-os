@@ -38,7 +38,7 @@ if board.bell.next(&cx, Deadline::NEVER) == Ok(ButtonEvent::Pressed) {
 
 - A press counts once the contact has been steady for `debounce_ms`.
 - A button that is held or stuck at the start does nothing until it was let go once.
-- A button costs a look every 5 ms. The drivers use neither the edge interrupt nor the wake-up from sleep yet.
+- A button costs a look every 5 ms. With [light sleep](light-sleep.md), `next` does not look while the button is at rest, and the button wakes the device. With `wake = true`, a button can wake it from [deep sleep](sleep.md).
 
 ## Lights
 
@@ -117,7 +117,16 @@ frequency_hz = 25000
 - 0 and the maximum are a steady level.
 - There are 8 outputs, with 4 different frequencies. The build refuses more.
 
-It is off from `Board::take` on, once the program drops it, and after a panic. **If the program hangs, it goes on.** Nothing here makes it safe to connect a heater or a motor that can hurt somebody.
+It is off from `Board::take` on, once the program drops it, and after a panic. **If the program hangs, it goes on** until the watchdog restarts the chip, if there is one. Nothing here makes it safe to connect a heater or a motor that can hurt somebody.
+
+While the chip restarts, no output drives its pin. What holds it then depends on the pin:
+
+| Pin | After a panic, for about 0.2 s, until `Board::take` | After power comes on, or a reset by the watchdog or the reset pin |
+|---|---|---|
+| 0, 2, 4, 12 to 15, 25 to 27, 32 and 33 | A weak pull inside the chip, towards off. Watched during a restart on 4 and 12 to 15 only | Only a resistor on the board |
+| 5, 16 to 19 and 21 to 23 | Only a resistor on the board | Only a resistor on the board |
+
+So use a resistor from the pin to the level that is off, 10 kOhm for example, wherever it matters. The pull inside the chip is about 45 kOhm, so a part that pulls harder wins. On the ESP32, `panic-test` panicked with eight outputs on, with nothing connected. It did so after a panic in a program with crash records, in one without them, with all interrupts masked, and after an exception. Each output was off within 46 us, and none that can be watched went on again before the next start had it. That was tried on pins 4, 12 to 15 and 25 to 27. Pins 25 to 27 cannot be watched during the restart. They were off when the next start began, which says little for 25 and 27: with nothing connected, they read low with or without the pull. Pins 0, 2, 32 and 33 were not tried. For all that were not watched, what the table says comes from the design of the chip.
 
 ## Pulses
 

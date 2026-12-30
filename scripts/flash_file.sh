@@ -7,6 +7,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/env.sh
+# Some commands fail without a word, such as one that the system kills.
+set -E
+trap 'code=$?; echo "flash_file.sh: this failed with $code: $BASH_COMMAND" >&2' ERR
 [ $# -eq 4 ] || { echo "usage: flash_file.sh <bootloader> <program> <version> <folder>" >&2; exit 2; }
 choose_layout
 out=$4

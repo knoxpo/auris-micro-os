@@ -109,8 +109,9 @@ or not start. Use another pin, or make sure that the device leaves the pin alone
         "Only warns: an input that the ADC disturbs",
         "\
 This is fault 3.11 of the ESP32: GPIO36 and 39 see a short false pulse when the ADC powers up. A
-button there could seem to be pressed. The warning comes only if the board also has an analog
-input. Move the button.",
+button there could seem to be pressed, and a bus could read a wrong bit. The warning comes only if
+the board also has an analog input, or if auris.toml gives a release a signed shell, which takes
+random numbers from the ADC while the radio is off. Move the input.",
     ),
     rule(
         "HW-103",

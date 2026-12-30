@@ -617,3 +617,15 @@ impl Core {
         }
     }
 }
+
+// Down here, because the messages of a panic hold line numbers.
+impl Core {
+    /// Whether no thread but the running one and the idle one is ready.
+    pub fn is_alone(&self) -> bool {
+        let Some(current) = self.current() else {
+            return false;
+        };
+        let level = self.slots[current.index as usize].level;
+        self.ready & !(1 | 1 << level) == 0 && !self.has_peer(current.index)
+    }
+}

@@ -1,3 +1,227 @@
+UART, SPI, PWM, pulse capture, 1-Wire and I2C on the ESP32: what was still open, 30 December 2026.
+Commit df3c7a39bd86. Board: ESP32 DevKit V1, chip revision 3.1, 4 MB, with nothing wired to it. No real device
+was ever connected to any of these drivers.
+
+                                                        micro      lite-1m    lite-512k  nano
+scripts/run.sh board-test 20 "board tests done"         13 pass    13 pass    13 pass    13 pass
+scripts/run.sh spi-test 30 "spi tests done"             24 pass    24 pass    24 pass    24 pass
+scripts/run.sh pulse-test 90 "pulse tests done"         51 pass    51 pass    51 pass    51 pass
+scripts/run.sh uart-test 120 "uart tests done"          69 pass    69 pass    69 pass    69 pass
+scripts/run.sh io-test 120 "io tests done"              10 pass    10 pass    10 pass    10 pass
+
+In micro also:
+scripts/run.sh bus-test 90 "bus tests done"             35 pass
+scripts/run.sh panic-test 60 "panic tests done"         16 pass
+scripts/run.sh radio-io-test 480 "radio io tests done"  see below
+
+The drivers beside the radio
+----------------------------
+UART1 and UART2, SPI2, two pulse inputs and two 1-Wire buses worked in turns of 5 seconds, with 5 quiet seconds
+between them. The radio advertised for 8 turns of each and then listened for 24. In every run below, no byte and
+no length was wrong and nothing was stuck. The pulses of 10 and 30 us were measured 0 ns off, and those of 98 and
+2 ms at most 2954 ns, within one step of 3000 ns.
+
+"Events" is how often the radio asked for air time while it advertised (coex_bt_request). "Reports" is how many
+packets of others it handed on while it listened. Both are sums of all quiet turns and of all busy turns.
+
+run  code                               events quiet/busy  reports quiet/busy  result
+1    cf2053c, with changes not yet in   1604 / 1599        4066 / 3389  -17 %  all passed
+     a commit
+2    df3c7a3                            1598 / 1595        4071 / 4025   -1 %  all passed
+3    df3c7a3                            1589 / 1607        6426 / 5788  -10 %  1 FAILED, see below
+4    df3c7a3, with only pages changed   1599 / 1595        6866 / 6908   +1 %  all passed
+
+Run 3 failed "it advertises as often", which wants the two counts within 1 %. The busy turns had 1.1 % more
+events than the quiet ones, not fewer. The check was not changed.
+
+The reports depend on who is near the board. One turn of 5 seconds had between 96 and 618 of them. So these runs
+do not say if the radio hears less while the drivers work. It heard less in two runs and about as much in two.
+
+One more run, with a changed test that is not in the repository (build df3c7a3), went round 30 times through:
+quiet, all drivers, a counting thread only, UART only, SPI only, 1-Wire only, pulses only.
+  reports: 4742, 4913, 4638, 4677, 4427, 4428, 4658
+All drivers had 4 % more than quiet. SPI and 1-Wire had 7 % fewer, which is about as large as the scatter.
+
+PWM and a real panic
+--------------------
+     restarting
+a panic in a program with crash records
+pass the coprocessor saw the pins and the mark
+     a look takes 3597 ns
+     21 notes, the last one 157266 us after the mark
+     GPIO4 active low: off after 46 us
+       on again 0 times, for 0 us at most
+     GPIO12 active low: off after 46 us
+       on again 0 times, for 0 us at most
+     GPIO13 active high: off after 46 us
+       on again 0 times, for 0 us at most
+     GPIO14 active low: off after 46 us
+       on again 0 times, for 0 us at most
+     GPIO15 active high: off after 46 us
+       on again 0 times, for 0 us at most
+     GPIO25 active high: off after 46 us
+     GPIO26 active low: off after 46 us
+     GPIO27 active high: off after 46 us
+pass every output was off within 100 us
+pass each was on before, and GPIO4 and 12 to 15 stayed off until the next start had them
+pass GPIO25 to 27 are off when the next start begins
+     restarting
+a panic in a program without them
+pass the coprocessor saw the pins and the mark
+     a look takes 3597 ns
+     24 notes, the last one 158665 us after the mark
+     GPIO4 active low: off after 28 us
+       on again 0 times, for 0 us at most
+     GPIO12 active low: off after 28 us
+       on again 0 times, for 0 us at most
+     GPIO13 active high: off after 28 us
+       on again 0 times, for 0 us at most
+     GPIO14 active low: off after 28 us
+       on again 0 times, for 0 us at most
+     GPIO15 active high: off after 28 us
+       on again 0 times, for 0 us at most
+     GPIO25 active high: off after 28 us
+     GPIO26 active low: off after 28 us
+     GPIO27 active high: off after 0 us
+pass every output was off within 100 us
+pass each was on before, and GPIO4 and 12 to 15 stayed off until the next start had them
+pass GPIO25 to 27 are off when the next start begins
+     restarting
+a panic with all interrupts masked
+pass the coprocessor saw the pins and the mark
+     a look takes 3597 ns
+     23 notes, the last one 157262 us after the mark
+     GPIO4 active low: off after 46 us
+       on again 0 times, for 0 us at most
+     GPIO12 active low: off after 46 us
+       on again 0 times, for 0 us at most
+     GPIO13 active high: off after 46 us
+       on again 0 times, for 0 us at most
+     GPIO14 active low: off after 46 us
+       on again 0 times, for 0 us at most
+     GPIO15 active high: off after 46 us
+       on again 0 times, for 0 us at most
+     GPIO25 active high: off after 46 us
+     GPIO26 active low: off after 46 us
+     GPIO27 active high: off after 46 us
+pass every output was off within 100 us
+pass each was on before, and GPIO4 and 12 to 15 stayed off until the next start had them
+pass GPIO25 to 27 are off when the next start begins
+     restarting
+an exception
+pass the coprocessor saw the pins and the mark
+     a look takes 3597 ns
+     23 notes, the last one 188748 us after the mark
+     GPIO4 active low: off after 39 us
+       on again 0 times, for 0 us at most
+     GPIO12 active low: off after 39 us
+       on again 0 times, for 0 us at most
+     GPIO13 active high: off after 39 us
+       on again 0 times, for 0 us at most
+     GPIO14 active low: off after 39 us
+       on again 0 times, for 0 us at most
+     GPIO15 active high: off after 39 us
+       on again 0 times, for 0 us at most
+     GPIO25 active high: off after 39 us
+     GPIO26 active low: off after 39 us
+     GPIO27 active high: off after 39 us
+pass every output was off within 100 us
+pass each was on before, and GPIO4 and 12 to 15 stayed off until the next start had them
+pass GPIO25 to 27 are off when the next start begins
+panic tests done, all passed
+
+I2C beside the others, and a second user
+----------------------------------------
+io-test, all at once for 10 seconds, in micro:
+all at once, for 10 seconds
+  UART1 and UART2: 1029 rounds, 0 wrong, 0 stuck
+  SPI2: 3786 rounds, 0 wrong, 0 stuck
+  SPI3: 25547 rounds, 0 wrong, 0 stuck
+  PWM and pulse capture: 1088 rounds, 0 wrong, 0 stuck
+  1-Wire 0: 1886 rounds, 0 wrong, 0 stuck
+  1-Wire 1: 1884 rounds, 0 wrong, 0 stuck
+  I2C: 486 rounds, 0 wrong, 0 stuck
+  42 % of the processor were left
+pass all work at once
+others ask for the same blocks meanwhile
+  UART1 and UART2: 309 rounds, 0 wrong, 0 stuck
+  SPI2: 1138 rounds, 0 wrong, 0 stuck
+  SPI3: 7660 rounds, 0 wrong, 0 stuck
+  PWM and pulse capture: 326 rounds, 0 wrong, 0 stuck
+  1-Wire 0: 566 rounds, 0 wrong, 0 stuck
+  1-Wire 1: 565 rounds, 0 wrong, 0 stuck
+  I2C: 146 rounds, 0 wrong, 0 stuck
+  291 of 291 times refused
+pass a second user is refused, and disturbs nobody
+
+1-Wire on both buses, pulse-test in micro
+-----------------------------------------
+1-Wire bus 0
+pass the 1-Wire line is free at first
+pass nobody answers
+pass every byte comes back as it was sent
+another thread got 95 % of the processor meanwhile
+pass the thread sleeps while the bus works
+pass a line that stays low is shorted
+pass a device answers
+bytes: Ok(256)
+pass every byte goes to a device and back
+search in 58841 us: Ok([Some(Address([40, 1, 2, 3, 4, 5, 6, 158])), Some(Address([40, 1, 2, 3, 4, 5, 7, 192])), Some(Address([40, 255, 0, 0, 0, 0, 128, 196])), None])
+pass the search finds all three
+Address([40, 1, 2, 3, 4, 5, 6, 158]): Ok(Temperature { millicelsius: 25062 })
+Address([40, 1, 2, 3, 4, 5, 7, 192]): Ok(Temperature { millicelsius: -500 })
+Address([40, 255, 0, 0, 0, 0, 128, 196]): Ok(Temperature { millicelsius: 85000 })
+pass the sensor driver reads each of them
+pass they are gone again
+pass the bus can be taken again
+1-Wire bus 1
+pass the 1-Wire line is free at first
+pass nobody answers
+pass every byte comes back as it was sent
+another thread got 95 % of the processor meanwhile
+pass the thread sleeps while the bus works
+pass a line that stays low is shorted
+pass a device answers
+bytes: Ok(256)
+pass every byte goes to a device and back
+search in 58877 us: Ok([Some(Address([40, 1, 2, 3, 4, 5, 6, 158])), Some(Address([40, 1, 2, 3, 4, 5, 7, 192])), Some(Address([40, 255, 0, 0, 0, 0, 128, 196])), None])
+pass the search finds all three
+Address([40, 1, 2, 3, 4, 5, 6, 158]): Ok(Temperature { millicelsius: 25062 })
+Address([40, 1, 2, 3, 4, 5, 7, 192]): Ok(Temperature { millicelsius: -500 })
+Address([40, 255, 0, 0, 0, 0, 128, 196]): Ok(Temperature { millicelsius: 85000 })
+pass the sensor driver reads each of them
+pass they are gone again
+pass the bus can be taken again
+
+Not tested: any real device, a long wire, another clock at the other end, I2C beside the others at more than
+10 kHz, a reset of UART2, SPI3, the LEDC or the RMT while the others work, and PWM beside the radio.
+
+After another review, 30 December 2026
+--------------------------------------
+Three tests were made stricter or named better: panic-test, pulse-test and radio-io-test. Each ran once on the
+same board, at commit f10449e with these changes not yet in a commit.
+
+                                                        micro      lite-1m    lite-512k  nano
+scripts/run.sh pulse-test 90 "pulse tests done"         53 pass    53 pass    53 pass    53 pass
+scripts/run.sh panic-test 60 "panic tests done"         20 pass
+scripts/run.sh radio-io-test 480 "radio io tests done"  5 pass
+
+panic-test now also fails if the coprocessor stopped looking before the next start. The last thing it has to
+have seen is a change that the next start makes, more than 100 ms after the panic. With a coprocessor program
+that was made to halt after 19 changes, on purpose, this new check failed in all four ends. In the first end,
+the older check of the pins still passed. In the four good ends, the last change came 161 to 193 ms after the
+panic.
+
+pulse-test now also asks whether the thread sleeps during 100 resets of a 1-Wire bus. Another thread got 98 %
+of the processor. With a driver that was made to wait in a loop during a reset, on purpose, it got 0 %, and the
+check failed on both buses.
+
+radio-io-test now says in the names of its checks that it compares requests for air time. In this run, 1600
+quiet and 1593 busy while advertising, and 2298 and 2362 reports while listening.
+
+
+Older: after a review and the repairs, 29 December 2026
+=======================================================
 UART, SPI, PWM, pulse capture, 1-Wire and I2C on the ESP32, after a review and the repairs, 29 December 2026.
 Commit 74bbdab4f96d, profile micro. Only pages were changed and not committed yet, so the tests print "-dirty".
 Board: ESP32 DevKit V1, chip revision 3.1, 4 MB, with nothing wired to it. Outputs and inputs are joined inside

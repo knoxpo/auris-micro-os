@@ -75,7 +75,10 @@ fn project(name: &str, layout: &FlashLayout) -> PathBuf {
     let system = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let system = system.canonicalize().unwrap();
     let (system, here) = (system.display(), folder.display());
-    write(&format!("{linker}/xtensa-esp32-elf-gcc"), "");
+    common::program(
+        &folder.join(linker).join("xtensa-esp32-elf-gcc"),
+        common::GCC,
+    );
     write(
         "auris.toml",
         &format!("schema = 1\n[app]\nprofile = \"{settings}\"\nboard = \"boards/device.toml\"\n"),

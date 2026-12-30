@@ -7,8 +7,8 @@
 #                               the same in the emulator with signed start on: the programs in the releases
 #                               are signed for it, and one that is not is refused at its start
 #   update_test.sh emulator shell
-#   update_test.sh board shell  the same, but the first version has a shell in the thread of the updates. The
-#                               releases have none, because `auris ota sign` refuses a program with a shell
+#   update_test.sh board shell  the same, but with a shell in the thread of the updates. The first version is a
+#                               development build, so it is open. The releases run only what is signed
 # Another word after that runs other tests, with update_line.py between `auris` and the device:
 #   load                        measures a transfer, sends one beside text without a pause, and floods the
 #                               device with requests
@@ -68,14 +68,23 @@ mkdir -p "$work"
 (cd "$work" && for name in update-test wrong; do "$auris" ota key "$name" --file "$work/keys/$name.key"; done) \
   >"$work/keys.log"
 export AURIS_UPDATE_KEY=$work/update-test.pub
+# In the releases, everything else beside their own feature.
+beside=() open=()
+if [ "$mode" = shell ]; then
+  # Where `auris shell` looks for it, by the name of the program.
+  (cd "$work" && AURIS_HOME=$work/home "$auris" ota key update-test-shell --id 2) >>"$work/keys.log"
+  export AURIS_SHELL_KEY=$work/update-test-shell.pub
+  open=(--features example-esp32-update-test/shell)
+  beside=(--features example-esp32-update-test/shell,example-esp32-update-test/pretend-noise,auris/shell-signed)
+fi
 
 built=target/esp32/xtensa-esp32-none-elf/release
 example=update-test
 stops=
 [[ ! $mode =~ ^(points|pull)$ ]] || stops="--features auris-chip-esp32/cut-points"
-build() { # [feature]
+build() { # [feature] [option for Cargo]
   build_esp32 -p auris-bootloader-esp32 -p "example-esp32-$example" $layout_args $stops \
-    ${1:+--features example-esp32-$example/$1}
+    ${1:+--features example-esp32-$example/$1} "${@:2}" ${beside[@]+"${beside[@]}"}
 }
 release() { # <version>, of the last build
   scripts/flash_file.sh "$built/auris-bootloader-esp32" "$built/example-esp32-$example" "$1" "$work/$1"
@@ -99,7 +108,9 @@ case $mode in
     build
     release 0.0.1
     if [ "$mode" = shell ]; then
-      build shell
+      releases=("${beside[@]}") beside=("${open[@]}")
+      build
+      beside=("${releases[@]}")
       scripts/flash_file.sh "$built/auris-bootloader-esp32" "$built/example-esp32-update-test" 0.0.1 "$work/with-shell"
       if out=$("$auris" ota sign --product update-test --file "$work/with-shell/all.img" \
         --out "$work/with-shell.ota" --key "$work/keys/update-test.key" 2>&1) || ! grep -qF "has a shell" <<<"$out"; then

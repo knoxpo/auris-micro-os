@@ -54,10 +54,13 @@ impl I2cDevice {
 #[derive(Debug)]
 pub struct Button {
     driver: auris_gpio_button::Button<Input>,
-    /// Should wake the chip from sleep. Nothing does that yet.
+    /// Wakes the chip from deep sleep, if `auris.toml` has `[services.sleep]`.
     pub wake: bool,
     /// May use the one edge interrupt of its group of pins. Nothing does that yet.
     pub edge_interrupt: bool,
+    /// To find it among those that woke the chip.
+    #[cfg(feature = "sleep")]
+    pub(crate) pin: u8,
 }
 
 impl Button {
@@ -74,6 +77,8 @@ impl Button {
         edge_interrupt: bool,
     ) -> Self {
         Self {
+            #[cfg(feature = "sleep")]
+            pin: input.number(),
             driver: auris_gpio_button::Button::new(input, active_low, debounce_ms, long_press_ms),
             wake,
             edge_interrupt,
@@ -84,10 +89,17 @@ impl Button {
     /// call it every [`POLL`](Self::POLL). It cannot see a press that comes and goes between two
     /// calls.
     pub fn poll(&mut self, cx: &ThreadCx) -> Option<ButtonEvent> {
-        sure(self.driver.poll(cx.now().as_micros()))
+        let event = sure(self.driver.poll(cx.now().as_micros()));
+        // Pressed or held, it is in use.
+        #[cfg(feature = "sleep")]
+        if !self.driver.is_at_rest() {
+            crate::sleep::used_by(self.pin);
+        }
+        event
     }
 
-    /// Sleeps until something happens, and looks at the button every [`POLL`](Self::POLL).
+    /// Sleeps until something happens, and looks at the button every [`POLL`](Self::POLL). With light sleep,
+    /// it does not look while the button is at rest: the pin wakes the device.
     pub fn next(&mut self, cx: &ThreadCx, deadline: Deadline) -> Result<ButtonEvent, TimedOut> {
         loop {
             if let Some(event) = self.poll(cx) {
@@ -95,6 +107,18 @@ impl Button {
             }
             if deadline <= Deadline::at(cx.now()) {
                 return Err(TimedOut);
+            }
+            // In light sleep, a pin wakes the device, and nobody has to look until then.
+            #[cfg(feature = "light-sleep")]
+            if self.driver.is_at_rest() && crate::sleep::is_light() {
+                let pressed = !self.driver.is_active_low();
+                let _ = auris_start_esp32::light::wait_for_level(
+                    cx,
+                    __pin(self.pin),
+                    pressed,
+                    deadline,
+                );
+                continue;
             }
             cx.sleep(Self::POLL);
         }

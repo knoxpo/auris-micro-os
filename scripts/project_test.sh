@@ -18,7 +18,7 @@ export AURIS_HOME=$work/auris-home
 
 fail() { echo "FAILED: $*"; exit 1; }
 
-# `auris build` has to find the linker itself, so take away what export-esp.sh has set.
+# `auris build` has to find the linker itself, so take away what env.sh has set.
 plain_path=$(tr : '\n' <<<"$PATH" | grep -v xtensa-esp-elf | paste -sd : -)
 if PATH=$plain_path command -v xtensa-esp32-elf-gcc; then fail "the linker is still in PATH"; fi
 # In a home folder of its own, so that it does not find a private registry of this computer.
@@ -105,7 +105,7 @@ no_paths_in_report() {
   if grep -F -e "$HOME" -e "$repo" "$result/report.json"; then fail "the report has a path of this computer"; fi
 }
 no_paths_in_report
-cargo check --all-targets --locked
+cargo_esp check --all-targets --locked
 
 # The flash contents are what scripts/run.sh would write for this program.
 built=xtensa-esp32-none-elf/release
@@ -146,7 +146,7 @@ auris build
 no_paths "$result/flash.bin"
 no_paths "$CARGO_TARGET_DIR/$built/device"
 # Cargo notices that only the board file has changed.
-cargo check --locked
+cargo_esp check --locked
 sed -i.bak 's/light/lamp/' boards/device.toml
 refuses 1 "no field \`light\` on type"
 # A program cannot drive a pin that belongs to a driver.
@@ -155,7 +155,7 @@ refuses 1 "field \`pin\` of struct \`VoltageInput\` is private"
 sed -i.bak '$d' src/main.rs
 sed -i.bak 's/lamp/light/; s/23/34/' boards/device.toml
 refuses 1 "boards/device.toml:10: HW-001: output of light has to drive GPIO34"
-if out=$(cargo check --locked 2>&1); then fail "Cargo accepted a wrong board"; fi
+if out=$(cargo_esp check --locked 2>&1); then fail "Cargo accepted a wrong board"; fi
 grep -qF "boards/device.toml:10: HW-001: output of light has to drive GPIO34" <<<"$out" ||
   { echo "$out"; fail "wrong message from Cargo"; }
 rm boards/device.toml.bak src/main.rs.bak
@@ -216,9 +216,9 @@ used = {p["name"] for p in report["packages"] if p["in_image"]}
 assert len(drivers) == 4 and drivers <= used, (drivers, used)
 END
 # Cargo notices that only the calibration has changed.
-cargo check --locked
+cargo_esp check --locked
 sed -i.bak 's/^measured_mv = 4100/measured_mv = 0/' boards/calibration.toml
-if out=$(cargo check --locked 2>&1); then fail "Cargo accepted a wrong calibration"; fi
+if out=$(cargo_esp check --locked 2>&1); then fail "Cargo accepted a wrong calibration"; fi
 grep -qF "boards/calibration.toml:8: both voltages have to be higher" <<<"$out" ||
   { echo "$out"; fail "wrong message from Cargo"; }
 rm boards/calibration.toml boards/calibration.toml.bak
@@ -337,7 +337,7 @@ grep -qF "auris-pwm-led: for lamp" <<<"$out" || fail "the report has no driver f
 no_paths "$result/flash.bin"
 no_paths "$CARGO_TARGET_DIR/$built/device"
 auris build --locked >/dev/null
-cargo check --locked
+cargo_esp check --locked
 for command in "board check" "board check boards/device.toml" "inspect pins" "explain room"; do
   # shellcheck disable=SC2086
   auris $command
@@ -347,7 +347,7 @@ grep -qF "lamp (output)" <<<"$(auris inspect pins)" || fail "GPIO25 has no user"
 # Cargo notices that only the metadata of a driver has changed.
 sed -i.bak 's/"eighth", "double"/"eighth", "single"/' "$work/lux/Cargo.toml"
 option="boards/device.toml:23: gain of acme-lux has to be: eighth, single; eighth if it is missing"
-if out=$(cargo check --locked 2>&1); then fail "Cargo accepted a value that is gone"; fi
+if out=$(cargo_esp check --locked 2>&1); then fail "Cargo accepted a value that is gone"; fi
 grep -qF "$option" <<<"$out" || { echo "$out"; fail "wrong message from Cargo"; }
 # This stops everything before the build, so the program before it would stay.
 rm "$result/flash.bin"
@@ -534,7 +534,7 @@ sensor 'c_code = true'
 mkdir -p "$work/bin" "$work/sysroot/xtensa-esp-elf/bin"
 cat >"$work/bin/rustup" <<END
 #!/bin/bash
-[ "\$*" != "run esp rustc --print=sysroot" ] || { echo "$work/sysroot"; exit; }
+[ "\$*" != "run $ESP rustc --print=sysroot" ] || { echo "$work/sysroot"; exit; }
 exec "$(PATH=$plain_path command -v rustup)" "\$@"
 END
 cat >"$work/sysroot/xtensa-esp-elf/bin/xtensa-esp32-elf-gcc" <<END
@@ -827,6 +827,127 @@ auris build >/dev/null
 cmp "$result/flash.bin" "$work/buttons.bin" || fail "the power service left something behind"
 rm boards/device.toml.bak
 
+# Deep sleep, with the program of the page about it.
+sleeps() { cat "$work/auris.toml" <(printf '\n[services.sleep]\n%s\n' "$1") >auris.toml; }
+printf '#![no_std]\n#![no_main]\n' >src/main.rs
+awk '/^```rust$/ { inside = !done; next } /^```$/ { done = done || inside; inside = 0 } inside' \
+  "$repo/apps/docs/content/docs/sdk/sleep.md" >>src/main.rs
+sleeps 'mode = "deep"
+wake_every = "15min"'
+auris build
+# Two copies of a number with 4 bytes, and 16 bytes more in each.
+/usr/bin/python3 -I - "$result/report.json" <<'END'
+import json, sys
+budgets = {b["name"]: b for b in json.load(open(sys.argv[1]))["budgets"]}
+kept = budgets["data kept in sleep"]
+assert (kept["bytes"], kept["limit_bytes"], kept["ok"]) == (40, 4096, True), kept
+END
+sed -i.bak 's/^static COUNT.*/&\n#[auris::kept]\nstatic TOO_MUCH: Kept<[u32; 505]> = Kept::new();/
+  s/^    COUNT.set.*/&\n    TOO_MUCH.set(\&cx, \&[count; 505]);/' src/main.rs
+refuses 4 "data kept in sleep takes more than 4096 bytes"
+sleeps 'mode = "deep"'
+refuses 1 "auris.toml:7: nothing wakes this device: add wake_every, or wake = true to a button in boards/device.toml"
+sleeps 'mode = "light"
+wake_every = "15min"'
+refuses 1 "auris.toml:9: wake_every needs after in the mode light"
+sleeps 'mode = "deep"'
+sed -i.bak 's/^pull = "up"/&\nwake = true/; s/input = 33/input = 23/' boards/device.toml
+refuses 1 "stop cannot wake the chip from deep sleep on pin 23. Use one of 4, 13, 14, 25 to 27, 32 to 36 or 39"
+# Light sleep, with the program of its page. The button needs nothing in the board file, on any pin.
+cp "$repo/examples/esp32/buttons/boards/buttons.toml" boards/device.toml
+sed -i.bak 's/input = 32/input = 23/' boards/device.toml
+cp src/main.rs "$work/deep.rs"
+printf '#![no_std]\n#![no_main]\n' >src/main.rs
+awk '/^```rust$/ { inside = !done; next } /^```$/ { done = done || inside; inside = 0 } inside' \
+  "$repo/apps/docs/content/docs/sdk/light-sleep.md" >>src/main.rs
+sleeps 'mode = "light"'
+auris build
+cp "$work/deep.rs" src/main.rs
+# Off, a program that sleeps does not compile, and the buttons have no trace of it.
+cp "$work/auris.toml" auris.toml
+cp "$repo/examples/esp32/buttons/boards/buttons.toml" boards/device.toml
+mv src/main.rs.bak src/main.rs
+refuses 1 "sleep"
+cp "$repo/examples/esp32/buttons/src/main.rs" src/main.rs
+auris build >/dev/null
+/usr/bin/python3 -I "$repo/scripts/buttons_only.py" "$result/report.json"
+cmp "$result/flash.bin" "$work/buttons.bin" || fail "deep sleep left something behind"
+rm boards/device.toml.bak
+
+# The time of day, with the program of its page.
+with_zone() { cat "$work/auris.toml" <(printf '\n[services.clock]\n%s\n' "$1") >auris.toml; }
+printf '#![no_std]\n#![no_main]\n' >src/main.rs
+awk '/^```rust$/ { inside = !done; next } /^```$/ { done = done || inside; inside = 0 } inside' \
+  "$repo/apps/docs/content/docs/sdk/clock.md" >>src/main.rs
+with_zone 'time_zone = "CET-1CEST,M3.5.0,M10.5.0/3"'
+auris build
+LC_ALL=C grep -qF $'\x01AurisClock\x01' "$result/flash.bin" || fail "the program does not have the mark of the clock"
+# Off, such a program does not compile, and the buttons have no trace of it.
+cp "$work/auris.toml" auris.toml
+refuses 1 "clock"
+with_zone 'time_zone = "Europe/Berlin"'
+refuses 1 "auris time zone Europe/Berlin"
+cp "$work/auris.toml" auris.toml
+cp "$repo/examples/esp32/buttons/src/main.rs" src/main.rs
+auris build >/dev/null
+/usr/bin/python3 -I "$repo/scripts/buttons_only.py" "$result/report.json"
+cmp "$result/flash.bin" "$work/buttons.bin" || fail "the clock left something behind"
+
+# Sleep by itself: the four examples, as projects. `auris build` alone turns on what each of them needs.
+sleeper() {
+  cp "$repo/examples/esp32/$1/src/main.rs" src/main.rs
+  sed 's/^board = .*/board = "boards\/device.toml"/' "$repo/examples/esp32/$1/auris.toml" >auris.toml
+  cp "$repo/examples/esp32/$1/boards/"*.toml boards/device.toml
+}
+for name in sleep-every sleep-after stay-awake sleep-night; do
+  sleeper $name
+  auris build >/dev/null
+  # The thread for it has a stack of its own. A program that calls `sleep::now` needs none.
+  found=yes
+  grep -qF '"auris_start_esp32::itself::start::THREAD"' "$result/report.json" || found=no
+  expected=yes
+  [ $name != sleep-every ] || expected=no
+  [ $found = $expected ] || fail "$name: is the thread for sleep there? $found, instead of $expected"
+done
+# What only the finished program shows, and only with the right names of functions in it.
+warns() {
+  local out
+  out=$(auris build "${@:2}" 2>&1) || { echo "$out"; fail "the build failed"; }
+  if [ -n "$1" ]; then
+    grep -qF -- "warning: $1" <<<"$out" || { echo "$out"; fail "no warning: $1"; }
+  elif grep "^warning: auris.toml" <<<"$out"; then
+    fail "a warning too many"
+  fi
+}
+warns ""
+sleeper sleep-every
+warns ""
+sed -i.bak 's/sleep::now(&cx)/Err::<core::convert::Infallible, _>(0)/' src/main.rs
+warns 'auris.toml: this device never sleeps. With mode = "deep"'
+warns '' --json | grep -q . && fail "a warning in JSON is printed too"
+auris build --json 2>/dev/null | grep -qF '"line":null,"code":null,"text":"this device never sleeps' ||
+  fail "the warning is not in the JSON"
+rm src/main.rs.bak
+# The program of sleep-after with the settings of sleep-night: nothing sets its clock.
+sleeper sleep-night
+cp "$repo/examples/esp32/sleep-after/src/main.rs" src/main.rs
+warns "auris.toml: this device never knows the time, so it never wakes, goes off or comes on at a time of day"
+sleeper sleep-night
+sed -i.bak '/^on_at/d' auris.toml
+# Wrong settings stop everything before the build, so the last program would stay.
+rm -f "$result/flash.bin"
+refuses 1 "off_at needs on_at, or the device never comes back by itself"
+sleeper sleep-night
+sed -i.bak '/^time_zone/d' auris.toml
+refuses 1 "off_at needs a time zone. Add time_zone to [services.clock], or \"UTC0\""
+rm auris.toml.bak
+cp "$work/auris.toml" auris.toml
+cp "$repo/examples/esp32/buttons/boards/buttons.toml" boards/device.toml
+cp "$repo/examples/esp32/buttons/src/main.rs" src/main.rs
+auris build >/dev/null
+/usr/bin/python3 -I "$repo/scripts/buttons_only.py" "$result/report.json"
+cmp "$result/flash.bin" "$work/buttons.bin" || fail "sleep by itself left something behind"
+
 # Then such code gets in through another package.
 mkdir -p "$work/helper/src"
 printf '[package]\nname = "helper"\nversion = "1.0.0"\nedition = "2024"\n[dependencies]\n' >"$work/helper/Cargo.toml"
@@ -962,36 +1083,151 @@ for option in "--signed-start on" ""; do
   LC_ALL=C grep -qaF startkey "$result/bootloader.bin" || fail "signed start is not on after: $option"
 done
 command cp -f "$work/board" "$work/kept"
-# A signed program with a shell is written, because development needs that, but not without a warning.
-# Without the shell, there is none.
+# A development build has an open shell, and is never signed for the start. A release has none, whichever command
+# makes it. Without the shell, nothing speaks of it.
 says_open="  shell       open to whoever has the cable"
-warns="warning: this program is signed for the start, and has a shell"
+says_signed="  shell       only for the owner of a key"
+warns="warning: this program is not signed for the start, because it has a shell"
 auris build >"$work/text" 2>"$work/other"
 if grep -qF -e "$says_open" -e "$warns" "$work/text" "$work/other"; then fail "it names a shell that is not there"; fi
 cp Cargo.lock "$work/Cargo.lock"
 cp "$repo/Cargo.lock" Cargo.lock
 sed 's/"esp32"/"esp32", "shell"/' "$work/Cargo.toml" >Cargo.toml
-cat >src/main.rs <<'END'
-#![no_std]
-#![no_main]
-use auris::{Duration, ThreadCx, shell::{self, Access}};
-const ACCESS: Access = Access { product: "device" };
-#[auris::thread(priority = 2, stack = shell::STACK)]
-fn console(cx: ThreadCx) -> ! {
-    shell::over_cable(cx, &ACCESS)
-}
-#[auris::main(priority = 5, stack = 4096, threads = [console])]
-fn main(cx: ThreadCx) -> ! {
-    loop {
-        cx.sleep(Duration::from_millis(500));
-    }
-}
-END
+# The whole program that the page about the shell shows.
+page=$repo/apps/docs/content/docs/sdk/shell.md
+awk '/^```/ { if (is_program) exit; next } /^\/\/ src\/main.rs$/ { is_program = 1 } is_program' "$page" >src/main.rs
+grep -qF '#[auris::main(' src/main.rs || fail "the page about the shell has no whole program"
+# auris.toml alone chooses what a release does with the shell.
+sed -i.bak 's/"shell"/"shell", "shell-off"/' Cargo.toml
+for option in "" --release; do
+  if CARGO_NET_OFFLINE=true auris build $option >"$work/text" 2>&1; then fail "shell-off in Cargo.toml was accepted"; fi
+  grep -qF "a Cargo.toml asks for the feature shell-off of Auris" "$work/text" || { cat "$work/text"; fail "why not shell-off"; }
+done
+mv Cargo.toml.bak Cargo.toml
 CARGO_NET_OFFLINE=true auris build >"$work/text" 2>"$work/other"
 grep -qxF "$says_open" "$work/text" || { cat "$work/text"; fail "auris build does not name the shell"; }
 grep -qF "$warns" "$work/other" || { cat "$work/other"; fail "no warning of the shell"; }
-fake=$work/bin: auris flash --no-build --signed-start off --port "$work/port" >"$work/text" 2>"$work/other"
-grep -qF "$warns" "$work/other" || { cat "$work/other"; fail "auris flash does not warn of the shell"; }
+writes=$(wc -l <"$work/writes")
+fake=$work/bin: auris flash --no-build --signed-start off --port "$work/port" >"$work/text"
+grep -qF "The program has a shell, open to whoever has the cable" "$work/text" || { cat "$work/text"; fail "auris flash does not name the shell"; }
+auris ota key device >/dev/null
+# The last build is a development build. Each of these refuses it, and writes nothing.
+open="a shell that is open to whoever has the cable"
+writes=$((writes + 2))
+not_written() { # <text> <command>
+  local out
+  if out=$(CARGO_NET_OFFLINE=true fake=$work/bin: auris "${@:2}" 2>&1); then echo "$out"; fail "not refused: auris ${*:2}"; fi
+  grep -qF -- "$1" <<<"$out" || { echo "$out"; fail "no message: $1"; }
+  [ "$(wc -l <"$work/writes")" -eq "$writes" ] || fail "written: auris ${*:2}"
+  [ -z "$(find "$result" -name '*.ota')" ] || fail "a release was written: auris ${*:2}"
+}
+not_written "$open" flash --no-build --release --port "$work/port"
+not_written "$open" flash --no-build --signed-start on --port "$work/port"
+not_written "$open" ota recover --no-build --release --port "$work/port"
+not_written "$open" ota sign --no-build
+not_written "$open" ota sign --file "$result/flash.bin" --product device
+# Nobody has said what a release does with the shell. A script cannot answer, so it gets the lines to add.
+not_written 'release = "signed"' build --release
+not_written 'release = "signed"' flash --release --port "$work/port"
+not_written 'release = "signed"' flash --signed-start on --port "$work/port"
+not_written 'release = "signed"' ota recover --release --port "$work/port"
+not_written 'release = "signed"' ota sign
+command cp -f auris.toml "$work/auris.toml"
+# A person can answer. The first answer is `signed`, and goes into the file.
+CARGO_NET_OFFLINE=true env -u CI -u AURIS_NO_INPUT -u LIBCLANG_PATH PATH="$plain_path" TERM=xterm-256color \
+  /usr/bin/python3 -I - "$repo/target/host/debug/auris" >"$work/text" <<'END'
+import os, pty, select, sys, time
+process, fd = pty.fork()
+if process == 0:
+    os.execv(sys.argv[1], [sys.argv[1], "build", "--release"])
+seen, answered, end = b"", False, time.monotonic() + 600
+while time.monotonic() < end:
+    if not select.select([fd], [], [], 1)[0]:
+        continue
+    try:
+        data = os.read(fd, 4096)
+    except OSError:
+        break
+    if not data:
+        break
+    seen += data
+    if not answered and b"it has no shell" in seen:
+        answered = True
+        os.write(fd, b"\r")
+sys.stdout.buffer.write(seen)
+code = os.waitstatus_to_exitcode(os.waitpid(process, 0)[1])
+# There is no key yet, so this release is refused after the answer.
+sys.exit(0 if answered and code == 1 else 1)
+END
+grep -qF "What does a release do with it?" "$work/text" || { cat "$work/text"; fail "no question"; }
+grep -qF "nobody could use the shell of this release" "$work/text" || { cat "$work/text"; fail "a release without a key"; }
+printf '\n[services.shell]\nrelease = "signed"\n' | cat "$work/auris.toml" - | cmp - auris.toml || fail "wrong answer in auris.toml"
+not_written "nobody could use the shell of this release" flash --signed-start on --port "$work/port"
+not_written "nobody could use the shell of this release" ota sign
+# With a key of its own.
+auris ota key device-shell --id 2 >"$work/text"
+grep -qF 'shell::Access    (2, include_bytes!("../device-shell.pub")),' "$work/text" || { cat "$work/text"; fail "where the key belongs"; }
+sed 's|"), &\[\])|"), \&[(2, include_bytes!("../device-shell.pub"))])|' src/main.rs >"$work/with-key.rs"
+cp "$work/with-key.rs" src/main.rs
+CARGO_NET_OFFLINE=true auris build --release --json >"$work/text"
+/usr/bin/python3 -I - "$work/text" "$result/report.json" <<'END'
+import json, sys
+build, report = (json.load(open(name)) for name in sys.argv[1:])
+assert (build["release"], build["shell"], build["open_shell"]) == (True, "signed", False), build
+assert report["shell"] == {"kind": "signed", "built_in_commands": ["look"]}, report["shell"]
+END
+no_paths_in_report
+LC_ALL=C grep -qaF "Changes the priority of a thread" "$result/app.bin" && fail "a release has commands that nobody chose"
+# A look at the report leaves the release there, although the report is of a development build.
+cksum "$result"/{flash.bin,flash.json,report.json,app.bin,bootloader.bin} >"$work/release"
+CARGO_NET_OFFLINE=true auris inspect memory >/dev/null
+CARGO_NET_OFFLINE=true auris explain auris-shell >/dev/null
+cksum "$result"/{flash.bin,flash.json,report.json,app.bin,bootloader.bin} | cmp - "$work/release" ||
+  fail "inspect or explain changed the last build"
+auris ota sign --epoch 0 --no-build
+rm "$result"/*.ota
+CARGO_NET_OFFLINE=true auris ota sign --epoch 0 >"$work/text"
+grep -qF "shell    only for the owner of a key" "$work/text" || { cat "$work/text"; fail "auris ota sign does not name the shell"; }
+rm "$result"/*.ota
+# Signed for the start, also if nobody says `--release`: the board has it on.
+CARGO_NET_OFFLINE=true fake=$work/bin: auris flash --signed-start on --port "$work/port" >"$work/text"
+grep -qxF "$says_signed" "$work/text" || { cat "$work/text"; fail "auris flash does not name the signed shell"; }
+{ board_starts && grep -qF "slot A" "$work/start"; } || fail "the release does not start with signed start on"
+CARGO_NET_OFFLINE=true fake=$work/bin: auris flash --port "$work/port" >"$work/text"
+grep -qxF "$says_signed" "$work/text" || { cat "$work/text"; fail "a board with signed start on got no release"; }
+LC_ALL=C grep -qaF "Sets the time of day" "$result/app.bin" && fail "a release without a clock has a command for one"
+# With a clock, `auris time set` can set it, so there is no warning. Without a shell, nothing can.
+cp auris.toml "$work/signed.toml"
+printf '\n[services.clock]\ntime_zone = "UTC0"\n' >>auris.toml
+out=$(CARGO_NET_OFFLINE=true auris build --release 2>&1) || { echo "$out"; fail "a signed release with a clock"; }
+grep -qF "built-in commands: look and time" <<<"$out" || { echo "$out"; fail "the report does not name the command time"; }
+if grep -qF "never knows the time" <<<"$out"; then echo "$out"; fail "a warning too many"; fi
+LC_ALL=C grep -qaF "Sets the time of day" "$result/app.bin" || fail "the command time is missing"
+CARGO_NET_OFFLINE=true auris ota sign --epoch 0 >/dev/null || fail "a signed release with a clock is refused"
+rm "$result"/*.ota
+sed -i.bak 's/release = "signed"/release = "off"/' auris.toml
+out=$(CARGO_NET_OFFLINE=true auris build --release 2>&1) || { echo "$out"; fail "a release with a clock and no shell"; }
+grep -qF "never knows the time" <<<"$out" || { echo "$out"; fail "no warning about the clock"; }
+LC_ALL=C grep -qaF "Sets the time of day" "$result/app.bin" && fail "a release without a shell has its command"
+rm auris.toml.bak
+cp "$work/signed.toml" auris.toml
+# With the commands that change something, and without a shell.
+echo 'commands = ["look", "control"]' >>auris.toml
+CARGO_NET_OFFLINE=true auris build --release >"$work/text"
+grep -qF "built-in commands: look and control" "$work/text" || { cat "$work/text"; fail "the report does not name the commands"; }
+LC_ALL=C grep -qaF "Changes the priority of a thread" "$result/app.bin" || fail "the chosen commands are missing"
+printf '\n[services.shell]\nrelease = "off"\n' | cat "$work/auris.toml" - >auris.toml
+if fake=$work/bin: auris flash --no-build --release --port "$work/port" 2>"$work/other"; then fail "an old choice was written"; fi
+grep -qF "another choice for the shell" "$work/other" || { cat "$work/other"; fail "no word of the old choice"; }
+CARGO_NET_OFFLINE=true auris build --release >"$work/text" 2>"$work/other"
+if grep -qF "shell   " "$work/text"; then cat "$work/text"; fail "a release without a shell names one"; fi
+if LC_ALL=C grep -qaF AurisShell "$result/app.bin"; then fail "a release without a shell has one"; fi
+command cp -f "$work/auris.toml" auris.toml
+# A development build is open again.
+CARGO_NET_OFFLINE=true auris build >"$work/text" 2>"$work/other"
+grep -qxF "$says_open" "$work/text" || { cat "$work/text"; fail "a development build is not open"; }
+command cp -f device-shell.pub "$work/device-shell.pub"
+rm device.pub device-shell.pub
 command cp -f "$work/kept" "$work/board"
 # The texts of log messages go into a file with the build ID, and never into the image.
 rm -rf "$result/log"
@@ -1035,6 +1271,43 @@ cp "$work/other.rs" src/main.rs
 CARGO_NET_OFFLINE=true auris build >"$work/text" 2>"$work/other"
 grep -qF "no thread that sends" "$work/other" || { cat "$work/other"; fail "no warning of a log that nobody sends"; }
 [ "$(ls "$result/log" | wc -l)" -eq 3 ] || fail "the log texts of the older build are gone"
+# With a shell beside the log, as a development build and as a release. Neither image has a text of the log.
+sed 's/"esp32"/"esp32", "log", "shell"/' "$work/Cargo.toml" >Cargo.toml
+cp "$work/device-shell.pub" .
+printf '\n[services.shell]\nrelease = "signed"\n' >>auris.toml
+cat >src/main.rs <<'END'
+#![no_std]
+#![no_main]
+use auris::{Duration, ThreadCx, log, shell::{self, Access}};
+const ACCESS: Access = Access::new("device", &[(2, include_bytes!("../device-shell.pub"))]);
+#[auris::thread(priority = 2, stack = log::STACK)]
+fn logs(cx: ThreadCx) -> ! {
+    log::over_cable(cx)
+}
+#[auris::thread(priority = 3, stack = shell::STACK)]
+fn console(cx: ThreadCx) -> ! {
+    shell::over_cable(cx, &ACCESS, shell::commands![])
+}
+#[auris::main(priority = 5, stack = 4096, threads = [logs, console])]
+fn main(cx: ThreadCx) -> ! {
+    loop {
+        log::warn!("tank {} is at {} C", cx.now().as_micros() as u32, -61);
+        cx.sleep(Duration::from_millis(500));
+    }
+}
+END
+for option in "" --release; do
+  CARGO_NET_OFFLINE=true auris build $option >"$work/text" 2>"$work/other"
+  if grep -qF "no thread that sends" "$work/other"; then fail "it does not see the thread of the log beside a shell"; fi
+  expected=$says_open
+  [ -z "$option" ] || expected=$says_signed
+  grep -qxF "$expected" "$work/text" || { cat "$work/text"; fail "the wrong shell beside a log: $option"; }
+  id=$(sed -n 's/^  build ID    //p' "$work/text")
+  grep -qF "is at {} C" "$result/log/$id.txt" || fail "no log texts beside a shell: $option"
+  if LC_ALL=C grep -qaF "is at {} C" "$result/flash.bin"; then fail "a log text is in the image with a shell: $option"; fi
+done
+rm device-shell.pub
+command cp -f "$work/auris.toml" auris.toml
 cp "$work/Cargo.lock" Cargo.lock
 cp "$work/Cargo.toml" Cargo.toml
 cp "$work/main.rs" src/main.rs

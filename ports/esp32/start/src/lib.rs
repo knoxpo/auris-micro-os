@@ -170,11 +170,25 @@ pub fn crash_record(cx: &ThreadCx, newer: u32) -> Option<Record> {
 
 // At the end, because messages of a panic hold line numbers. So a program without these features stays the
 // same to the byte.
-#[cfg(any(feature = "shell", feature = "update"))]
+#[cfg(any(
+    all(feature = "shell", not(feature = "shell-off")),
+    feature = "update",
+    feature = "clock"
+))]
 mod cable;
+#[cfg(feature = "clock")]
+pub mod clock;
 pub mod io;
+#[cfg(feature = "sleep")]
+pub mod itself;
+#[cfg(feature = "light-sleep")]
+pub mod light;
+#[cfg(feature = "schedule")]
+pub mod schedule;
 #[cfg(feature = "shell")]
 pub mod shell;
+#[cfg(feature = "sleep")]
+pub mod sleep;
 
 #[cfg(feature = "log")]
 pub mod log;

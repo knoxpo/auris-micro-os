@@ -19,6 +19,7 @@ case "$*" in
   --version) echo 'rustup 1.29.3 (2026-11-02)' ;;
   "run 1.100.1 rustc --version") eval "${FAKE_HOST:-echo 'rustc 1.100.1 (20ddd0171 2026-11-25)'}" ;;
   "run esp rustc --version") eval "${FAKE_ESP:-echo 'rustc 1.100.0-nightly (0123 2026-11-16) (1.100.0.0)'}" ;;
+  "show active-toolchain") echo "${FAKE_ACTIVE:-esp} (because of a file)" ;;
   "run esp rustc --print=sysroot") echo "$HERE/sysroot" ;;
   "run esp cargo metadata "*)
     echo "$GIT_TERMINAL_PROMPT $GIT_ASKPASS $SSH_ASKPASS $SSH_ASKPASS_REQUIRE" >"$HERE/asking"
@@ -64,7 +65,6 @@ impl Test {
         let system = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         test.metadata(system.canonicalize().unwrap().to_str().unwrap(), "null");
         for (file, text) in [
-            (LINKER, ""),
             ("port", ""),
             ("device/Cargo.lock", "as before"),
             (
@@ -78,6 +78,11 @@ impl Test {
         ] {
             write(&test.folder.join(file), text);
         }
+        common::program(&test.folder.join(LINKER), common::GCC);
+        // As a toolchain in rustup.
+        fs::create_dir_all(test.folder.join("rustup/toolchains")).unwrap();
+        let esp = test.folder.join("rustup/toolchains/esp");
+        std::os::unix::fs::symlink(test.folder.join("sysroot"), esp).unwrap();
         test
     }
 
@@ -97,6 +102,8 @@ impl Test {
     fn run(&self, folder: &str, args: &[&str], changes: &[(&str, &str)]) -> Output {
         let mut command = common::auris(&self.folder.join(folder));
         command.env("PATH", self.folder.join("bin"));
+        command.env("RUSTUP_HOME", self.folder.join("rustup"));
+        command.env("AURIS_HOME", self.folder.join("home"));
         // `doctor` has to set this itself.
         command.env_remove("RUSTUP_AUTO_INSTALL");
         // `doctor` must not take the port from here.
@@ -144,7 +151,7 @@ fn everything_is_in_place() {
     let output = test.run("", &[], &[]);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     let text = String::from_utf8(output.stdout).unwrap();
-    assert!(text.contains("ok       ESP32 compiler    1.100.0.0\n"));
+    assert!(text.contains("ok       ESP32 compiler    1.100.0.0, from the Auris release\nok       ESP32 linker      GCC 16.1.0_20260609\n"));
     assert!(text.contains("USB adapters: ") && text.contains("No board was contacted"));
     assert!(!text.contains("Auris source"), "{text}");
     assert!(text.ends_with("No problems found\n"), "{text}");
@@ -337,7 +344,7 @@ fn json_and_wrong_usage() {
     };
     let good = json(&test.run("device", &["--json"], &[]), 0);
     assert_eq!(good["ok"], true);
-    assert_eq!(good["checks"].as_array().unwrap().len(), 9);
+    assert_eq!(good["checks"].as_array().unwrap().len(), 10);
     assert!(good["adapters"].is_array());
     let bad = json(&test.run("", &["--json"], &[("FAKE_VERSION", "4.6.0")]), 1);
     assert_eq!((&bad["ok"], &bad["exit_code"]), (&false.into(), &1.into()));

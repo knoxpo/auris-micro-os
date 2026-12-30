@@ -20,6 +20,7 @@ auris = { path = "crates/auris" }
 auris-async = { path = "crates/async" }
 auris-bluetooth = { path = "crates/bluetooth" }
 auris-boot = { path = "crates/boot" }
+auris-clock = { path = "crates/clock" }
 auris-crash = { path = "crates/crash" }
 auris-device = { path = "crates/device" }
 auris-kernel = { path = "crates/kernel" }
@@ -32,6 +33,7 @@ auris-ota-link = { path = "crates/ota-link" }
 auris-power = { path = "crates/power" }
 auris-shell = { path = "crates/shell" }
 auris-signature = { path = "crates/signature" }
+auris-sleep = { path = "crates/sleep" }
 auris-storage = { path = "crates/storage" }
 auris-supervisor = { path = "crates/supervisor" }
 # Drivers of components. They know no chip, no pin and no kernel.

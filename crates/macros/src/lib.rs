@@ -1,6 +1,9 @@
-//! See `auris::board!`, `#[auris::main]`, `#[auris::thread]`, `#[auris::task]` and `auris::log`.
+//! See `auris::board!`, `#[auris::main]`, `#[auris::thread]`, `#[auris::task]`, `#[auris::command]`,
+//! `#[auris::kept]` and `auris::log`.
 
+mod command;
 mod entry;
+mod kept;
 mod log;
 
 use std::{env, path::Path};
@@ -39,6 +42,18 @@ pub fn task(settings: TokenStream, item: TokenStream) -> TokenStream {
     task
 }
 
+/// Described in the `auris` package, which passes it on with its feature `sleep`.
+#[proc_macro_attribute]
+pub fn kept(settings: TokenStream, item: TokenStream) -> TokenStream {
+    kept::attribute(settings.into(), item.into()).into()
+}
+
+/// Described in the `auris` package, which passes it on with its feature `sleep`.
+#[proc_macro_derive(Kept)]
+pub fn derive_kept(item: TokenStream) -> TokenStream {
+    kept::derive(item.into()).into()
+}
+
 /// Described in the module `log` of the `auris` package.
 #[proc_macro]
 pub fn log_error(input: TokenStream) -> TokenStream {
@@ -61,6 +76,12 @@ pub fn log_info(input: TokenStream) -> TokenStream {
 #[proc_macro]
 pub fn log_debug(input: TokenStream) -> TokenStream {
     log::expand("Debug", input.into()).into()
+}
+
+/// Described in the `auris` package, which passes it on with its feature `shell`.
+#[proc_macro_attribute]
+pub fn command(settings: TokenStream, item: TokenStream) -> TokenStream {
+    command::expand(settings.into(), item.into()).into()
 }
 
 fn module() -> Result<String, String> {

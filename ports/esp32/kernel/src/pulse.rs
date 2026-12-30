@@ -42,6 +42,9 @@ impl PulseInput {
         buffer: &'b mut [Pulse],
         deadline: Deadline,
     ) -> Result<&'b [Pulse], Error> {
+        // The clock of the RMT stops in sleep. How long this may take is up to the program.
+        #[cfg(feature = "sleep")]
+        let _awake = crate::awake::Awake::for_system("pulse", crate::awake::NO_LIMIT);
         rmt::connect();
         self.receiver.start();
         while self.receiver.is_running() && !is_over(cx, deadline) {
@@ -62,6 +65,9 @@ impl PulseInput {
         const LONGEST: Duration = Duration::from_millis(16);
         // Longer than a period of the slowest signal.
         const WHOLE: Duration = Duration::from_millis(200);
+        // The clock of the RMT stops in sleep. How long this may take is up to the program.
+        #[cfg(feature = "sleep")]
+        let _awake = crate::awake::Awake::for_system("pulse", crate::awake::NO_LIMIT);
         let mut settle = FIRST;
         loop {
             self.receiver.start();

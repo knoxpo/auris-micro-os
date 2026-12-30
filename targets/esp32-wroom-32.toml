@@ -30,6 +30,11 @@ adc2 = [0, 2, 4, 12, 13, 14, 15, 25, 26, 27]
 adc_glitch = [36, 39]
 # Chip fault 3.14: of the pins from the first to the last number, only one can use edge interrupts.
 edge_groups = [[0, 31], [32, 39]]
+# The low-power part of the chip has these. It also has 0, 2, 12 and 15, but the chip reads those when it
+# starts, and what they do after deep sleep is not tested yet.
+deep_sleep_wake = [4, 13, 14, 25, 26, 27, 32, 33, 34, 35, 36, 39]
+# As before, and only those that can drive something.
+deep_sleep_hold = [4, 13, 14, 25, 26, 27, 32, 33]
 
 # Pins that the chip reads when it resets, and what they decide.
 [pins.strapping]

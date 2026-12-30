@@ -1,0 +1,23 @@
+[package]
+name = "example-esp32-schedule-test"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+# For the emulator, which cannot sleep. The bootloader needs its feature of this name too.
+pretended-sleep = ["auris/pretended-sleep"]
+# After the tests, one night of 8 hours.
+night = []
+
+[[bin]]
+name = "example-esp32-schedule-test"
+test = false
+bench = false
+
+[dependencies]
+auris = { workspace = true, features = ["esp32", "light-sleep", "schedule", "shell"] }
+auris-chip-esp32.workspace = true
+auris-start-esp32 = { workspace = true, features = ["light-sleep", "schedule"] }

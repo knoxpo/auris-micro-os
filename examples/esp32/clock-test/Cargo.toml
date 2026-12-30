@@ -1,0 +1,25 @@
+[package]
+name = "example-esp32-clock-test"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+# Takes the time beside the commands of the shell. Without it, a thread of its own reads the cable.
+shell = ["auris/shell"]
+# Sleeps light in the idle time, and deep at the end.
+sleep = ["auris/light-sleep", "auris-start-esp32/light-sleep"]
+# For the emulator, which cannot sleep.
+pretended-sleep = ["sleep", "auris/pretended-sleep"]
+
+[[bin]]
+name = "example-esp32-clock-test"
+test = false
+bench = false
+
+[dependencies]
+auris = { workspace = true, features = ["esp32", "clock"] }
+auris-chip-esp32.workspace = true
+auris-start-esp32 = { workspace = true, features = ["clock"] }

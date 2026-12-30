@@ -13,7 +13,9 @@ It uses `auris build`, for the bootloader and for the examples `hello`, `bench`,
 and `bluetooth`. The second folder also has another home for packages, user name, language, time zone and number of jobs. The
 first and the second command take about three minutes. None of them touches a board.
 
-`check` first needs `scripts/setup.sh`, and a copy of the repository with its history.
+`check` first needs `scripts/setup.sh`, and a copy of the repository with its history. The builds use a rustup folder of
+their own, in which the pinned compiler also has its old name `esp`, because an older commit asks for that. Another
+version with the name `esp` on the computer does not matter, and neither does a choice of `auris tools use`.
 
 ## What made images differ
 
@@ -36,7 +38,8 @@ of the source.
   copy of Auris.
 - Compiler flags from the environment, such as `RUSTFLAGS`, or from Cargo's settings in the home folder
   change the program on purpose.
-- The versions of the compiler and of espflash have to be the same. `auris build` refuses others.
+- The versions of the compiler, of its GCC and of espflash have to be the same. `auris build` allows others, but
+  shows them in each build and in its report. The scripts of this repository always take the pinned ones.
 - If Cargo should start `sccache` or a similar program for the compiler, `auris build` leaves it out.
 - `scripts/run.sh` and the other scripts for examples use plain Cargo. Their images are the same in every
   folder, but another kind of computer may give another order.

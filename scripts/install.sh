@@ -365,6 +365,77 @@ remove_line() {
   say "Removed the line from $1"
 }
 
+# The compilers that `auris setup` installed, and their names in rustup. A folder counts only with the
+# mark of Auris in it. A name counts if it is a link into this folder, or if this folder lists it and it
+# leads where Auris makes links. Another AURIS_HOME and everybody else keep theirs.
+remove_compilers() {
+  local toolchains name to path rest short rustup removed=
+  toolchains=${RUSTUP_HOME:-$HOME/.rustup}/toolchains
+  # `auris setup` installs rustup without changing PATH.
+  rustup=$(command -v rustup 2>/dev/null) || rustup=
+  if [ -z "$rustup" ] && [ -x "${CARGO_HOME:-$HOME/.cargo}/bin/rustup" ]; then
+    rustup=${CARGO_HOME:-$HOME/.cargo}/bin/rustup
+  fi
+  for name in "$toolchains"/auris-esp32-* "$toolchains"/auris-path-*; do
+    [ -L "$name" ] || continue
+    to=$(readlink "$name")
+    short=${name##*/}
+    case $to in
+      "$home"/toolchains/* | "$real"/toolchains/*) ;;
+      *)
+        grep -qxF -- "$short" "$home/rustup-names" 2>/dev/null || continue
+        case $short:$to in
+          auris-path-*:* | *:"$toolchains"/esp) ;;
+          *) continue ;;
+        esac
+        ;;
+    esac
+    name=$short
+    # rustup may have such a name for a project folder. Without its toolchain, plain Cargo stops there.
+    # It fills the path and the name with spaces up to a width, and says so if the folder is gone.
+    if [ -n "$rustup" ]; then
+      "$rustup" override list 2>/dev/null | while IFS="$(printf '\t')" read -r path rest; do
+        [ "${rest%% *}" = "$name" ] || continue
+        path=${path%"${path##*[! ]}"}
+        path=${path% (not exist)}
+        path=${path% (not a directory)}
+        path=${path%"${path##*[! ]}"}
+        "$rustup" override unset --path "$path" >/dev/null 2>&1 || true
+      done
+    fi
+    rm -f "$toolchains/$name" || fail "could not remove $toolchains/$name"
+    say "Removed the name $name from rustup"
+    removed=1
+  done
+  if [ -n "$removed" ] && [ -z "$rustup" ]; then
+    say "rustup was not found, so it may still name them for some folders. \`rustup override list\` shows those."
+  fi
+  for name in "$home"/toolchains/*; do
+    [ -f "$name/auris-tool.toml" ] || continue
+    say "Removing the compiler in $name"
+    rm -rf "$name" || fail "could not remove $name"
+  done
+  rm -rf "${home:?}"/toolchains/.download-*
+  rmdir "${home:?}/toolchains" 2>/dev/null || true
+}
+
+# espup and espflash. A folder counts with the mark of Auris in it, or with only the program, as an
+# older Auris left it.
+remove_tools() {
+  local folder program
+  for folder in "$home"/tools/espup-* "$home"/tools/espflash-*; do
+    [ -d "$folder" ] || continue
+    program=${folder##*/}
+    program=${program%%-*}
+    if [ ! -f "$folder/auris-tool.toml" ] && [ -n "$(ls -A "$folder" | grep -vx "$program")" ]; then
+      say "$folder stays, because Auris did not make it."
+      continue
+    fi
+    rm -rf "$folder" || fail "could not remove $folder"
+  done
+  rm -rf "${home:?}"/tools/.download-* || fail "could not remove everything in $home/tools"
+}
+
 uninstall() {
   for name in zsh bash; do
     line=$(shell_line "$name")
@@ -381,11 +452,11 @@ uninstall() {
     say "There is no $home, so nothing else to remove."
     return
   fi
-  # What `auris setup` loaded into `tools`, and its settings in export-esp. All other files stay.
-  rm -rf "${home:?}"/tools/espup-* "${home:?}"/tools/espflash-* "${home:?}"/tools/.download-* ||
-    fail "could not remove everything in $home/tools"
+  remove_compilers
+  # What `auris setup` loaded into `tools`, and what this computer has chosen. All other files stay.
+  remove_tools
   rm -f "${home:?}/bin/auris" "${home:?}"/bin/.auris-new-* "${home:?}/shell.zsh" "${home:?}/shell.bash" \
-    "${home:?}/export-esp.sh" "${home:?}/export-esp.ps1" || fail "could not remove everything in $home"
+    "${home:?}/export-esp.sh" "${home:?}/export-esp.ps1" "${home:?}/tools.toml" "${home:?}/tools.lock" "${home:?}/rustup-names" || fail "could not remove everything in $home"
   rmdir "${home:?}/bin" 2>/dev/null || true
   rmdir "${home:?}/tools" 2>/dev/null || true
   if rmdir "${home:?}" 2>/dev/null; then
@@ -394,7 +465,8 @@ uninstall() {
     say "Removed Auris. $home stays, because it holds other files or is a link."
   fi
   say ""
-  say "Rust and the ESP32 compiler stay, because other projects may use them. To remove the compiler:"
+  say "Rust stays, and so does every toolchain that Auris did not install, because other projects may use them."
+  say "An older Auris installed its ESP32 compiler under the name esp. If nothing else uses that, remove it with:"
   say "  rustup toolchain uninstall esp"
 }
 

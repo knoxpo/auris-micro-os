@@ -172,13 +172,13 @@ pub fn run(cx: &ThreadCx) {
     SIGNAL.output(false);
 
     let mut right = true;
-    for us in [10, 100, 1000, 20_000, 97_000] {
+    for us in [10, 100, 1000, 20_000, 97_000, 98_000] {
         play(cx, 1, us);
         let pulses = input.capture(cx, &mut *buffer, within(cx, 400));
         right &= is_right(cx, pulses, 1, us, 98_000);
         // The signal ended with a low pin, so nothing is in the way of the next one.
     }
-    check(right, "single pulses from 10 us to 97 ms");
+    check(right, "single pulses from 10 us to 98 ms");
     drop(input);
 
     let mut input = PulseInput::new(SIGNAL, Pull::None, 1, 2000);

@@ -1,0 +1,18 @@
+schema = 1
+
+[app]
+profile = "micro"
+board = "boards/schedule.toml"
+
+[services.clock]
+time_zone = "CET-1CEST,M3.5.0,M10.5.0/3"
+
+# A night of one minute, so that a test can have several.
+[services.sleep]
+mode = "light"
+after = "10s"
+wake_every = "45s"
+wake_at = ["12:00"]
+off_at = "22:00"
+on_at = "22:01"
+off_mode = "deep"

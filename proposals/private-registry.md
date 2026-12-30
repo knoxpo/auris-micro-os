@@ -143,7 +143,7 @@ computer with `pull.rebase` set takes the new history and says that all is well.
    always written out, `auris-private` unless something else is asked for. `--registry crates-io`,
    `--git` and `--path` go on to Cargo, a path as a full one.
 2. Reads `cargo metadata` there. This downloads the new packages, but runs nothing of them. Cargo asks
-   a compiler about the computer even for that. It is always the one of `esp`, without a wrapper and
+   a compiler about the computer even for that. It is always the ESP32 compiler of the project, without a wrapper and
    without flags, because the settings of the project could name any program.
 3. Shows every new package with the place that it comes from, and the ones that run code on this
    computer. That is a build script, which Cargo calls `custom-build`, and also a macro package,
@@ -172,7 +172,7 @@ Cargo workspace is refused, because its `Cargo.toml` is not complete.
 The throwaway project is needed because an editor with Rust support usually builds as soon as
 `Cargo.toml` changes. The build script would then run while the question is still open.
 
-In the project, Cargo has to be the one of the compiler `esp`, which `rust-toolchain.toml` picks. Rust
+In the project, Cargo has to be the one of the ESP32 compiler, which `rust-toolchain.toml` picks. Rust
 1.100.1 itself refuses the `Cargo.toml` of an Auris project, because `trim-paths` is not stable there.
 
 **What this cannot do:** `cargo build`, `cargo check` and editors run build scripts without asking

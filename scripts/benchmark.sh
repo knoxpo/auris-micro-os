@@ -13,7 +13,7 @@ scripts/run.sh benchmark 60 "benchmark done" >"$log" 2>&1 || { tail -20 "$log"; 
 out=benchmarks/esp32-$AURIS_BUILD_ID.txt
 {
   LC_ALL=C grep -a '^settings' "$log"
-  echo "settings compiler: $(rustc +esp --version)"
+  echo "settings compiler: $(rustc "+$ESP" --version)"
   sed -n '/^\[profile.release/,$p' Cargo.toml | grep -vE '^#|^$' | sed 's/^/settings /'
   LC_ALL=C grep -a '^result' "$log"
   scripts/memory.sh benchmark | grep '^result'

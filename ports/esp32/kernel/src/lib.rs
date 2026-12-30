@@ -258,9 +258,20 @@ fn auris_port_highest_bit(bits: u32) -> u32 {
 
 #[unsafe(no_mangle)]
 fn auris_port_idle() {
+    #[cfg(feature = "light-sleep")]
+    if idle::instead() {
+        return;
+    }
     // SAFETY: waits for any interrupt, with all of them allowed.
     unsafe { asm!("waiti 0") };
 }
+
+#[cfg(feature = "sleep")]
+pub mod awake;
+#[cfg(feature = "light-sleep")]
+pub mod idle;
+#[cfg(feature = "light-sleep")]
+pub mod levels;
 
 // At the end, because messages of a panic hold line numbers. So a program without these drivers
 // stays the same to the byte.

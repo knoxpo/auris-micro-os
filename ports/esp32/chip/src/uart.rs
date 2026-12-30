@@ -26,6 +26,10 @@ mod registers;
 pub use buffer::{BUFFER, Lost, Taken};
 #[cfg(target_arch = "xtensa")]
 pub use line::Sender;
+#[cfg(all(target_arch = "xtensa", feature = "light-sleep"))]
+pub use registers::any_receives;
+#[cfg(all(target_arch = "xtensa", feature = "sleep"))]
+pub use registers::any_sends;
 #[cfg(target_arch = "xtensa")]
 pub use registers::{Uart, hear, on_interrupt};
 

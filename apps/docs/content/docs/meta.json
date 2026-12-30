@@ -22,6 +22,10 @@
             "sdk/failures",
             "sdk/supervisor",
             "sdk/power",
+            "sdk/light-sleep",
+            "sdk/sleep",
+            "sdk/sleep-schedules",
+            "sdk/clock",
             "sdk/shell",
             "sdk/log",
             "sdk/board-module"
@@ -63,6 +67,8 @@
             "sdk/reference/macros",
             "sdk/reference/device-health",
             "sdk/reference/power",
+            "sdk/reference/sleep",
+            "sdk/reference/clock",
             "sdk/reference/shell",
             "sdk/reference/log"
           ]
@@ -174,6 +180,7 @@
           "title": "Commands",
           "pages": [
             "cli/setup",
+            "cli/tools",
             "cli/new",
             "cli/build",
             "cli/flash",
@@ -181,6 +188,8 @@
             "cli/shell",
             "cli/ota",
             "cli/crashes",
+            "cli/power",
+            "cli/time",
             "cli/add",
             "cli/publish",
             "cli/doctor"

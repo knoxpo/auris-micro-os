@@ -1,0 +1,66 @@
+The shell of steps 1 to 4 on the ESP32, together with the log and the rest of phase 5. 29 December 2026.
+settings profile micro, release build. The programs on the chip are those of commit 6ecda8e
+settings Later commits of that day changed only tests and texts
+settings board: ESP32 DevKit V1, revision 3.1, 4 MiB of flash. Nothing wired to it, and nobody at it
+No outside expert has reviewed the code for signing in, for updates or for signed releases.
+
+EACH OF THESE PASSED AT ITS FIRST RUN, and ran once
+scripts/shell_test.sh board          171 checks, in less than 7 minutes with the builds. Its limit is 30 minutes
+scripts/update_test.sh board shell   54 checks
+scripts/update_test.sh board         20 checks
+scripts/log_test.sh board            38 checks
+The first three cannot see whether something behind the profile was written. Only the emulator shows that.
+
+WHAT shell_test.sh SHOWED THERE FOR THE FIRST TIME
+Commands of a program    `repeat`, `fail`, `count` and `wait` run. All of 100,000 bytes of output arrive. A command of
+                         25 seconds ends, and `--timeout 3` stops the waiting before that
+Two apps                 `lights level` and `heater level` each change only their own app. `--app` shows only one of them,
+                         and nothing of the other one or of the system
+The shell of a release   a signed command runs. Recorded, changed, repeated and foreign signatures run nothing, and
+                         neither does one that was made for an update, nor a command that comes a minute late
+Random numbers           100 sessions had 100 different ones, while another thread read 2,925 voltages and lost none
+A release without one    nothing answers
+A log beside the shell   in a development build and in a release. `auris monitor` shows 100 messages with their texts
+
+TIME
+a signed command, from the computer and back    182 ms
+one name in the list of commands                 10 ms
+
+STACK, bytes
+the shell, development build               3,056 of  6,144
+the shell of a release                     6,416 of 16,384
+the shell with two apps, or beside a log   2,464 of  6,144, without the command `crashes`
+updates and an open shell in one thread   10,000 of 16,384
+updates and a signed shell                 9,936 of 16,384
+
+SIZE, bytes, from the build               flash   instruction memory   data memory
+without a shell                          42,144               11,856        15,176
+open                                     55,536               13,952        28,492
+signed, with Look                       109,664               16,528        48,996
+signed, with Look and Control           110,448               16,528        48,996
+release = "off"                          42,384               12,088        19,272
+
+UPDATES, seconds                                      with a shell   without
+0.0.2 is installed, from 64 KiB on                            28.4      26.6
+a version that crashes goes back                              21.7      19.1
+a version that does not pass its self-test goes back          79.2      78.5
+`auris` waits at most 90 seconds for the last one.
+
+THE RADIO, because the shell of a release changed how it starts. Once each with scripts/run.sh, at commit 3271112
+radio-start   ended with ok. The controller ran after 225 ms with stored calibration, answered 10 commands, and
+              heard 120 advertisements. The stack of `main` took 1,472 of 8,192 bytes, that of the controller 1,632 of 5,120
+bluetooth     the controller ran after 216 ms. It said that a phone can see it, and ran for 60 seconds. No phone connected
+bench         starts. All 7 devices are missing, as they should be with nothing wired
+
+OPENING THE CABLE WHILE THE LOG SENDS, a day later. Only the `auris` command on the computer has changed for it
+A second run of shell_test.sh board failed one check of 171: a person saw a part of a log frame as text. What arrives
+while the port gets its speed is damaged, so a frame can come without its zero bytes. `auris shell` now drops the
+first 100 ms after opening, and the rest of a frame that began before. Opened 10 times each beside the log, the
+command without the 100 ms showed such a rest 4 times, and the new one never. After that, all 171 checks passed.
+During that last run, writing one of the programs hung for 10 minutes. It was stopped by hand, and the script
+tried again by itself. The cause is not known. The cable may have been out.
+
+Not tested: a phone that connects to `bluetooth` with this code, a new calibration of the radio with it, a radio that
+starts while the shell takes random numbers from the ADC, Lite and Nano on the ESP32 with this code, a project of its
+own with `auris flash --release` on the ESP32, the level of a pin before `restart`, and a serial terminal that a
+person uses.

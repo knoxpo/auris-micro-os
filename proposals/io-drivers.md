@@ -294,13 +294,37 @@ active_low = false
   turns the output off, because the manual does not say what two equal ends of a pulse do. For the maximum,
   the end of the pulse is never reached (TRM 28.2.3). Neither had an edge on the ESP32.
 - **Errors.** None. A duty above the maximum becomes the maximum.
-- **Safe level.** Off from `Board::take` on, after a drop and after a panic. While the chip resets, only a
-  resistor on the board can decide the level. If the program hangs, the output goes on, as an ordinary one.
+- **Safe level.** Off from `Board::take` on, after a drop and after a panic. The pin is also pulled to that
+  level, because no output drives it while the chip restarts. On pins 0, 2, 4, 12 to 15, 25 to 27, 32 and 33 the
+  pull stays through a restart by software, such as after a panic. That is the chip's design, and it was watched
+  on 4 and 12 to 15 only. All other pins need a resistor on the board,
+  and every pin does after power comes on or a reset by the watchdog. If the program hangs, the output goes on, as
+  an ordinary one. See [what a panic showed](#what-a-panic-showed).
 - **Not for what can hurt somebody.** A heater or a motor needs its own protection. The page has to say so,
   as the one about lights does.
 - **Left out.** Changing the frequency while it runs, because outputs share it. Fading by the hardware, which
   also has chip fault 3.12. Two outputs that must never be on together. The slow half of the block.
-- **Cost.** No interrupt, no buffer, and no code in the kernel's port.
+- **Cost.** No interrupt, no buffer, and nothing in the kernel's port. See [the measurement](#what-each-driver-costs).
+
+### What a panic showed
+
+`panic-test` switches eight outputs on, marks the moment on a ninth pin and panics. The coprocessor of the chip,
+which a restart by software leaves alone, looks at the pins every 3.6 us until the next start. It can see pins 4
+and 12 to 15 all the way. Pins 25 to 27 read low during the restart, whatever they are, so the next start looks at
+them before it sets them up.
+
+| End | All outputs off after |
+|---|---|
+| A panic in a program with crash records | 46 us |
+| A panic in a program without them | 28 us |
+| A panic with all interrupts masked | 46 us |
+| An exception | 39 us |
+
+No output that can be watched went on again before the next start had it, which was 0.16 to 0.19 s later. That
+includes the active low outputs on pins 4, 12 and 14. The chip itself pulls 4 and 12 towards on after a reset, and
+the pull of the driver held them. A reset by the watchdog stops the coprocessor too, so nothing was measured there.
+Pins 0, 2, 32 and 33 were not tried. For 25 and 27, a low level at the next start says little, because a pin with
+nothing connected reads low without the pull too.
 
 ## Pulse capture
 
@@ -421,6 +445,19 @@ So only a receiver with a higher number does harm. The buses used to send on 4 a
 every receiver. After that, no round was wrong in 20 seconds with a thread for each bus. A
 test in `pulse-test` starts one bus just when the other ends: 12 of 12,000 tries were wrong before, and none now.
 
+## Beside the radio
+
+The drivers and the radio both mask interrupts for a moment now and then. `radio-io-test` runs UART, SPI, pulse
+capture and both 1-Wire buses while the radio advertises and then listens. In four runs, no byte and no length was
+wrong.
+
+While advertising, the radio asked for air time about as often with the drivers at work as without: within 0.3 % in
+three runs, and 1.1 % more often in one, which failed the check of 1 %. The test checks only these requests for
+air time, also while the radio listens, and not how many packets were heard. While listening, it handed on 17 %, 10 % and
+1 % fewer reports of others with the drivers at work, and 1 % more. The number of packets in the air changes by
+itself, by more than that from one turn to the next. **So a loss while listening is neither shown nor ruled out.**
+See [the runs](../benchmarks/io-drivers-esp32.txt).
+
 ## Tests on the ESP32 with nothing connected
 
 The input of a pin stays on while the pin is an output. So one peripheral can listen to the pin that another
@@ -447,8 +484,8 @@ both ports joined outside of it, bytes went through the driver in both direction
 Most checks of `uart-test` fail there. A test there is worth little for timing, and does not count for the
 roadmap. SPI2 and SPI3 move no bytes there: 2 checks of `spi-test` pass and 22 fail.
 
-`examples/esp32/pulse-test` has the last three rows, and ends with one line. All of its 39 checks pass on the
-ESP32. The emulator has neither this LEDC nor this RMT: when the test had 34 checks, 26 of them failed there, and
+`examples/esp32/pulse-test` has the last three rows, and ends with one line. All of its 53 checks pass on the
+ESP32, with the search and the sensor driver on each of the two 1-Wire buses. The emulator has neither this LEDC nor this RMT: when the test had 34 checks, 26 of them failed there, and
 the 8 that passed mostly expect that nothing happens. So the emulator only shows that the program ends and that
 each wait has an end.
 
@@ -456,7 +493,8 @@ each wait has an end.
 
 `examples/esp32/io-test` uses UART1, UART2, SPI2, SPI3, two PWM outputs, two pulse inputs, two 1-Wire buses
 and I2C at the same time, in seven threads, also with nothing connected. Each 1-Wire bus has a thread of its own. Each output is heard by an input
-inside the chip, and every byte and every length is compared. Meanwhile
+inside the chip, and every byte and every length is compared. On I2C, the chip pretends a device with a memory at
+10 kHz, and eight bytes go there and come back in each round. Meanwhile
 
 - others ask for each block again and again, and have to be refused,
 - all threads stand still for 5 ms at a time, as when flash is written,
@@ -472,8 +510,12 @@ once was not shown for them. With a thread for each, [the test found a fault](#w
 
 On the ESP32, `io-test` passes with all repairs together, with
 [these results](../benchmarks/io-drivers-esp32.txt). With everything at work, 41 % of the processor were left. No
-round was wrong, and 300 of 300 second users were refused. It does not show everything: I2C only sends an address there
-and hears that nobody answers, only SPI2 and UART1 are reset, and the panic is only its first function.
+round was wrong, and every second user was refused. It does not show everything: only SPI2 and UART1 are reset,
+and the panic there is only the function that a panic calls first. `panic-test` makes real ones.
+
+The I2C bytes found two faults. While other drivers were busy, about 1 of 1500 reads of the FIFO register took two
+bytes out and gave the second one. The driver now reads the memory of the FIFO, which gives the same byte however
+often it is read. And a second shared bus on one controller panicked. It now gets the error `InUse`.
 
 On the computer, a test starts, resets and stops each block, and compares both shared registers bit by bit:
 nobody else's clock or reset changes.
@@ -485,33 +527,31 @@ and sleeps, and calls each function of the driver once. It was built and not run
 
 | Driver | Flash | Of that, copied to RAM as code | RAM for data | Stack of the thread |
 |---|---|---|---|---|
-| UART, one port | 6316 | 1644 | 724 | 304 |
-| SPI, one bus and one device | 8448 | 3620 | 104 | 368 |
-| PWM, one output | 1996 | 0 | 0 | 160 |
-| Pulse capture, one input | 3800 | 1128 | 32 | 304 |
-| 1-Wire, one bus | 9436 | 3620 | 96 | 320 |
-| All five | 21,760 | 4604 | 924 | 480 |
+| UART, one port | 8436 | 1720 | 660 | 304 |
+| SPI, one bus and one device | 8700 | 3652 | 104 | 368 |
+| PWM, one output | 3016 | 84 | 8 | 192 |
+| Pulse capture, one input | 4632 | 1396 | 32 | 336 |
+| 1-Wire, one bus | 10,380 | 4364 | 96 | 352 |
+| All five | 25,156 | 5348 | 868 | 528 |
 
-- UART had 6072 before the repair of its sender. The repair added 244 bytes to `uart-test`, and the row has
-  that sum. The rows of all five together are from before.
+- Measured on 30 December 2026 with commit df3c7a3 in the layout of Micro. Flash is larger than before for every
+  driver, among other things because drivers now tell sleep when they work.
 - Most of the code in RAM belongs to the kernel: semaphores, and for SPI and 1-Wire also the mutex that lets
   threads share a bus. The empty program does not need them, but most programs have them already. So all
-  five together cost much less than their sum. Only the handler of UART is in RAM itself, 579 bytes.
-- PWM, pulse capture and 1-Wire were repaired after this, and the table was not measured again. The careful
-  read of the RMT's memory is 448 bytes of code in RAM, for pulse capture and 1-Wire together.
-- The stack is the deepest chain of calls in the built program, from its own function on. The empty
-  program has 224. Calls through a pointer and a panic are not in it, so it is a lower limit. The handlers have their own stack,
-  and take up to 192 bytes there. `io-test` prints what is really used on the ESP32.
+  five together cost much less than their sum.
+- The handler of UART is in RAM. So is the careful read of the RMT's memory, 476 bytes for pulse capture and
+  1-Wire together.
+- The stack is the deepest chain of calls in the built program, from the thread's function on. The empty
+  program has 192. Calls through a pointer and a panic are not in it, so it is a lower limit. `io-test` prints what
+  is really used on the ESP32.
 - The threads of `io-test` also hold their own buffers, 200 to 600 bytes. On the ESP32, the most that one used
-  was 1552 bytes with SPI and 1072 with any other, which is UART.
+  was 1552 bytes with SPI and 1088 with any other, which is I2C.
 - A program with one serial line has the buffer of that port only. That was measured too with
   `page-examples`, which uses the port in several functions.
 - `hello`, `buttons` and the bootloader are the same to the byte as before the drivers.
 
-SPI was changed after this table: its code in flash is about 250 bytes more now.
-
-Measuring this found 3.6 KB of code of SPI and 1-Wire in RAM for no reason: the kernel's linker script puts
-everything there that has a type of the kernel in its name. It is in flash now.
+Measuring this the first time found 3.6 KB of code of SPI and 1-Wire in RAM for no reason: the kernel's linker
+script puts everything there that has a type of the kernel in its name. It is in flash now.
 
 ## What building changed
 

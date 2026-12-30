@@ -4,11 +4,13 @@ use std::cell::OnceCell;
 
 use crate::{
     Dependency, Problem, Sources,
+    clock::Clock,
     drivers::{
-        ACTIVE_LOW, ADDRESS, Bind, CALIBRATION, DRIVERS, Driver, EDGE, FREQUENCY, I2C, LOWER,
-        ONE_WIRE, PULL, SPI, Setting, UART, UPPER,
+        ACTIVE_LOW, ADDRESS, Bind, CALIBRATION, DRIVERS, Driver, EDGE, FREQUENCY, I2C, IN_SLEEP,
+        LOWER, ONE_WIRE, PULL, SPI, Setting, UART, UPPER,
     },
     power::Power,
+    sleep::Sleep,
     target::Target,
     toml::{File, Section},
 };
@@ -24,7 +26,11 @@ pub struct Board {
     pub buses: Vec<Bus>,
     pub devices: Vec<Device>,
     /// `None` if the service is off.
+    pub clock: Option<Clock>,
+    /// `None` if the service is off.
     pub power: Option<Power>,
+    /// `None` if the service is off.
+    pub sleep: Option<Sleep>,
 }
 
 #[derive(Debug)]
@@ -56,6 +62,8 @@ pub struct Device {
     pub fields: Vec<(&'static str, String)>,
     /// If its driver is a package of the project.
     pub outside: Option<Outside>,
+    /// An output that does not go off in deep sleep.
+    pub keeps_in_sleep: bool,
 }
 
 impl Device {
@@ -111,6 +119,8 @@ struct Checker<'a> {
     claims: Vec<Claim>,
     /// Every number in the file that could be a pin, so that no advice names one of them.
     mentioned: Vec<i64>,
+    /// Whether a release has a shell that asks for signatures. It takes random numbers from the ADC.
+    signed_shell: bool,
     warnings: &'a mut Vec<Problem>,
     sources: &'a Sources<'a>,
     /// Asked for at the first driver that is not one of Auris.
@@ -122,6 +132,7 @@ pub fn board(
     file: &File,
     sources: &Sources,
     target: &Target,
+    signed_shell: bool,
     problems: &mut Vec<Problem>,
     warnings: &mut Vec<Problem>,
 ) -> Option<Board> {
@@ -156,6 +167,7 @@ pub fn board(
         target,
         claims: console.collect(),
         mentioned,
+        signed_shell,
         warnings,
         sources,
         dependencies: OnceCell::new(),
@@ -176,13 +188,15 @@ pub fn board(
             Err(all) => all.into_iter().for_each(&mut keep),
         }
     }
-    if later.adc {
+    if later.adc || signed_shell {
         checker.warnings.append(&mut later.glitches);
     }
     Some(Board {
         buses,
         devices,
+        clock: None,
         power: None,
+        sleep: None,
     })
 }
 
@@ -344,12 +358,18 @@ impl Checker<'_> {
         Ok(())
     }
 
-    /// Warns of an input that the ADC disturbs, if the board turns out to use the ADC.
+    /// Warns of an input that the ADC disturbs, if the board turns out to use the ADC or a release has a signed
+    /// shell.
     fn glitch(&self, bind: &Section, key: &str, name: &str, later: &mut Later) {
         let pin = bind.integer(key).and_then(|n| u8::try_from(n).ok());
         if let Some(pin) = pin.filter(|pin| self.target.pins.adc_glitch.contains(pin)) {
+            let user = if self.signed_shell {
+                "the signed shell of a release uses the ADC while the radio is off"
+            } else {
+                "this board uses the ADC"
+            };
             let text = format!(
-                "{name} is on GPIO{pin}, which sees a short false pulse when the ADC powers up, and this board uses the ADC{}",
+                "{name} is on GPIO{pin}, which sees a short false pulse when the ADC powers up, and {user}{}",
                 self.advice(Use::Input)
             );
             later.glitches.push(bind.problem(key, Some("HW-102"), text));
@@ -427,6 +447,9 @@ impl Checker<'_> {
         known.extend(driver.settings.iter().map(|(name, _)| *name));
         if let [(_, Bind::Input | Bind::Pulse)] = driver.bind {
             known.push(PULL);
+        }
+        if let [(_, Bind::Output)] = driver.bind {
+            known.push(IN_SLEEP);
         }
         section.only(&known)?;
         if section.has("class") {
@@ -550,6 +573,17 @@ impl Checker<'_> {
             };
             fields.push((key, value));
         }
+        let keeps_in_sleep = match section.has(IN_SLEEP) {
+            true => match section.text(IN_SLEEP)? {
+                "off" => false,
+                "keep" => true,
+                other => {
+                    let text = format!("{IN_SLEEP} is {other}. Use off or keep");
+                    return Err(section.problem(IN_SLEEP, None, text));
+                }
+            },
+            false => false,
+        };
         resistors(section, &name)?;
         self.edge(section, &bind, names[0], &name, later)?;
         address(section, &place, &name, later)?;
@@ -562,6 +596,7 @@ impl Checker<'_> {
             pins,
             fields,
             outside: None,
+            keeps_in_sleep,
         })
     }
 

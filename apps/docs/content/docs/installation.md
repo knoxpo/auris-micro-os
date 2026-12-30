@@ -26,7 +26,7 @@ The script needs no Homebrew and no password, and is safe to run again. It downl
 |---|---|---|
 | rustup | 1.29.4, only if you have none | Installs Rust |
 | Rust | 1.100.1 | Tests and tools on your computer, and builds for RISC-V |
-| Espressif's Rust compiler, named `esp` | 1.100.0.0 | Programs for the ESP32 |
+| Espressif's Rust compiler, with GCC 16.1.0_20260609 | 1.100.0.0 | Programs for the ESP32 |
 | espup | 0.19.0 | Installs that compiler |
 | espflash | 4.7.0 | Writes to the board |
 

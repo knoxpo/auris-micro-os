@@ -251,6 +251,7 @@ impl Checker<'_> {
                     options,
                     given,
                 }),
+                keeps_in_sleep: false,
             }),
             _ => Err(problems),
         }

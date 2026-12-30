@@ -19,6 +19,18 @@ host() {
     # The `auris` package once more with async tasks, the log and pretended devices, which are off in the runs above.
     cargo clippy --locked -p auris --all-targets --features async,log,simulated --target-dir target/host -- -D warnings &&
     cargo test --locked -p auris --features async,log,simulated --target-dir target/host &&
+    # And with commands of a program, which are off there too.
+    cargo clippy --locked -p auris --all-targets --features shell --target-dir target/host -- -D warnings &&
+    cargo test --locked -p auris --features shell --target-dir target/host &&
+    # And with light and deep sleep.
+    cargo clippy --locked -p auris --all-targets --features light-sleep --target-dir target/host -- -D warnings &&
+    cargo test --locked -p auris --features light-sleep --target-dir target/host &&
+    # And with the time of day.
+    cargo clippy --locked -p auris --all-targets --features clock --target-dir target/host -- -D warnings &&
+    cargo test --locked -p auris --features clock --target-dir target/host &&
+    # And with both, for schedules.
+    cargo clippy --locked -p auris --all-targets --features light-sleep,schedule --target-dir target/host -- -D warnings &&
+    cargo test --locked -p auris --features light-sleep,schedule --target-dir target/host &&
     # Alone, because another package can switch on features of syn that this one forgot to ask for.
     cargo build --locked -p auris-macros --target-dir target/host &&
     /usr/bin/python3 -I scripts/mistakes_test.py target/host &&
@@ -28,6 +40,7 @@ host() {
     release_mode &&
     /usr/bin/python3 -I scripts/page_examples_test.py &&
     /usr/bin/python3 -I scripts/board_test.py &&
+    /usr/bin/python3 -I scripts/flash_file_test.py &&
     /usr/bin/python3 -I scripts/test_log_test.py &&
     /usr/bin/python3 -I scripts/stress_test.py &&
     /usr/bin/python3 -I scripts/power_cuts_test.py &&
@@ -52,8 +65,8 @@ release_mode() {
   fi
 }
 riscv() {
-  cargo build --locked --release -p auris-kernel -p auris-async -p auris-bluetooth -p auris-boot -p auris-crash \
-    -p auris-device -p auris-link -p auris-log -p auris-one-wire -p auris-ota -p auris-ota-link -p auris-shell -p auris-signature -p auris-storage -p auris-supervisor -p auris-power \
+  cargo build --locked --release -p auris-kernel -p auris-async -p auris-bluetooth -p auris-boot -p auris-clock -p auris-crash -p auris-device \
+    -p auris-link -p auris-log -p auris-one-wire -p auris-ota -p auris-ota-link -p auris-shell -p auris-signature -p auris-sleep -p auris-storage -p auris-supervisor -p auris-power \
     -p auris-adc-voltage -p auris-ds18b20 -p auris-gpio-button -p auris-gpio-led -p auris-mock-indicator -p auris-pwm-led -p auris-vl53l0x \
     --target "$RISCV_TARGET" --target-dir target/riscv
 }
@@ -61,15 +74,26 @@ esp32() {
   # Every crate in the workspace, except the tools for this computer.
   build_esp32 --workspace --exclude auris-pack --exclude auris-cli --exclude auris-board --exclude auris-c &&
     no_paths_in_examples &&
-    shell_leaves_its_mark &&
+    shell_and_clock_leave_marks &&
     no_cut_points &&
     log_leaves_no_texts &&
     scripts/flash_file.sh target/esp32/xtensa-esp32-none-elf/release/auris-bootloader-esp32 \
       target/esp32/xtensa-esp32-none-elf/release/example-esp32-start-test 0.0.1 target/flash/micro-start-test &&
     short target/flash/micro-start-test/boot.bin &&
     small &&
+    releases &&
     refuses_unoptimised &&
-    scripts/own_code.sh && signed_start && cut_points
+    scripts/own_code.sh && signed_start && cut_points && for_the_emulator
+}
+# The tests of sleep with the features that their scripts turn on. This only compiles them. Last, because it takes
+# the place of the programs without these features.
+for_the_emulator() {
+  local test features=example-esp32-schedule-test/night packages=()
+  for test in sleep-test light-sleep-test clock-test schedule-test; do
+    packages+=(-p "example-esp32-$test")
+    features+=,example-esp32-$test/pretended-sleep
+  done
+  build_esp32 "${packages[@]}" --features "$features"
 }
 # The bootloader with signed start, for every layout, with a key that nobody has. It needs a little
 # more than 32 KiB, and only Nano has no room for that.
@@ -95,7 +119,7 @@ small() {
   for AURIS_PROFILE in lite-1m lite-512k nano; do
     export AURIS_PROFILE
     choose_layout || return
-    tests="kernel-test start-test crash-test board-test flash-test chip-test bus-test uart-test spi-test pulse-test io-test storage-test signature-test supervisor-test shell-test log-test"
+    tests="kernel-test start-test crash-test board-test flash-test chip-test bus-test uart-test spi-test pulse-test panic-test io-test storage-test signature-test supervisor-test shell-test log-test sleep-test light-sleep-test clock-test schedule-test"
     [ "$AURIS_PROFILE" = nano ] || tests+=" ota-test update-test update-power trial-test"
     for test in $tests; do
       build_esp32 -p auris-bootloader-esp32 -p "example-esp32-$test" $layout_args &&
@@ -141,15 +165,20 @@ no_paths_in_examples() {
     [ "$found" = 0 ] || { echo "$name has a path of this computer"; return 1; }
   done
 }
-# `auris ota sign` refuses a program with a shell by this mark. A program that has no shell must not have the
-# mark, even if it is built together with one that turns the feature on.
-shell_leaves_its_mark() {
-  local built=target/esp32/xtensa-esp32-none-elf/release mark=$'\x01AurisShell\x01'
-  LC_ALL=C grep -qF "$mark" "$built/example-esp32-shell-test" || { echo "shell-test has no mark"; return 1; }
-  if LC_ALL=C grep -lF "$mark" "$built/example-esp32-hello" "$built/example-esp32-update-test"; then
-    echo "it has the mark of a shell, and no shell"
-    return 1
-  fi
+# `auris ota sign` refuses a program with a shell by this mark, and by another one a program that takes the time
+# from the cable. A program that does neither must not have the marks, even if it is built together with one that
+# turns the features on.
+shell_and_clock_leave_marks() {
+  local built=target/esp32/xtensa-esp32-none-elf/release name mark
+  for name in shell:Shell clock:Clock; do
+    mark=$'\x01Auris'${name#*:}$'\x01'
+    name=${name%:*}
+    LC_ALL=C grep -qF "$mark" "$built/example-esp32-$name-test" || { echo "$name-test has no mark"; return 1; }
+    if LC_ALL=C grep -lF "$mark" "$built/example-esp32-hello" "$built/example-esp32-update-test"; then
+      echo "it has the mark of $name-test, and does not do that"
+      return 1
+    fi
+  done
 }
 # The code that stops the chip at a point of an update is only for `update_test.sh points` and `pull`. All
 # programs here were built together, so one that asked for it would have put it into each of them.
@@ -185,10 +214,36 @@ log_leaves_no_texts() {
     return 1
   fi
 }
+# What a release makes of a shell, in every layout: one that asks for a signature, or none. The byte behind the mark
+# is the kind: 1 is open, 2 is signed, and 3 has no key.
+releases() {
+  local AURIS_PROFILE choice kind key=target/logs/no-key.pub built=target/esp32/xtensa-esp32-none-elf/release
+  # Nobody has a key for this one, but the compiler does not know that.
+  printf '%065d' 0 >"$key"
+  for AURIS_PROFILE in micro lite-1m lite-512k nano; do
+    export AURIS_PROFILE
+    choose_layout || return
+    for choice in "auris/shell-signed" "auris/shell-signed,auris/shell-control" "auris/shell-off"; do
+      AURIS_SHELL_KEY=$PWD/$key build_esp32 -p auris-bootloader-esp32 -p example-esp32-shell-test $layout_args \
+        --features "example-esp32-shell-test/key,example-esp32-shell-test/adc,$choice" &&
+        scripts/flash_file.sh "$built/auris-bootloader-esp32" "$built/example-esp32-shell-test" 0.0.1 \
+          "target/flash/$AURIS_PROFILE-release" || return
+      for kind in 1 2 3; do
+        if [ "$kind" = 2 ] && [ "$choice" != auris/shell-off ]; then
+          LC_ALL=C grep -qaF $'\x01AurisShell\x01'"$(printf "\\x$kind")" "target/flash/$AURIS_PROFILE-release/app.bin" ||
+            { echo "$choice in $AURIS_PROFILE has no shell that asks for a signature"; return 1; }
+        elif LC_ALL=C grep -qaF $'\x01AurisShell\x01'"$(printf "\\x$kind")" "target/flash/$AURIS_PROFILE-release/app.bin"; then
+          echo "$choice in $AURIS_PROFILE has a shell of kind $kind"
+          return 1
+        fi
+      done
+    done
+  done
+}
 # Without optimisation, flash access would hang the chip, so such a build has to stop.
 refuses_unoptimised() {
   local out
-  out=$(cargo +esp build --locked -p auris-chip-esp32 --target xtensa-esp32-none-elf \
+  out=$(cargo_esp build --locked -p auris-chip-esp32 --target xtensa-esp32-none-elf \
     -Zbuild-std=core --target-dir target/esp32 2>&1)
   if [ $? -eq 0 ] || ! grep -qF "Auris does not run without optimisation" <<<"$out"; then
     echo "$out"
@@ -201,7 +256,7 @@ refuses_unoptimised() {
 hosts() {
   local triple
   for triple in x86_64-pc-windows-msvc x86_64-unknown-linux-musl; do
-    RUSTFLAGS=-Dwarnings cargo +esp check --locked -p auris-cli --tests -Zbuild-std \
+    RUSTFLAGS=-Dwarnings cargo_esp check --locked -p auris-cli --tests -Zbuild-std \
       --target "$triple" --target-dir target/hosts || return
   done
 }

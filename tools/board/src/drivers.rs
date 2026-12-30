@@ -75,6 +75,10 @@ pub const UPPER: &str = "upper_ohms";
 pub const LOWER: &str = "lower_ohms";
 pub const CALIBRATION: &str = "calibration";
 pub const ACTIVE_LOW: &str = "active_low";
+/// Of a button.
+pub const WAKE: &str = "wake";
+/// Of `Bind::Output`, beside the settings of the driver.
+pub const IN_SLEEP: &str = "in_sleep";
 pub const FREQUENCY: &str = "frequency_hz";
 
 /// Both ends of what a PWM output can have.
@@ -110,7 +114,7 @@ pub const DRIVERS: &[Driver] = &[
                     max: 60_000,
                 },
             ),
-            ("wake", Setting::Flag),
+            (WAKE, Setting::Flag),
             (EDGE, Setting::Flag),
         ],
         provides: &[],

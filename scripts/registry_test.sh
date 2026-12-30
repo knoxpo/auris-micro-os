@@ -48,7 +48,7 @@ export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=$work/gitconfig
 printf '[user]\nname = Test\nemail = test@example.com\n[init]\ndefaultBranch = main\n' >"$GIT_CONFIG_GLOBAL"
 commit() { (cd "$1" && git init -q && git add -A && git commit -q -m Start); }
 # Others can only make the same package again with its Cargo.lock.
-commit_package() { (cd "$1" && rustup run esp cargo generate-lockfile -q) && commit "$1"; }
+commit_package() { (cd "$1" && rustup run "$ESP" cargo generate-lockfile -q) && commit "$1"; }
 publish() { (cd "$1" && "$auris" publish); }
 # Runs `auris` and expects this exit code and text. Usage: refuses <code> <text> <command>...
 refuses() {
@@ -105,7 +105,7 @@ build_scripts = "refuse"\
 rm auris.toml.bak
 script='build_scripts is "refuse", but acme-script 1.0.0 from auris-private has a build script'
 refuses 1 "$script" add acme-script --allow-build-scripts
-rustup run esp cargo add --quiet acme-script --registry auris-private
+rustup run "$ESP" cargo add --quiet acme-script --registry auris-private
 refuses 1 "$script" build
 [ ! -e "$work/ran" ] || fail "the build script ran"
 [ ! -e "$program" ] || fail "something was compiled"
@@ -231,7 +231,7 @@ sed -i.bak 's/^version = "1.0.0"/version = "1.1.0"/' "$work/distance/Cargo.toml"
 rm "$work/distance/Cargo.toml.bak"
 commit_package "$work/distance"
 publish "$work/distance"
-rustup run esp cargo update --quiet acme-distance
+rustup run "$ESP" cargo update --quiet acme-distance
 [ "$(locked)" = 1.1.0 ] || fail "the update did not come"
 "$auris" build --locked
 sed -i.bak '/"vers":"1.1.0"/s/"yanked":false/"yanked":true/' "$index"
@@ -244,7 +244,7 @@ forget
 (cd "$work" && "$auris" new other --profile micro --target esp32-wroom-32 --os-path "$repo")
 (cd "$work/other" && "$auris" add acme-distance)
 [ "$(locked "$work/other")" = 1.0.0 ] || fail "a new project got the yanked version"
-rustup run esp cargo update --quiet acme-distance
+rustup run "$ESP" cargo update --quiet acme-distance
 [ "$(locked)" = 1.0.0 ] || fail "the update did not leave the yanked version"
 
 # Somebody changes a version that is there already, first only the package.

@@ -198,3 +198,19 @@ fn a_late_thread_counts_while_the_confirmation_fails() {
     assert_eq!(watch.step(at(5000)), confirm(50));
     assert!(matches!(watch.step(at(5050)), Step::Late { .. }));
 }
+
+#[test]
+fn after_a_long_sleep_every_thread_has_its_whole_limit_again() {
+    static HEART: CheckIn = CheckIn::new("heart", limit(400));
+    static ONE: Supervisor = Supervisor::new(&[&HEART]);
+    let mut watch = Watch::new(&ONE, false, at(0));
+    HEART.check_in_at(at(100));
+    assert_eq!(watch.step(at(300)), wait(200));
+    // Hours without a check-in, because nobody could run.
+    watch.slept(at(10_000_000));
+    assert_eq!(watch.step(at(10_000_000)), wait(400));
+    assert_eq!(watch.step(at(10_000_399)), wait(1));
+    // It hangs after the sleep, and that counts.
+    let step = watch.step(at(10_000_400));
+    assert!(matches!(step, Step::Late { .. }), "{step:?}");
+}

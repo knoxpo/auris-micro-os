@@ -1,0 +1,9 @@
+schema = 1
+
+[app]
+profile = "micro"
+board = "boards/sleep.toml"
+
+[services.sleep]
+mode = "deep"
+wake_every = "5s"

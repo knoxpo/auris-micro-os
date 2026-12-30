@@ -131,6 +131,11 @@ impl Taken {
         self.0.fetch_or(1 << part, Relaxed) & 1 << part == 0
     }
 
+    #[cfg(feature = "sleep")]
+    pub fn has(&self, part: u32) -> bool {
+        self.0.load(Relaxed) & 1 << part != 0
+    }
+
     /// Nobody has this part any more.
     pub fn free(&self, part: u32) {
         self.0.fetch_and(!(1 << part), Relaxed);
@@ -149,6 +154,12 @@ mod registers {
         // SAFETY: this block is always on. Its registers are shared, and `Peripheral::restart` only
         // uses `change` for them.
         peripheral.restart(&mut unsafe { Real::new(SYSTEM) }, on);
+    }
+
+    /// Whether a driver has it now, so that its clock is on.
+    #[cfg(feature = "sleep")]
+    pub(crate) fn is_taken(peripheral: Peripheral) -> bool {
+        TAKEN.has(peripheral.bit())
     }
 
     /// A peripheral that belongs to one driver while this exists. Dropping it stops its clock.
@@ -195,6 +206,8 @@ mod registers {
     }
 }
 
+#[cfg(all(target_arch = "xtensa", feature = "sleep"))]
+pub(crate) use registers::is_taken;
 #[cfg(target_arch = "xtensa")]
 pub use registers::{Claim, share};
 

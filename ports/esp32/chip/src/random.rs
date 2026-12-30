@@ -86,7 +86,7 @@ mod registers {
     use core::sync::atomic::{AtomicU8, Ordering::SeqCst};
 
     use super::{ADC, Hardware, I2S, NoNoise, Noise, Setting, judge};
-    use crate::{adc::Claim, cpu, reg};
+    use crate::{adc::Claim, cpu, radio, reg};
 
     const DATA: usize = 0x6003_5144;
     const PERIPHERAL_CLOCK: usize = 0x3FF0_00C0;
@@ -128,8 +128,22 @@ mod registers {
         unsafe { reg::read(address) & bits == value }
     }
 
+    #[cfg(feature = "pretend-noise")]
+    static PRETENDS: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+    /// From now on, [`noise`] says in the emulator that the radio is on. The numbers there are good enough for a
+    /// test. A chip ignores this.
+    #[cfg(feature = "pretend-noise")]
+    pub fn pretend_noise() {
+        PRETENDS.store(true, SeqCst);
+    }
+
     /// What feeds the generator now.
     pub fn noise() -> Noise {
+        #[cfg(feature = "pretend-noise")]
+        if PRETENDS.load(SeqCst) && crate::reset::emulated() {
+            return Noise::Radio;
+        }
         judge(
             started(),
             &Hardware {
@@ -174,14 +188,16 @@ mod registers {
     }
 
     impl AdcNoise {
-        /// `None` if a source is already on, or an [`Adc`](crate::adc::Adc) exists.
+        /// `None` if a source is already on, if the radio has its power already, or if an
+        /// [`Adc`](crate::adc::Adc) exists.
         ///
         /// # Safety
         /// Nothing else may use ADC2 or I2S0 while this exists. The processor must run from
         /// the PLL, as after `clock::set`, because I2S0 needs it.
         pub unsafe fn start() -> Option<Self> {
             let claim = Claim::take()?;
-            if !change(Noise::Off, Noise::Adc) {
+            // It measures with the ADC while it starts, and is the noise source after that.
+            if radio::is_on() || !change(Noise::Off, Noise::Adc) {
                 return None;
             }
             // SAFETY: the claim gives us ADC1, and the caller ADC2 and I2S0. Other drivers use other
@@ -264,6 +280,8 @@ mod registers {
     }
 }
 
+#[cfg(all(target_arch = "xtensa", feature = "pretend-noise"))]
+pub use registers::pretend_noise;
 #[cfg(target_arch = "xtensa")]
 pub use registers::{AdcNoise, fill, noise, radio_started, radio_stopped, weak_word, word};
 

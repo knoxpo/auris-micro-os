@@ -4,7 +4,7 @@
 use crate::reg;
 
 const OPTIONS0: usize = 0x3FF4_8000;
-const SYSTEM_RESET: u32 = 1 << 31;
+pub(crate) const SYSTEM_RESET: u32 = 1 << 31;
 const CONFIG0: usize = 0x3FF4_808C;
 const STAGE0_TIMEOUT: usize = 0x3FF4_8090;
 const FEED: usize = 0x3FF4_80A0;
@@ -70,6 +70,14 @@ pub fn stop_rom_timer() {
 
 /// Resets the chip now.
 pub fn reset() -> ! {
+    // An ordinary restart is no wake-up, and there both look the same.
+    #[cfg(feature = "pretended-sleep")]
+    crate::sleep::forget_note();
+    reset_now()
+}
+
+#[inline(always)]
+pub(crate) fn reset_now() -> ! {
     // A short watchdog would do it too, but it stays armed and fires again before the
     // bootloader runs. This one only counts if the reset below fails.
     start(5);
@@ -79,5 +87,25 @@ pub fn reset() -> ! {
     unsafe { reg::write(OPTIONS0, reg::read(OPTIONS0) | SYSTEM_RESET) };
     loop {
         core::hint::spin_loop();
+    }
+}
+
+/// Stops it for a long light sleep, because it runs on the slow clock. [`go_on`] takes the result.
+#[cfg(feature = "light-sleep")]
+pub fn pause() -> Option<u32> {
+    // SAFETY: reading changes nothing.
+    let (config, limit) = unsafe { (reg::read(CONFIG0), reg::read(STAGE0_TIMEOUT)) };
+    let is_on = config & 1 << 31 != 0;
+    is_on.then(|| {
+        stop();
+        limit / TICKS_PER_SECOND
+    })
+}
+
+/// Starts it again with its whole time, if it ran before [`pause`].
+#[cfg(feature = "light-sleep")]
+pub fn go_on(seconds: Option<u32>) {
+    if let Some(seconds) = seconds {
+        start(seconds);
     }
 }

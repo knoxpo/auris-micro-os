@@ -82,6 +82,17 @@ impl<P: InputPin> Button<P> {
     pub fn is_pressed(&self) -> bool {
         matches!(self.state, State::Pressed(_) | State::LongPressed)
     }
+
+    /// Free, and also at the last look. Nothing comes from [`poll`](Self::poll) until the pin changes, so
+    /// nobody has to look before that.
+    pub fn is_at_rest(&self) -> bool {
+        matches!((self.state, self.seen), (State::Free, Some((false, _))))
+    }
+
+    /// Whether the pin is low while the button is pressed.
+    pub fn is_active_low(&self) -> bool {
+        self.active_low
+    }
 }
 
 #[cfg(test)]
@@ -200,5 +211,27 @@ mod tests {
         button.input.0 = None;
         assert_eq!(button.poll(1000), Err(ErrorKind::Other));
         assert!(!button.is_pressed());
+    }
+
+    #[test]
+    fn at_rest_only_a_change_can_bring_an_event() {
+        let mut button = button(true);
+        // Not before it was seen free for long enough.
+        assert!(!button.is_at_rest());
+        button.poll(0).unwrap();
+        assert!(!button.is_at_rest());
+        button.poll(50_000).unwrap();
+        assert!(button.is_at_rest());
+        // Nothing comes, however late somebody looks.
+        assert_eq!(button.poll(u64::MAX / 2).unwrap(), None);
+        // From the first look at a closed contact until it is free again, somebody has to look.
+        let start = u64::MAX / 2 + 5_000;
+        for (ms, high) in [(0, false), (50, false), (1050, false), (1100, true)] {
+            button.input.0 = Some(high);
+            button.poll(start + ms * 1000).unwrap();
+            assert!(!button.is_at_rest(), "{ms}");
+        }
+        button.poll(start + 1_150_000).unwrap();
+        assert!(button.is_at_rest());
     }
 }

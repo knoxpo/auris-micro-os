@@ -15,11 +15,12 @@ Checks the programs that Auris needs. Every problem comes with its fix. It insta
 ```text
 ok       rustup
 ok       Rust              1.100.1
-ok       ESP32 compiler    1.100.0.0
-ok       ESP32 linker
-ok       espflash          4.7.0
+ok       ESP32 compiler    1.100.0.0, from the Auris release
+ok       ESP32 linker      GCC 16.1.0_20260609
+ok       espflash          4.7.0, from the Auris release
 ok       C linker
 ok       project settings  profile micro, target esp32-wroom-32
+ok       plain Cargo       uses the same compiler
 ok       Auris source
 ok       Auris release     local copy in /Users/you/auris-micro-os
 USB adapters: /dev/cu.usbserial-0001. No board was contacted. To check one, which restarts it, add --port
@@ -28,8 +29,9 @@ No problems found
 
 | Check | Looks at |
 |---|---|
-| rustup, Rust, ESP32 compiler, ESP32 linker, espflash, C linker | That each is there, and the exact version of Rust, the compiler and espflash |
+| rustup, Rust, ESP32 compiler, ESP32 linker, espflash, C linker | That each is there, and the exact version of Rust, the compiler, its GCC and espflash. For the last three, also [who chose them](tools.md#who-decides) |
 | project settings | `auris.toml` and the board file. Only inside a project |
+| plain Cargo | Whether Cargo without `auris`, and so an editor, takes the same compiler. If not, it is only a note. Only inside a project |
 | Auris source | Whether Cargo gets the Auris that the project names. This can use the network. Only inside a project |
 | Auris release | Whether this command fits that Auris. Only inside a project |
 

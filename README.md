@@ -12,7 +12,7 @@ supported chip is the ESP32, revision 3.0 or newer.
 
 | Folder | Contents |
 |---|---|
-| `crates/` | The operating system, independent of the processor: the `auris` package that programs use, kernel, async tasks, Bluetooth, boot logic, updates, settings, supervisor, crash records, the rules of the power service |
+| `crates/` | The operating system, independent of the processor: the `auris` package that programs use, kernel, async tasks, Bluetooth, boot logic, updates, settings, supervisor, crash records, the rules of the power service, of sleep and of the time of day |
 | `ports/` | What each chip needs: register access, start-up code, thread switching, bootloader, and the [Bluetooth radio](ports/esp32/radio/ORIGIN.md) |
 | `targets/` | Supported chips and modules: processor, flash size, minimum revision |
 | `boards/` | Supported boards: the wiring around one target, in [this format](docs/board-files.md) |
@@ -37,6 +37,8 @@ scripts/run.sh chip-test 30 "chip tests done"         # test timer, interrupts, 
 scripts/run.sh board-test 20 "board tests done"        # test the pins, bus and ADC of a generated board module
 scripts/run.sh spi-test 30 "spi tests done"            # test SPI, with nothing wired to its pins
 scripts/run.sh io-test 120 "io tests done"              # test all peripherals at once, with nothing wired
+scripts/run.sh radio-io-test 480 "radio io tests done"  # test them beside the radio, and what it loses
+scripts/run.sh panic-test 40 "panic tests done"         # panic with PWM on, and see that it stays off through the restart
 scripts/run.sh onboard 120 "onboard: button ok"        # the button and the light on the board; you press BOOT
 scripts/run.sh power 20 "power ready"                 # battery or mains, and whether there is enough
 scripts/run.sh bench 120 "bench: ok"                  # the test bench: buttons, lights, distance and voltage
@@ -140,7 +142,8 @@ stand-in, such as the key that saves and an adapter that is unplugged.
 If something does not work, `auris doctor` checks the compilers, the linker, espflash and, inside
 a project, its settings and its Auris, and says how to fix what is wrong. With `--port` it also
 checks the board, which restarts it. It installs nothing, and works outside a project too.
-`auris setup` installs what is missing, and `auris setup --dry-run` only shows it.
+`auris setup` installs what is missing, and `auris setup --dry-run` only shows it. It never replaces a toolchain that is
+there. `auris tools list` shows [every version](apps/docs/content/docs/cli/tools.md) on the computer.
 
 macOS on Apple silicon is the only system where all this was tried. On Linux and on Windows x64,
 `setup`, `new`, `build` and `doctor` work on GitHub's computers. Nobody has used a board there yet, and on
@@ -161,6 +164,9 @@ Most of these commands need no board, and those about board files no compiler ei
 | `auris inspect pins` | Shows which pins are used and which are free |
 | `auris inspect memory` | Builds, and shows what takes the memory |
 | `auris inspect crashes` | Reads the crash records from the board, which has to be connected, and restarts it |
+| `auris inspect power` | Asks the running device how it sleeps, what keeps it awake, and its time, and when it sleeps by itself. The program needs the shell |
+| `auris time set` | Gives the running device the time of this computer. `auris flash`, `auris monitor` and `auris shell` do that by themselves |
+| `auris time zone <place>` | Prints the line of a time zone for `auris.toml` |
 | `auris explain <what>` | Says what a code such as HW-001 means, or builds and says why a package, a driver or a device's code is in the program |
 
 After an update of this folder, build the `auris` command again.

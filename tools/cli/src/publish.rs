@@ -64,23 +64,27 @@ static STOP: AtomicBool = AtomicBool::new(false);
 #[rustfmt::skip]
 const AURIS: &[&str] = &[
     "auris", "auris-adc-voltage", "auris-async", "auris-bluetooth", "auris-board", "auris-boot",
-    "auris-bootloader-esp32", "auris-c", "auris-chip-esp32", "auris-cli", "auris-crash", "auris-device",
-    "auris-ds18b20", "auris-gpio-button", "auris-gpio-led", "auris-kernel", "auris-kernel-esp32", "auris-link",
-    "auris-log", "auris-macros", "auris-mock-indicator", "auris-one-wire", "auris-ota", "auris-ota-link", "auris-pack",
-    "auris-power", "auris-pwm-led", "auris-radio-esp32", "auris-runtime-esp32", "auris-shell", "auris-sht3x",
-    "auris-signature", "auris-start-esp32", "auris-storage", "auris-supervisor", "auris-vl53l0x",
-    "example-esp32-async-test", "example-esp32-bare-start", "example-esp32-bench",
-    "example-esp32-benchmark", "example-esp32-bluetooth", "example-esp32-board-test",
-    "example-esp32-bus-test", "example-esp32-buttons", "example-esp32-c-driver-test",
-    "example-esp32-callback-test", "example-esp32-chip-test", "example-esp32-crash-test",
-    "example-esp32-flash-test", "example-esp32-hello", "example-esp32-io-test", "example-esp32-kernel-test",
+    "auris-bootloader-esp32", "auris-c", "auris-chip-esp32", "auris-cli", "auris-clock", "auris-crash",
+    "auris-device", "auris-ds18b20", "auris-gpio-button", "auris-gpio-led", "auris-kernel",
+    "auris-kernel-esp32", "auris-link", "auris-log", "auris-macros", "auris-mock-indicator", "auris-one-wire",
+    "auris-ota", "auris-ota-link", "auris-pack", "auris-power", "auris-pwm-led", "auris-radio-esp32",
+    "auris-runtime-esp32", "auris-shell", "auris-sht3x", "auris-signature", "auris-sleep",
+    "auris-start-esp32", "auris-storage", "auris-supervisor", "auris-vl53l0x", "example-esp32-apps",
+    "example-esp32-async-test", "example-esp32-bare-start", "example-esp32-bench", "example-esp32-benchmark",
+    "example-esp32-bluetooth", "example-esp32-board-test", "example-esp32-bus-test", "example-esp32-buttons",
+    "example-esp32-c-driver-test", "example-esp32-callback-test", "example-esp32-chip-test",
+    "example-esp32-clock-test", "example-esp32-crash-test", "example-esp32-flash-test", "example-esp32-hello",
+    "example-esp32-io-test", "example-esp32-kernel-test", "example-esp32-light-sleep-test",
     "example-esp32-log-test", "example-esp32-onboard", "example-esp32-ota-test",
-    "example-esp32-page-examples", "example-esp32-power", "example-esp32-pulse-test",
-    "example-esp32-radio-start", "example-esp32-shell-test", "example-esp32-signature-test",
-    "example-esp32-spi-test", "example-esp32-start-test", "example-esp32-storage-test",
-    "example-esp32-stress-test", "example-esp32-supervisor-test", "example-esp32-trial-test",
-    "example-esp32-uart-test", "example-esp32-update-power", "example-esp32-update-power-mains",
-    "example-esp32-update-test", "radio-size-spike",
+    "example-esp32-page-examples", "example-esp32-panic-test", "example-esp32-power",
+    "example-esp32-pulse-test", "example-esp32-radio-io-test", "example-esp32-radio-start",
+    "example-esp32-schedule-test", "example-esp32-shell-test", "example-esp32-signature-test",
+    "example-esp32-sleep-after", "example-esp32-sleep-every", "example-esp32-sleep-night",
+    "example-esp32-sleep-test", "example-esp32-spi-test", "example-esp32-start-test",
+    "example-esp32-stay-awake", "example-esp32-storage-test", "example-esp32-stress-test",
+    "example-esp32-supervisor-test", "example-esp32-trial-test", "example-esp32-uart-test",
+    "example-esp32-update-power", "example-esp32-update-power-mains", "example-esp32-update-test",
+    "radio-size-spike",
 ];
 
 /// Returns what to print.
@@ -271,7 +275,7 @@ fn pack(folder: &Path, checkout: &Checkout, work: &Path) -> Result<Packed, Failu
 
     // Outside the package, and with the Cargo.lock that is there, so that nothing there changes.
     let out = work.join("target");
-    let mut cargo = toolchain::cargo();
+    let mut cargo = toolchain::cargo()?;
     cargo.current_dir(folder).stdout(Stdio::null());
     cargo.args(["package", "--locked", "--package", name]);
     in_folder(&mut cargo, &out);
@@ -387,7 +391,7 @@ fn in_folder(cargo: &mut Command, out: &Path) {
 
 /// What Cargo knows about the package with this Cargo.toml, without what it depends on.
 fn metadata(folder: &Path, manifest: &Path) -> Result<Value, Failure> {
-    let mut cargo = toolchain::cargo();
+    let mut cargo = toolchain::cargo()?;
     cargo.current_dir(folder).stderr(Stdio::inherit());
     cargo.args(["metadata", "--format-version=1", "--no-deps"]);
     let output = cargo
@@ -449,6 +453,7 @@ pub fn address(work: &Path, from: &Path) -> Result<Result<String, Failure>, Fail
 /// The paths of the files that Cargo would pack, or what Cargo said.
 fn packed_files(folder: &Path, name: &str) -> Result<Vec<String>, String> {
     let output = toolchain::cargo()
+        .map_err(|failure| failure.message().to_owned())?
         .current_dir(folder)
         // Without --locked, this would already change Cargo.lock.
         .args(["package", "--list", "--locked"])
@@ -465,7 +470,7 @@ fn packed_files(folder: &Path, name: &str) -> Result<Vec<String>, String> {
 
 /// Cargo itself knows which files count: those that it packs.
 fn check_committed(folder: &Path, name: &str) -> Result<(), Failure> {
-    let output = toolchain::cargo()
+    let output = toolchain::cargo()?
         .current_dir(folder)
         .args(["package", "--list", "--locked", "--package", name])
         .output()
@@ -480,7 +485,7 @@ fn check_committed(folder: &Path, name: &str) -> Result<(), Failure> {
 
 /// The Cargo.toml of the workspace that this folder belongs to. Without a workspace, its own.
 pub fn workspace_manifest(folder: &Path) -> Result<Option<PathBuf>, Failure> {
-    let output = toolchain::cargo()
+    let output = toolchain::cargo()?
         .current_dir(folder)
         .stderr(Stdio::inherit())
         .args(["locate-project", "--workspace", "--message-format=plain"])
@@ -535,7 +540,7 @@ fn links_c(copy: &Path, packed: &Value, out: &Path) -> Result<bool, Failure> {
     if !has_script {
         return Ok(false);
     }
-    let mut cargo = toolchain::cargo();
+    let mut cargo = toolchain::cargo()?;
     cargo.current_dir(copy);
     cargo.args(["build", "--message-format=json"]);
     in_folder(&mut cargo, out);

@@ -1,4 +1,4 @@
-# Host and RISC-V builds. ESP32 builds use the `esp` toolchain; see scripts/setup.sh.
+# Host and RISC-V builds. ESP32 builds use the toolchain that scripts/env.sh names.
 [toolchain]
 channel = "1.100.1"
 profile = "minimal"
