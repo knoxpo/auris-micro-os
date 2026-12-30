@@ -19,7 +19,7 @@ A log message is short on the cable. The device sends a number and the values, a
     1.204117  warn   tank 2 is at 61 C  (src/main.rs:31)
 ```
 
-**This is a first version, and it is only proposed.** Names can still change. [The proposal](../../../../../proposals/compact-log.md) has the reasons and the open questions. It works in Espressif's emulator in all four profiles, and in `micro` [on the ESP32](../../../../../benchmarks/log-and-update-points-esp32.txt).
+**This is a first version.** Names can still change until the first release. [The plan](../../../../../proposals/compact-log.md) is agreed and has the reasons. It works in Espressif's emulator in all four profiles, and in `micro` [on the ESP32](../../../../../benchmarks/log-and-update-points-esp32.txt).
 
 `println!` stays as it is, and a program can use both.
 
@@ -90,6 +90,6 @@ So a small program with a few messages is better off with `println!`. The sizes 
 
 On the ESP32, a message with two numbers takes 3.8 µs. `println!` takes 8.5 µs for the same text, if the cable is not behind.
 
-A program with the [shell](shell.md) or [updates](../ota/cable.md) can have the log too, each with its own thread. While `auris shell` or `auris ota install` has the cable, nobody sees the log messages.
+A program with the [shell](shell.md) or [updates](../ota/cable.md) can have the log too, each with its own thread, also in a [release](shell.md#in-a-release). While `auris shell` or `auris ota install` has the cable, nobody sees the log messages.
 
 [Log reference](reference/log.md) has every call.

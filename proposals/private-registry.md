@@ -143,7 +143,7 @@ computer with `pull.rebase` set takes the new history and says that all is well.
    always written out, `auris-private` unless something else is asked for. `--registry crates-io`,
    `--git` and `--path` go on to Cargo, a path as a full one.
 2. Reads `cargo metadata` there. This downloads the new packages, but runs nothing of them. Cargo asks
-   a compiler about the computer even for that. It is always the one of `esp`, without a wrapper and
+   a compiler about the computer even for that. It is always the ESP32 compiler of the project, without a wrapper and
    without flags, because the settings of the project could name any program.
 3. Shows every new package with the place that it comes from, and the ones that run code on this
    computer. That is a build script, which Cargo calls `custom-build`, and also a macro package,
@@ -172,7 +172,7 @@ Cargo workspace is refused, because its `Cargo.toml` is not complete.
 The throwaway project is needed because an editor with Rust support usually builds as soon as
 `Cargo.toml` changes. The build script would then run while the question is still open.
 
-In the project, Cargo has to be the one of the compiler `esp`, which `rust-toolchain.toml` picks. Rust
+In the project, Cargo has to be the one of the ESP32 compiler, which `rust-toolchain.toml` picks. Rust
 1.100.1 itself refuses the `Cargo.toml` of an Auris project, because `trim-paths` is not stable there.
 
 **What this cannot do:** `cargo build`, `cargo check` and editors run build scripts without asking
@@ -354,7 +354,7 @@ A project that uses a private package can hardly be public. Nobody else can buil
 | A version is bad | Set `"yanked":true` in its line. Projects that have it in `Cargo.lock` still build, and `cargo update` takes them to an older one that still fits. Nobody else gets it, unless they ask with `cargo update --precise`. The file stays |
 | Somebody loses access | They get nothing new. What they have cloned stays with them |
 
-So the push is the place to protect. Force pushes are off, and somebody looks at every publish. A
+So the push is the place to protect. Force pushes are off, and somebody has to look at every publish. A
 `.crate` cannot be read in a pull request, but it can be compared: it holds the Git commit that it was
 made from, and `cargo package` in another clone at that commit gave the same file, byte for byte. For
 that, the package needs its `Cargo.lock` in Git, so `auris publish` refuses one without it.
@@ -390,7 +390,7 @@ small stand-in, which showed what the real one needs:
 
 | Step | Work | Done when |
 |---|---|---|
-| 1 | The private repository, with `index/config.json`, a `.gitattributes` with `* -text`, no force pushes, and the page for the setup | A second computer clones it, and Cargo finds a package in it |
+| 1 | The private repository, with `index/config.json`, a `.gitattributes` with `* -text`, no force pushes, and the page for the setup. *All there. The repository is public since 29 December 2026* | A second computer clones it, and Cargo finds a package in it |
 | 2, built | `auris publish` | One driver is published. Each refusal above has a test, and a second publish of the same version changes no file. The tests do this with small packages of their own. The code of `drivers/vl53l0x` under another name was published once by hand to a local registry, and `auris build` made an image for the ESP32 with it. No driver is in the real registry yet |
 | 3, built | `auris add` | It adds that driver to a new project from `auris new`, and `auris build` makes an image. A package with a build script is shown before the script runs, and nothing in the project changes before "yes". `tools/cli/tests/add.rs` has the questions and refusals. `scripts/registry_test.sh` does the way to the image with the code of `drivers/vl53l0x` under another name. Step 5 also runs the image |
 | 4, built | The checks in `auris build`: names, and `build_scripts = "refuse"` | A test has a package with the same name from crates.io, one with only the prefix, and one with a build script. All are refused before anything is compiled. `tools/cli/tests/sources.rs` has them, with a stand-in for crates.io. `scripts/registry_test.sh` has a real project that refuses build scripts and still builds with those of Auris |
@@ -407,7 +407,7 @@ The owner decided these on 29 December 2026:
 
 | Decision | Answer |
 |---|---|
-| Where is it hosted? | In a new private Git repository, which exists, read from checkouts. No web server until somebody needs one |
+| Where is it hosted? | In a Git repository of its own, read from checkouts. It was private at first, and the owner made it public on 29 December 2026. A package that must stay private needs another one. No web server until somebody needs one |
 | Which address goes into `Cargo.lock`? | `packages.auris.knoxpo.com`. Changing it later changes every `Cargo.lock` |
 | Which prefix do packages have? | `auris-`. [What this costs](#names) |
 

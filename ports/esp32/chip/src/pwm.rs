@@ -235,6 +235,19 @@ mod registers {
         }
     }
 
+    /// Whether a pin has PWM now, with a duty above 0. In light sleep its clock stops, and the pin would stay at the
+    /// level that it happens to have.
+    #[cfg(feature = "light-sleep")]
+    pub fn any_on() -> bool {
+        let users = USERS.load(Relaxed);
+        (0..super::OUTPUTS)
+            .filter(|output| users >> (4 * output) & 0xF != 0)
+            // SAFETY: the clock is on, because somebody has this output, and reading changes nothing.
+            .any(|output| unsafe {
+                crate::reg::read(BASE + super::output_config(output)) & super::OUTPUT_ON != 0
+            })
+    }
+
     impl Drop for Pwm {
         fn drop(&mut self) {
             self.pin.end_output(self.active_low);
@@ -268,3 +281,5 @@ mod registers {
 }
 #[cfg(target_arch = "xtensa")]
 pub use registers::Pwm;
+#[cfg(all(target_arch = "xtensa", feature = "light-sleep"))]
+pub use registers::any_on;

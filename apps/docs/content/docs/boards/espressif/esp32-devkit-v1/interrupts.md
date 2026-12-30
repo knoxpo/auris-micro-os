@@ -46,3 +46,5 @@ Three more lines of level 1 are kept for the [radio](../../../connect/radio-copy
 - **After an interrupt**, the thread can be anywhere, so all its registers are saved.
 
 A thread that stopped in one way can go on in the other. The kernel test mixed both in every order, with interrupts of level 1 to 3 at any moment. No register changed in 1.5 million switches.
+
+The same test also lets two interrupted threads take turns, with a value of its own in almost every register. All came back after more than a million switches. In a0, a13, a15, lbeg and lend both threads have the same value, so only the mixed switches show that no thread gets these from another. Runs with a test from before commit `737a9ca` did not prove a million switches, because they counted interrupts and not switches. Such a run has 26 or 28 checks on the board. The corrected test has 29. [The result](../../../../../../../benchmarks/kernel-test-switches-esp32.txt)

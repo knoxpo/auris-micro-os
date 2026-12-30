@@ -1,0 +1,81 @@
+What kernel-test shows on 29 December 2026, and what it did not show before commit 737a9ca of that day.
+How to tell the runs apart: on the board, the old test has 26 or 28 checks, and the corrected one has 29. So the run
+with commit dc3ba0f0312e in phase-5-esp32.txt, of 28 and 29 December, is one with the old test.
+settings commit: 8a4818b102f6, and ffa667135409 for the last part, profile micro
+settings board: ESP32 DevKit V1, revision 3.1, 4 MiB of flash. Nothing wired to it
+
+THE FAULT IN THE TEST
+"registers survive a million switches" counted each interrupt that asked for a switch, whether or not one came.
+With a kernel in which an interrupt cannot make a thread give way, the old test still passed in the emulator:
+23 passed, 0 failed, and "1020000 switches". The corrected test fails there.
+
+So no earlier result of this test proves item 1.1 of the roadmap, a million switches with every register intact.
+Those runs do show that a million interrupts changed none of the registers that the test looked at. "A million mixed
+switches" was not affected: there the port has always counted real switches.
+The old test also did not look at 16 of the registers that a switch has to keep: m1, m2, acchi, f1 to f6, f11 to f14,
+f64r_lo, f64r_hi and f64s. If the switch did not put one of them back, all passed.
+
+THE CORRECTED TEST ON THE BOARD, scripts/run.sh kernel-test 90 "kernel tests done"
+                                               run 1       run 2
+passed, failed, skipped                        29, 0, 0    29, 0, 0
+interrupts that asked for a switch             1,020,000   1,020,000
+switches from one interrupted thread to
+another, with all registers looked at          1,019,999   1,019,999
+rounds with a changed register                 none        none
+mixed switches: interrupted to interrupted     197,381     197,381
+                interrupted to calling         422,282     422,282
+                calling to interrupted         427,323     427,323
+                calling to calling             456,244     456,244
+longest masked time: thread                    8.9 us      8.9 us
+                     interrupt                 8.2 us      8.2 us
+                     switch                    2.9 us      2.9 us
+Both runs gave the same numbers, so the second one did not try another order of events. The last interrupt finds
+only one thread left, so no switch follows.
+
+IN THE EMULATOR, the same commit
+24 passed, 0 failed, 5 skipped. Of the six tests that may be skipped there, the clock wrap runs. The other five are
+the length of a flash window, waking right after one, and the three limits of 10 us.
+1,019,999 switches as well. The emulator does not have f64r_lo, f64r_hi and f64s, so it does not look at them.
+The first try got no further than the mixed switches in its 120 seconds, on a very busy computer. The second one passed.
+
+FAULTS PUT IN ON PURPOSE, one at a time, in the emulator
+                                                                    old test    corrected test
+an interrupt cannot make a thread give way                          passed      failed
+one of these is not put back: m1, m2, acchi, f1 to f6, f11 to f14   passed      failed, each one
+a recursive mutex is never unlocked                                 passed      failed
+a semaphore takes more than its maximum                             passed      failed
+erasing flash does nothing                                          passed      failed
+waiters of a semaphore wake in the wrong order                      passed      failed
+nothing measures the masked time                                    passed      failed
+in the test: no other interrupts during the short waits             passed      failed
+in the test: the thread "middle" is not there to hold up "low"      passed      failed
+in the test: a check is missing, or comes twice                     not tried   failed
+in the test: another check asks to be skipped                       not tried   failed
+turns of 10 ms never end                                            passed      passed
+a mutex gets a new holder, which does not inherit from the others   passed      passed
+The tests of the kernel on the host fail with each of the last two.
+15 other faults in the kernel and the port were noticed by both, and so were 23 other registers that were not put back.
+a6 to a15 were tried with the corrected test only, and each was noticed.
+
+FAULTS PUT IN ON PURPOSE, on the board, with the corrected test
+f64r_lo, f64r_hi or f64s is not put back                            failed, each one
+nothing measures the masked time, and flash windows count too short failed, both checks
+
+ONE LOST SWITCH IS ENOUGH, from commit 596cbfc on
+Up to there the corrected test only asked for 1,000,000 switches, so 19,999 of the 1,020,000 could get lost. Now all
+1,020,000 interrupts must come, and only the last one may have no switch.
+In the emulator, the kernel does not ask for some switches            commit 87ec3d3    commit 596cbfc
+every 64th is lost: 1,004,062 switches                                passed            failed
+every 1000th is lost: 1,018,979 switches                              passed            failed
+a single one is lost: 1,019,997 switches                              not tried         failed
+Without a fault, commit ffa6671 passed in the emulator: 24 passed, 0 failed, 5 skipped. On the board, 596cbfc and
+ffa6671 ran once each: 29 passed, 0 failed, 0 skipped, with 1,019,999 switches after 1,020,000 interrupts.
+
+REGISTERS WITH THE SAME VALUE IN BOTH THREADS
+In "registers survive a million switches" both threads have the same value in a0, a13, a15, lbeg and lend. In the
+emulator each thread got one of these from the thread before it, one register at a time. That check passed each time.
+With a13, a15 or lend, "mixed switches change no register" failed. With a0 or lbeg the program crashed right after the
+registers. With a14 or lcount, which are the same most of the time, both checks failed.
+
+NOT SHOWN
+Every possible order of events. A fault in the count of the port itself was not tried.

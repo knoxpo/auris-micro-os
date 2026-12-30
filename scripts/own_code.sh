@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/env.sh
 target=xtensa-esp32-none-elf
-nm=$(ls "$HOME"/.rustup/toolchains/esp/xtensa-esp-elf/*/xtensa-esp-elf/bin/xtensa-esp32-elf-nm | head -1)
+nm=$ESP_GCC/xtensa-esp32-elf-nm
 # Everything else is refused, so a new package has to be added here on purpose.
 packages_ok='auris(-[a-z0-9-]+)?|example-esp32-[a-z-]+|embedded-hal(-async)?|embedded-io|sha2|digest|block-buffer|crypto-common|hybrid-array|typenum|cfg-if'
 espressif='esp_(hal|println|backtrace|bootloader|rom|sync|config|metadata|radio|rtos|phy|wifi|alloc|storage)|xtensa_lx|(^|[^_a-z])esp32::|[^0-9]5esp32'
@@ -75,7 +75,7 @@ for package in $programs; do
 
   # The real build merges all packages into one file before the linker runs. This one keeps
   # them apart, so the link map names each. The map's new name makes Cargo link every time.
-  CARGO_PROFILE_RELEASE_LTO=off cargo +esp rustc "${build[@]}" --target-dir target/own-code \
+  CARGO_PROFILE_RELEASE_LTO=off cargo_esp rustc "${build[@]}" --target-dir target/own-code \
     -p "$package" -- -C "link-arg=-Wl,-Map=$map"
   files=$(awk '$1 == "LOAD" { print $2 }' "$map")
   grep -q '/libauris_chip_esp32-' <<<"$files" || fail "the link map of $package does not name its packages"

@@ -1,0 +1,152 @@
+Deep sleep, light sleep, schedules and the time of day on the ESP32, 30 December 2026.
+Commit b8d5d1b917cb, profile micro. Pages were changed and not committed yet in the last runs.
+Board: ESP32 DevKit V1, chip revision 3.1, 4 MB, with nothing wired to it. A resistor inside the chip plays each
+button. The times are compared with the clock of the computer. Nobody touched the board.
+
+THE CURRENT WAS NOT MEASURED. Nothing here says how long a battery lasts.
+
+                                                  result
+scripts/sleep_test.sh board                       all passed, 78 checks, about 25 minutes
+scripts/light_sleep_test.sh board                 all passed, 40 checks, about 14 minutes
+scripts/schedule_test.sh board                    all passed, 45 checks, about 13 minutes
+scripts/clock_test.sh board                       all passed, 67 checks, about 4 minutes
+The clock test ran with commit fd277b7. After that only two other tests changed, and one function became public.
+
+That nothing else broke, on the same board, with commit 2fe08b8:
+scripts/run.sh kernel-test 60 "kernel tests done" 29 passed, 0 failed, 0 skipped
+scripts/run.sh chip-test 30 "chip tests done"     all passed, 36 checks
+scripts/run.sh io-test 120 "io tests done"        all passed, 10 checks
+scripts/shell_test.sh board                       all passed, 171 checks
+scripts/update_test.sh board                      all passed, 20 checks
+On the computer, with commit b8d5d1b: scripts/check.sh passed in full. The images of bench, bluetooth, bootloader,
+c-driver-test and hello are the same to the byte as those in same-image.txt. The four sleep tests passed in the
+emulator, sleep_test.sh once more in a short form after its last change.
+
+AFTER A LATER CHANGE, commit da2293c93774: a command of the shell holds a wake lock with a time.
+- scripts/light_sleep_test.sh board: all passed, 46 checks. Only line breaks and one comment changed after it. A
+  command of 40 s kept the device awake, got one warning after 30 s, and the device slept again after it. A pin that
+  watches for edges is named. 600.000 s by the device were 600.021 s by the computer.
+- scripts/sleep_test.sh board: all passed, 78 checks, in the second run. In the first run the computer got no output
+  for 14 of the 200 wake-ups in a row, so two checks failed. The device counted all 200 and missed none. See
+  below for the reason. In the part "off" of that run, the USB adapter went away from the computer.
+- scripts/schedule_test.sh board and scripts/clock_test.sh board: NOT RUN AGAIN TO THE END. The USB adapter went
+  away once more, so they stopped without a result. Both passed before this change, and in the emulator after it.
+
+WITH THE SIGNED TIME, commit 037f348, the same board, later on 30 December 2026. The Mac did not sleep.
+scripts/shell_test.sh board time                  all passed, 38 checks
+scripts/clock_test.sh board                       all passed, 67 checks
+scripts/schedule_test.sh board                    all passed, 45 checks
+scripts/shell_test.sh board                       all passed, 208 checks
+scripts/update_test.sh board shell                all passed, 54 checks
+scripts/run.sh hello 10                           ran, and stays on the board
+A signed time counted as right within 1,259 ms. One that was held back for 12 s counted as within 16,322 ms.
+The sleep and light sleep tests did not run again after the signed time.
+
+WHY OUTPUT WAS LOST. This was found later in the log of the computer, a Mac. Nobody tried it again on purpose.
+- In the log: the lid was closed from 09:14:39 to 09:16:03, and the computer slept for these 84 s.
+  An explanation that fits: a computer that sleeps reads nothing. In 84 s the device wakes about 17 times, once each
+  5 s, and 14 lines are missing in a row. It is not proven that each of the 14 was lost in that time.
+- In the log: the USB adapter went away at 09:24:38, when the power supply was unplugged, and at 10:26:14, when
+  something changed at a USB-C port while the lid was closed. These are the two times named above. That one caused
+  the other is likely, because they came together, and is not proven.
+- Nothing points to a fault in Auris or on the board: the device counted every wake-up.
+
+DEEP SLEEP
+- 200 wake-ups in a row, one each 5 seconds. Each came once, by time, with the kept data right. None was missed.
+- 5 seconds took 4.968 to 4.978 s. All together they were 0.55 % too short. The slow clock runs faster in deep
+  sleep than when it is counted right before. The likely reason is that the chip cools down. That was not measured.
+- From the alarm to the first line of the program:
+    program of 68 KB       72 ms
+    program of 718 KB     445 ms
+  The bootloader checks the whole program at each wake-up. Without signed start.
+- Pins: any one of several to 3.3 V, one to ground, and two to ground beside one to 3.3 V. Each wakes the chip at
+  once and is named. With the other level the chip sleeps on until its time.
+- A changed program does not take the kept data of another one. A program that is damaged while the
+  chip sleeps does not start, and the other slot does. Damaged data was only tested on the computer, byte by byte.
+- No sleep on trial, and the version gets confirmed. No sleep during an update. No sleep during a write to flash
+  and under a wake lock.
+- Off: nothing came for 20 seconds. The reset line brought the device back as after power on, with nothing kept.
+
+LIGHT SLEEP IN THE IDLE TIME
+- 600.000 s by the device were 599.963 s by the computer. Earlier runs had 1 and 92 in a million.
+- The first 16.007 s were 15.965 s by the computer, which is 0.26 % off.
+- 595.5 s of 600 s asleep, in 5081 sleeps. No wait ended early, and none more than 0.02 ms late,
+  by the clock of the device itself. By another clock, a wait is also as wrong as that clock is: in the first 16 s,
+  about 2.6 ms too short for each second.
+- It wakes 1.86 ms before a deadline. It learned that by itself, and begins with 3 ms.
+- A button and a character on the cable end a sleep. `auris inspect power` answers, and the device sleeps again
+  30 seconds later.
+- A version on trial is confirmed. A thread that does not check in is named after the restart. A system that hangs
+  with all interrupts off is restarted by the watchdog after 3.9 s.
+
+TIME OF DAY
+- Set by `auris time set`, `auris monitor`, and a stand-in for a network. It goes on over a restart and a crash.
+  After the reset line it is unknown.
+- Light and deep sleep in turn, 36.1 s: 55 ms off.
+- Deep sleep most of the time:
+    66.7 s                210 ms too fast     the device says "within 4.1 s"
+    642.2 s              3101 ms too fast     the device says "within 49.9 s"
+  The second line is from one run with a longer wait in scripts/clock_test.py, 600 instead of 30. That change is
+  not in the repository. No wait of a thread noticed the clock, and none was more than 0.02 ms late by
+  the clock of the device itself.
+
+SCHEDULES
+- It sleeps after the time without use, not under a lock, and wakes at noon. After a jump over two noons it wakes
+  at once and says that one was missed.
+- Three nights in deep sleep, with the clock moved forward and back. Each happened once:
+    59.79, 59.76 and 43.85 s, where 60.00, 60.00 and 44.02 s were left.
+
+FLASHING A BOARD THAT SLEEPS
+No special step is needed. The reset line of the adapter wakes the chip. `auris flash` worked 3 of 3 times on a
+program that sleeps right after its start, each at its first try, with commit da2293c93774. In an earlier run it
+also worked 3 of 3 times, twice only at its second try, which it makes by itself. No log of that run was kept.
+While the device sleeps deep, `auris inspect power` says that nothing answers and that it may be asleep.
+
+FAULTS THAT THE BOARD SHOWED
+One in Auris, repaired:
+- The second of two buttons to ground woke the chip, but the program was told `Time`. In that mode the chip leaves
+  the register empty that says which pin it was. Test on the computer:
+  a_pin_that_wakes_with_the_low_level_has_its_name in ports/esp32/chip/src/sleep.rs.
+The others were in the tests:
+- sleep-test: its stack was too small without pretended sleep. The emulator now runs that build too, and fails with
+  the old stack.
+- A step in which the program restarted before it slept again counts as missed. The page did not say so. Now it
+  does, with a test in crates/sleep.
+- light-sleep-test: its button lacked `active_low`, and one limit was narrower than the slow clock is good.
+- clock-test: an old crash record on the board stopped its crash.
+- schedule-test: it looked at the clock before the sleep was over, and one noon lay next to a step of `wake_every`.
+- The scripts restarted the board twice after flashing, which ended a trial.
+
+NOT SHOWN
+- Current. A whole night. A very short press and contacts that bounce. A finger in deep sleep.
+- That an output keeps its level during sleep. It was only read after waking.
+- Whether the pins of the start are read again after deep sleep. They stay refused there.
+- Signed start at a wake-up. Lite and Nano. Another chip. A cold or a warm place. Power cuts in sleep.
+- Random numbers and the ADC after a wake-up.
+- What the clock learns from two good times a day apart.
+
+NEEDS A PERSON
+1. The BOOT button, which is on GPIO0, in light sleep. The two changes are only for this test:
+     sed -i.bak 's/input = 32/input = 0/' examples/esp32/sleep-after/boards/button.toml
+     sed -i.bak 's/"5min"/"40s"/' examples/esp32/sleep-after/auris.toml
+     scripts/run.sh sleep-after 180 "slept: true"
+   Touch nothing for a minute after "counting". Then press BOOT once. It should print "1 presses, has slept: true".
+   Do it again with very short presses, and see that each one counts once. Do not hold BOOT during a reset.
+   Then: git checkout examples/esp32/sleep-after
+   Done once on 30 December 2026 with commit b447284 and the two changes above: a person pressed BOOT, and it
+   printed "1 presses, has slept: true". Very short presses were not tried.
+2. A button in deep sleep needs a button from GPIO32 to ground, because GPIO0 is refused there. In auris.toml of
+   sleep-after, also change mode to "deep". The press starts the program from its top. This was not run.
+
+NEEDS A METER
+In the supply of the board, or better of the bare module, because a DevKit has a USB chip and a regulator:
+     scripts/run.sh sleep-every 20 "readings"            deep sleep, awake for a moment each 15 minutes
+     scripts/run.sh sleep-after 20 "counting"            light sleep in the idle time, long sleep after 5 minutes
+     scripts/run.sh hello 10                             the same board without sleep, to compare
+Take the cable off, or its lines, before the measurement.
+
+NEEDS A NIGHT, with a computer that stays awake, one at a time:
+     scripts/sleep_test.sh board night
+     scripts/light_sleep_test.sh board night
+     scripts/clock_test.sh board night
+     scripts/schedule_test.sh board night

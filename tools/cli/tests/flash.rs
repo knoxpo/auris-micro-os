@@ -92,7 +92,10 @@ impl Test {
         let system = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let system = system.canonicalize().unwrap();
         let system = system.display();
-        test.write(&format!("{linker}/xtensa-esp32-elf-gcc"), "");
+        common::program(
+            &test.folder.join(linker).join("xtensa-esp32-elf-gcc"),
+            common::GCC,
+        );
         test.write("port", "");
         test.write("on-board", "");
         test.write(
@@ -327,6 +330,150 @@ fn a_broken_link_is_tried_again() {
     assert_eq!(test.order(), [PROGRAM]);
 }
 
+/// The tools are those of the build, and not the choice of now.
+#[test]
+fn an_older_build_names_the_tools_that_made_it() {
+    let test = Test::new("tools");
+    let output = test.run(&["--no-build", "--dry-run"]);
+    let said = |output: &Output| String::from_utf8(output.stderr.clone()).unwrap();
+    assert!(said(&output).contains("Nothing says which tools made this build"));
+    let note = fs::read_to_string(test.folder.join("target/auris/flash.json")).unwrap();
+    let with = |gcc: &str, changed: bool| {
+        let tools = format!(
+            r#""tools":[{{"name":"esp32-compiler","version":"1.100.0.0","gcc":"{gcc}","chosen_by":"computer","override":{changed},"tested":{}}}]}}"#,
+            !changed
+        );
+        test.write(
+            "target/auris/flash.json",
+            &note.replacen('}', &format!(",{tools}"), 1),
+        );
+        test.run(&["--no-build", "--dry-run", "--json"])
+    };
+    let output = with("16.1.0_20260609", false);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(said(&output), "");
+    let output = with("15.2.0_1", true);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let text = said(&output);
+    for part in [
+        "This build was made with esp32-compiler 1.100.0.0 with GCC 15.2.0_1, set on this computer for all projects",
+        "The choice is 1.100.0.0 with GCC 16.1.0_20260609, from the Auris release now",
+    ] {
+        assert!(text.contains(part), "{text}");
+    }
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(json["tools"][0]["gcc"], "15.2.0_1");
+}
+
+/// The same version of espflash from another place is another program, and it writes the board.
+#[test]
+fn an_override_that_came_after_the_build_is_named_before_the_board_is_written() {
+    let test = Test::new("later");
+    let note = fs::read_to_string(test.folder.join("target/auris/flash.json")).unwrap();
+    let tools = r#""tools":[{"name":"espflash","version":"4.7.0","gcc":null,"chosen_by":"release","given_as":"version","override":false,"tested":true}]}"#;
+    test.write(
+        "target/auris/flash.json",
+        &note.replacen('}', &format!(",{tools}"), 1),
+    );
+    let said = |output: &Output| String::from_utf8_lossy(&output.stderr).into_owned();
+    assert_eq!(said(&test.run(&["--no-build", "--dry-run"])), "");
+    let own = test.folder.join("bin/espflash");
+    let mut command = test.command(&["--no-build", "--dry-run"]);
+    let output = command.env("AURIS_ESPFLASH", &own).output().unwrap();
+    let text = said(&output);
+    let expected = "The choice is 4.7.0, set by AURIS_ESPFLASH, by its path now";
+    assert!(text.contains(expected), "{text}");
+    assert!(!text.contains(own.to_str().unwrap()), "{text}");
+}
+
+/// The file beside a release says what made it, and so does the last line of `ota sign`.
+#[test]
+fn a_signed_release_names_the_tools_of_its_build() {
+    let test = Test::new("signed-tools");
+    let note = fs::read_to_string(test.folder.join("target/auris/flash.json")).unwrap();
+    let ota = |args: &[&str]| {
+        let mut command = common::auris(&test.folder);
+        command.env("PATH", test.folder.join("bin"));
+        command.env("AURIS_HOME", test.folder.join("home"));
+        let output = command.arg("ota").args(args).output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    // It asks Git whether it would take the key, so it needs the usual PATH.
+    let key = common::auris(&test.folder)
+        .env("AURIS_HOME", test.folder.join("home"))
+        .args(["ota", "key", "flash-signed-tools"])
+        .output()
+        .unwrap();
+    assert!(key.status.success(), "{key:?}");
+    let file = test.folder.join("home/keys/flash-signed-tools.key");
+    let key = file.to_str().unwrap().to_owned();
+    for (changed, given_as, said) in [
+        (false, "version", "tool     espflash 4.7.0\n"),
+        (true, "version", "4.7.0, in place of the usual one"),
+        (true, "path", "4.7.0, another one, chosen by its path"),
+    ] {
+        let tools = format!(
+            r#"[{{"name":"espflash","version":"4.7.0","gcc":null,"given_as":"{given_as}","override":{changed}}}]"#
+        );
+        test.write(
+            "target/auris/flash.json",
+            &note.replacen('}', &format!(",\"tools\":{tools}}}"), 1),
+        );
+        let text = ota(&[
+            "sign",
+            "--product",
+            "device",
+            "--key",
+            key.as_str(),
+            "--no-build",
+            "--epoch",
+            "0",
+        ]) + "\n";
+        assert!(text.contains(said), "{text}");
+        let about = fs::read(test.folder.join("target/auris/device-0.1.0.tools.json")).unwrap();
+        let about: serde_json::Value = serde_json::from_slice(&about).unwrap();
+        let tools: serde_json::Value = serde_json::from_str(&tools).unwrap();
+        assert_eq!(about["tools"], tools);
+    }
+}
+
+/// Cargo does not see another GCC, so `auris` takes away what the earlier one has made.
+#[test]
+fn another_gcc_takes_away_what_was_compiled() {
+    let test = Test::new("other-gcc");
+    // The stand-in compiles nothing, so the build stops right after.
+    let build = || {
+        let mut command = common::auris(&test.folder);
+        command.env("PATH", test.folder.join("bin"));
+        command.env("AURIS_HOME", test.folder.join("home"));
+        let output = command.arg("build").output().unwrap();
+        let text = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(text.contains("it does not compile"), "{text}");
+        text
+    };
+    let marker = test.folder.join("target/xtensa-esp32-none-elf/marker");
+    let put = || {
+        fs::create_dir_all(marker.parent().unwrap()).unwrap();
+        fs::write(&marker, "").unwrap();
+    };
+    put();
+    let message = "so everything for the chip is built again";
+    assert!(build().contains(message));
+    assert!(!marker.exists());
+    put();
+    assert!(!build().contains(message));
+    assert!(marker.exists());
+    // The same version, but another file.
+    let gcc = "sysroot/xtensa-esp-elf/1/xtensa-esp-elf/bin/xtensa-esp32-elf-gcc";
+    common::program(
+        &test.folder.join(gcc),
+        &format!("{}\n# another", common::GCC),
+    );
+    assert!(build().contains("The compiler or its GCC is not the one of the last build"));
+    assert!(!marker.exists());
+}
+
 #[test]
 fn a_dry_run_and_json() {
     let test = Test::new("dry");
@@ -467,15 +614,10 @@ fn signed_start_goes_on_and_off_and_never_changes_unasked() {
     assert_fails(&test.run(&on), 1, "device.start.pem");
 }
 
-/// Nothing refuses such a program on its way over the cable, so the command has to say it.
+/// `--release` and signed start both want a program without an open shell. Everything else only names it.
 #[test]
-fn a_shell_is_named_and_a_signed_one_is_warned_of() {
-    const OPEN: &str = "a shell that is open to whoever has the cable";
-    let run = |test: &Test, args: &[&str]| {
-        let output = test.run(&[&["--no-build"], args].concat());
-        assert_eq!(output.status.code(), Some(0), "{output:?}");
-        [output.stdout, output.stderr].map(|text| String::from_utf8(text).unwrap())
-    };
+fn no_release_with_an_open_shell_gets_to_a_board() {
+    const OPEN: &str = "a shell, open to whoever has the cable";
     for (name, layout) in [("micro", &MICRO), ("nano", &NANO)] {
         let mut test = Test::with(&format!("shell-{name}"), layout);
         prepare_keys(&test);
@@ -483,29 +625,111 @@ fn a_shell_is_named_and_a_signed_one_is_warned_of() {
         let made: serde_json::Value = serde_json::from_slice(&made.stdout).unwrap();
         let file = PathBuf::from(made["private_key"].as_str().unwrap());
         let key = Key::read(&file).unwrap();
-        let mut open = program();
-        open.extend(b"\x01AurisShell\x01\x01\0\0\0");
-        let signed = key
-            .sign_program(layout, "app", &program(), "0.1.0")
-            .unwrap();
-        let both = key.sign_program(layout, "app", &open, "0.1.0").unwrap();
-        for (app, has_shell, is_signed) in [
-            (program(), false, false),
-            (open, true, false),
-            (signed, false, true),
-            (both, true, true),
+        for (kind, shell, refused) in [
+            (None, "none", None),
+            (Some(1), "open", Some("open to whoever has the cable")),
+            (Some(2), "signed", None),
+            (Some(3), "without-key", Some("nobody could use the shell")),
+            (Some(7), "open", Some("open to whoever has the cable")),
         ] {
-            put_build(&mut test, layout, &[1; 64], &app);
-            let [text, errors] = run(&test, &["--signed-start", "off"]);
-            assert_eq!(text.contains(OPEN), has_shell, "{name}: {text}");
-            let warned = errors.contains("warning: this program is signed for the start");
-            assert_eq!(warned, has_shell && is_signed, "{name}: {errors}");
-            let [json, _] = run(&test, &["--signed-start", "off", "--json"]);
-            assert!(
-                json.contains(&format!("\"open_shell\":{has_shell}")),
-                "{json}"
-            );
+            let mut app = program();
+            if let Some(kind) = kind {
+                app.extend(b"\x01AurisShell\x01");
+                app.extend([kind, 0, 0, 0]);
+            }
+            // Nothing signs an open shell any more, so that one gets the signature of a closed one. The message
+            // has to name the shell all the same.
+            let mut closed = app.clone();
+            if shell == "open" {
+                assert!(key.sign_program(layout, "app", &app, "0.1.0").is_err());
+                closed[app.len() - 4] = 2;
+            }
+            let signed = key.sign_program(layout, "app", &closed, "0.1.0").unwrap();
+            let signed = [&app[..], &signed[app.len()..]].concat();
+            for app in [&app, &signed] {
+                put_build(&mut test, layout, &[1; 64], app);
+                let off = ["--no-build", "--signed-start", "off"];
+                let output = test.run(&off);
+                assert_eq!(output.status.code(), Some(0), "{output:?}");
+                let text = String::from_utf8(output.stdout).unwrap();
+                assert_eq!(text.contains(OPEN), shell == "open", "{name}: {text}");
+                let json = test.run(&[&off[..], &["--json"]].concat());
+                let json: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+                assert_eq!(
+                    (&json["shell"], &json["open_shell"]),
+                    (&shell.into(), &(shell == "open").into())
+                );
+
+                let _ = fs::remove_file(test.folder.join("log"));
+                for args in [
+                    &["--no-build", "--release", "--signed-start", "off"][..],
+                    &["--no-build", "--signed-start", "on"],
+                ] {
+                    let output = test.run(args);
+                    match refused {
+                        Some(why) => assert_fails(&output, 1, why),
+                        // This build has signed start off.
+                        None if args.len() == 3 => {
+                            assert_fails(&output, 1, "the last build has signed start off");
+                        }
+                        None => assert_eq!(output.status.code(), Some(0), "{output:?}"),
+                    }
+                }
+                if refused.is_some() {
+                    let log = fs::read_to_string(test.folder.join("log")).unwrap_or_default();
+                    assert!(!log.contains("write-bin"), "{log}");
+                }
+            }
         }
+    }
+}
+
+/// The port is an ordinary file here, so nobody answers. Only a program with the mark is asked.
+#[test]
+fn a_program_that_takes_the_time_gets_it() {
+    const WARNING: &str = "warning: the device does not have the time, because ";
+    let mut with_clock = program();
+    with_clock.extend(b"\x01AurisClock\x01\0\0\0\0");
+    let mut test = Test::new("takes-time");
+    for (app, args, is_asked) in [
+        (program(), &["--no-build"][..], false),
+        (with_clock.clone(), &["--no-build"], true),
+        (with_clock, &["--no-build", "--dry-run"], false),
+    ] {
+        put_build(&mut test, &MICRO, &[1; 64], &app);
+        let output = test.run(args);
+        // The board is written all the same.
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        let errors = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(errors.contains(WARNING), is_asked, "{errors}");
+    }
+}
+
+/// A release that was built before its choice in auris.toml changed.
+#[test]
+fn an_old_release_with_another_shell_is_built_again() {
+    let test = Test::new("changed-shell");
+    let file = test.folder.join("target/auris/flash.json");
+    let note = fs::read_to_string(&file).unwrap();
+    let with = |release: bool, shell: &str| {
+        let more = format!("{{\"release\":{release},\"shell\":\"{shell}\",");
+        fs::write(&file, note.replacen('{', &more, 1)).unwrap();
+    };
+    with(true, "signed, with the commands look");
+    let output = test.run(&["--no-build", "--release"]);
+    assert_fails(&output, 1, "is a release with another choice for the shell");
+    let mut settings = fs::read_to_string(test.folder.join("auris.toml")).unwrap();
+    settings += "\n[services.shell]\nrelease = \"signed\"\n";
+    test.write("auris.toml", &settings);
+    // Now it is the same. A program without the feature `shell` has nothing to choose.
+    for (release, shell) in [
+        (true, "signed, with the commands look"),
+        (true, "not chosen"),
+        (false, "not chosen"),
+    ] {
+        with(release, shell);
+        let output = test.run(&["--no-build", "--release"]);
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
     }
 }
 

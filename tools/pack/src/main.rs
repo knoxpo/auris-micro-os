@@ -188,6 +188,8 @@ fn show(layout: &str) -> Result<(), Box<dyn Error>> {
     }
     println!("settings {:#x}", layout.settings.start);
     println!("settings_size {}", layout.settings.size());
+    println!("crash_records {:#x}", layout.crash_and_logs.start);
+    println!("crash_records_size {}", layout.crash_and_logs.size());
     Ok(())
 }
 

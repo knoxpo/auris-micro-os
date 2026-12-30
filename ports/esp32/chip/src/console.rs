@@ -62,3 +62,12 @@ impl fmt::Write for Console {
         Ok(())
     }
 }
+
+#[cfg(feature = "light-sleep")]
+impl Console {
+    /// Whether everything was sent, up to the last bit.
+    pub fn is_done() -> bool {
+        // SAFETY: as in `flush`.
+        Self::waiting() == 0 && (unsafe { reg::read(STATUS) } >> 24) & 0xF == 0
+    }
+}

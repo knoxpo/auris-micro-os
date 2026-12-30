@@ -44,6 +44,7 @@ use crossterm::{
 };
 
 use crate::{
+    clock,
     log::{Decoder, Part},
     monitor::{End, STOP, Until, lost},
     output::Failure,
@@ -239,6 +240,13 @@ impl<'a> Board<'a> {
                     self.heard |= count > 0;
                     let parts = self.decoder.take(&bytes[..count], Instant::now());
                     add(parts, view, until);
+                    if let Some(number) = self.decoder.wants_time.take()
+                        && let Err(e) = clock::send(serial, number)
+                    {
+                        self.finish(view, until);
+                        self.lose(view, &e);
+                        return;
+                    }
                     if count == 0 {
                         return;
                     }

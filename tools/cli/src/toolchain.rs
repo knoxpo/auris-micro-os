@@ -15,8 +15,10 @@ use std::{
 };
 
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use crate::{
+    choice::{self, By, Choice, PREFIX, Tool, Wanted},
     compiler,
     output::{Failure, array, object, print_error, string},
 };
@@ -24,7 +26,9 @@ use crate::{
 /// scripts/setup.sh uses the same versions.
 const VERSIONS: &str = include_str!("../../../scripts/versions.env");
 pub const TRIPLE: &str = "xtensa-esp32-none-elf";
-const LINKER: &str = "xtensa-esp32-elf-gcc";
+pub const LINKER: &str = "xtensa-esp32-elf-gcc";
+/// The name from before the names had versions. Auris reads it, and never writes to it.
+pub const OLD_NAME: &str = "esp";
 /// Names in the linker script, and for people.
 pub const REGIONS: [(&str, &str); 4] = [
     ("main_data", "main data RAM"),
@@ -32,6 +36,10 @@ pub const REGIONS: [(&str, &str); 4] = [
     ("iram", "instruction RAM"),
     ("rtc_slow", "RTC memory"),
 ];
+/// What programs mark with `#[auris::kept]`, for people. It is a part of the RTC memory.
+pub const KEPT: &str = "data kept in sleep";
+/// The linker script has it too.
+pub const KEPT_LIMIT: usize = 4096;
 const METADATA: [&str; 4] = [
     "metadata",
     "--format-version=1",
@@ -60,6 +68,20 @@ pub fn home() -> Result<PathBuf, Failure> {
 /// Where Auris keeps its own tools.
 pub fn auris_home() -> Result<PathBuf, Failure> {
     folder_from("AURIS_HOME", ".auris")
+}
+
+/// Where Auris keeps its compilers, one folder for each version.
+pub fn compilers_folder() -> Result<PathBuf, Failure> {
+    Ok(auris_home()?.join("toolchains"))
+}
+
+/// Where rustup has this toolchain, or a link to it.
+pub fn in_rustup(name: &str) -> Result<PathBuf, Failure> {
+    Ok(rustup_toolchains()?.join(name))
+}
+
+pub fn rustup_toolchains() -> Result<PathBuf, Failure> {
+    Ok(folder_from("RUSTUP_HOME", ".rustup")?.join("toolchains"))
 }
 
 /// Where rustup is, even if PATH does not have it yet.
@@ -98,6 +120,9 @@ pub struct Toolchain {
     path: OsString,
     /// Holds the linker.
     folder: PathBuf,
+    /// The Cargo of the chosen compiler.
+    compiler: &'static Compiler,
+    pub tools: Vec<Used>,
 }
 
 /// What Cargo made.
@@ -111,20 +136,58 @@ pub struct Built {
 
 impl Toolchain {
     pub fn find() -> Result<Self, Failure> {
-        check_compiler()?;
-        let folder = find_linker()?;
+        let compiler = check_compiler()?;
+        let gcc = find_linker()?;
+        let folder = gcc.folder.clone();
         let search = env::var_os("PATH").unwrap_or_default();
         let folders = [folder.clone()]
             .into_iter()
             .chain(env::split_paths(&search));
         let path = env::join_paths(folders)
             .map_err(|e| Failure::failed(format!("cannot add the linker to PATH: {e}")))?;
-        check_espflash()?;
-        Ok(Self { path, folder })
+        let espflash = espflash()?;
+        let tools = vec![
+            Used::new(
+                choice::here(Tool::Compiler)?,
+                &compiler.number,
+                Some(&gcc.version),
+            ),
+            Used::new(choice::here(Tool::Espflash)?, &espflash.number, None),
+        ];
+        Ok(Self {
+            path,
+            folder,
+            compiler,
+            tools,
+        })
+    }
+
+    /// What Cargo does not look at: it compiles again for another Rust compiler, but not for another
+    /// GCC. The files of the GCC count too, because one can be replaced in its place. It is a digest,
+    /// because the path can have the name of a person in it.
+    pub fn identity(&self) -> String {
+        let mut text = format!(
+            "{}\n{}\n",
+            self.compiler.line,
+            choice::real(&self.folder).display()
+        );
+        for tool in ["gcc", "as", "ld"] {
+            let file = self.folder.join(exe(&format!("xtensa-esp32-elf-{tool}")));
+            let about = fs::metadata(&file);
+            let changed = about.as_ref().ok().and_then(|a| a.modified().ok());
+            let changed = changed.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+            text += &format!(
+                "{tool} {} {}\n",
+                about.map_or(0, |a| a.len()),
+                changed.map_or(0, |t| t.as_nanos())
+            );
+        }
+        let digest = Sha256::digest(text.as_bytes());
+        digest.iter().map(|byte| format!("{byte:02x}")).collect()
     }
 
     fn cargo(&self, folder: &Path) -> Command {
-        let mut command = run("esp", "cargo");
+        let mut command = run(&self.compiler.runs, "cargo");
         // Errors and progress go straight to the screen.
         command.env("PATH", &self.path);
         command.current_dir(folder).stderr(Stdio::inherit());
@@ -353,7 +416,7 @@ pub fn quiet_metadata(folder: &Path, lock_folder: &Path) -> Result<Result<Value,
         }
         _ => {}
     }
-    let mut command = run("esp", "cargo");
+    let mut command = cargo()?;
     command.current_dir(folder).stdin(Stdio::null());
     command.args(METADATA).args(use_lockfile(&lock));
     // Cargo can use git and ssh for the source of Auris. They ask for passwords through
@@ -382,10 +445,29 @@ pub fn check_rustup() -> Result<(), Failure> {
     )))
 }
 
+/// The folder of the compiler that Cargo uses in this folder without `auris`, or what rustup says.
+pub fn plain_cargo(folder: &Path) -> Result<PathBuf, String> {
+    let output = rustup()
+        .args(["show", "active-toolchain"])
+        .current_dir(folder)
+        // Set for whatever Cargo starts, and not for the next Cargo of this person.
+        .env_remove("RUSTUP_TOOLCHAIN")
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !output.status.success() {
+        return Err(first_line(&output.stderr)
+            .trim_start_matches("error: ")
+            .to_owned());
+    }
+    let name = first_line(&output.stdout);
+    let name = name.split(' ').next().unwrap_or_default();
+    in_rustup(name).map_err(|failure| failure.message().to_owned())
+}
+
 /// The Rust for this computer, which builds the `auris` command.
 pub fn check_host_rust() -> Result<(), Failure> {
     let needed = version("RUST_VERSION");
-    let version = ask_rustc(needed, "Rust for this computer", "--version")?;
+    let version = ask_rustc(needed, "Rust for this computer", "--version", INSTALL)?;
     if version.starts_with(&format!("rustc {needed} ")) {
         return Ok(());
     }
@@ -394,64 +476,390 @@ pub fn check_host_rust() -> Result<(), Failure> {
     )))
 }
 
-pub fn check_compiler() -> Result<(), Failure> {
-    let needed = version("XTENSA_VERSION");
-    let version = ask_rustc("esp", ESP_COMPILER, "--version")?;
-    if version.contains(&format!("({needed})")) {
-        return Ok(());
+/// Espressif's Rust compiler, with the GCC that links and compiles C.
+#[derive(Clone, Debug)]
+pub struct Compiler {
+    /// What `rustup run` gets: a path, or a name in rustup.
+    pub runs: String,
+    pub sysroot: PathBuf,
+    /// Such as 1.100.0.0. Another toolchain can have no such number.
+    pub number: String,
+    /// All that it says about itself.
+    line: String,
+    pub gcc: Result<Gcc, Failure>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Gcc {
+    /// With the programs.
+    pub folder: PathBuf,
+    /// Such as 16.1.0_20260609, as it reports it.
+    pub version: String,
+}
+
+impl Compiler {
+    /// Whether it is what was asked for.
+    pub fn is_complete(&self) -> bool {
+        self.gcc.is_ok()
     }
-    Err(Failure::failed(format!(
-        "Auris needs version {needed} of {ESP_COMPILER}, but the `esp` toolchain is: {version}. {INSTALL}"
-    )))
+
+    fn ask(runs: String, choice: &Choice) -> Result<Self, Failure> {
+        let fix = choice.fix();
+        let line = ask_rustc(&runs, ESP_COMPILER, "--version", &fix)?;
+        let sysroot = PathBuf::from(ask_rustc(&runs, ESP_COMPILER, "--print=sysroot", &fix)?);
+        // rustc 1.100.0-nightly (0123 2026-11-16) (1.100.0.0)
+        let number = line
+            .rsplit_once('(')
+            .map(|(_, end)| end.trim_end_matches(')'));
+        let number = number.filter(|n| !n.contains(' ')).unwrap_or("unknown");
+        Ok(Self {
+            gcc: Gcc::find(&sysroot, choice.wanted.gcc(), &fix),
+            number: number.to_owned(),
+            runs,
+            sysroot,
+            line,
+        })
+    }
+
+    /// The one that this choice means. It can be there without its GCC. Asks each candidate for its
+    /// versions, so a right name with wrong contents does not pass.
+    pub fn look(choice: &Choice) -> Result<Self, Failure> {
+        let number = match &choice.wanted {
+            Wanted::Path(path) => {
+                if !path.join("bin").join(exe("rustc")).is_file() {
+                    return Err(Failure::failed(format!(
+                        "there is no Rust compiler in {}, {}. {}",
+                        path.display(),
+                        choice.who(),
+                        choice.fix()
+                    )));
+                }
+                return Self::ask(path.to_string_lossy().into_owned(), choice);
+            }
+            Wanted::Named(name) => return Self::ask(name.clone(), choice),
+            Wanted::Version { number, .. } => number,
+        };
+        let mut candidates = own_compilers(number, choice.wanted.gcc())?;
+        if let Some(gcc) = choice.wanted.gcc() {
+            let name = format!("{PREFIX}{number}-gcc-{gcc}");
+            // rustup would say more than this is worth if there is none.
+            if in_rustup(&name)?.is_dir() {
+                candidates.push(name);
+            }
+        }
+        // With no other one, and no `esp` either, what rustup says about `esp` would not help anybody.
+        let none_there = candidates.is_empty() && !in_rustup(OLD_NAME)?.is_dir();
+        candidates.push(OLD_NAME.into());
+        let mut without_gcc = None;
+        let mut problem = None;
+        for runs in candidates {
+            match Self::ask(runs, choice) {
+                Ok(found) if found.number != *number => {
+                    let who = match choice.by {
+                        By::Release => String::new(),
+                        _ => format!(", {}", choice.who()),
+                    };
+                    problem = Some(Failure::failed(format!(
+                        "Auris needs version {number} of {ESP_COMPILER}{who}, but the `{}` toolchain is: {}. {}",
+                        found.runs,
+                        found.line,
+                        choice.fix()
+                    )));
+                }
+                Ok(found) if found.is_complete() => return Ok(found),
+                Ok(found) => {
+                    without_gcc.get_or_insert(found);
+                }
+                Err(failure)
+                    if none_there
+                        && failure
+                            .message()
+                            .contains("toolchain 'esp' is not installed") =>
+                {
+                    problem = Some(Failure::failed(format!(
+                        "{ESP_COMPILER} {} is not on this computer, {}. {}",
+                        with_gcc(number, choice.wanted.gcc()),
+                        choice.who(),
+                        choice.fix()
+                    )));
+                }
+                Err(failure) => {
+                    problem.get_or_insert(failure);
+                }
+            }
+        }
+        without_gcc.ok_or_else(|| problem.expect("one was asked"))
+    }
 }
 
-/// Returns the folder of the linker.
-pub fn find_linker() -> Result<PathBuf, Failure> {
-    linker_folder(Path::new(&ask_rustc(
-        "esp",
-        ESP_COMPILER,
-        "--print=sysroot",
-    )?))
+/// The folders of Auris with this version, the newest GCC first.
+fn own_compilers(number: &str, gcc: Option<&str>) -> Result<Vec<String>, Failure> {
+    let start = format!("esp32-{number}-gcc-");
+    let folder = compilers_folder()?;
+    let mut found = Vec::new();
+    for entry in fs::read_dir(&folder).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some(its_gcc) = name.strip_prefix(&start) else {
+            continue;
+        };
+        if gcc.is_none_or(|gcc| gcc == its_gcc) && entry.path().is_dir() {
+            found.push((
+                numbers(its_gcc),
+                entry.path().to_string_lossy().into_owned(),
+            ));
+        }
+    }
+    found.sort();
+    found.reverse();
+    Ok(found.into_iter().map(|(_, path)| path).collect())
 }
 
-/// Whether there is a toolchain of this name, of any version.
-pub fn has_esp() -> bool {
-    let output = rustup().args(["toolchain", "list"]).output();
-    output.is_ok_and(|output| {
-        let list = String::from_utf8_lossy(&output.stdout).into_owned();
-        list.lines()
-            .any(|line| line.split(' ').next() == Some("esp"))
-    })
+/// To compare versions: 9 is before 15.
+fn numbers(version: &str) -> Vec<u64> {
+    let parts = version.split(|c: char| !c.is_ascii_digit());
+    parts.filter_map(|part| part.parse().ok()).collect()
 }
 
-/// Returns espflash: the one in PATH, or else the one that `auris setup` installed. What it
-/// writes and says can change between versions, so take only the tested one.
-pub fn check_espflash() -> Result<&'static Path, Failure> {
-    static FOUND: OnceLock<PathBuf> = OnceLock::new();
+impl Gcc {
+    /// The installer puts it inside the toolchain, in a folder named after its version. On Windows it
+    /// leaves that folder out. After an update there can be several, so `wanted` is found by its
+    /// name first, and in any case by what it says. Without it, the newest counts.
+    fn find(sysroot: &Path, wanted: Option<&str>, fix: &str) -> Result<Self, Failure> {
+        let versions = sysroot.join("xtensa-esp-elf");
+        let mut folders: Vec<_> = fs::read_dir(&versions)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let named = wanted.is_some_and(|wanted| name == format!("esp-{wanted}"));
+                let folder = entry.path().join("xtensa-esp-elf").join("bin");
+                (named, numbers(&name), folder)
+            })
+            .chain([(false, Vec::new(), versions.join("bin"))])
+            .filter(|(_, _, folder)| folder.join(exe(LINKER)).is_file())
+            .collect();
+        folders.sort();
+        folders.reverse();
+        let mut others = Vec::new();
+        for (_, _, folder) in folders {
+            let version = Self::ask(&folder.join(exe(LINKER)))?;
+            if wanted.is_none_or(|wanted| wanted == version) {
+                return Ok(Self { folder, version });
+            }
+            others.push(version);
+        }
+        let place = versions.display();
+        Err(Failure::failed(match (wanted, others.is_empty()) {
+            (Some(wanted), false) => format!(
+                "the linker {LINKER} of GCC {wanted} is needed, but {place} has only {}. {fix}",
+                others.join(", ")
+            ),
+            _ => format!("the linker {LINKER} is not in {place}. {fix}"),
+        }))
+    }
+
+    /// xtensa-esp-elf-gcc (crosstool-NG esp-16.1.0_20260609) 16.1.0
+    fn ask(program: &Path) -> Result<String, Failure> {
+        let output = Command::new(program)
+            .arg("--version")
+            .output()
+            .map_err(|e| no_start(LINKER, &e))?;
+        let line = first_line(&output.stdout);
+        let version = line
+            .split_once("crosstool-NG esp-")
+            .and_then(|(_, rest)| rest.split(')').next());
+        let version = version.or(line.split(' ').next_back()).unwrap_or_default();
+        Ok(if version.is_empty() {
+            "of an unknown version".into()
+        } else {
+            version.to_owned()
+        })
+    }
+}
+
+/// The compiler that counts here. Remembers only a good one, because `setup` can install it.
+pub fn check_compiler() -> Result<&'static Compiler, Failure> {
+    static FOUND: OnceLock<Compiler> = OnceLock::new();
     if let Some(found) = FOUND.get() {
         return Ok(found);
     }
-    let needed = version("ESPFLASH_VERSION");
-    let own = tool_folder(&auris_home()?, "espflash", needed).join(exe("espflash"));
-    let in_path = in_path("espflash");
-    let mut problem = None;
-    for program in in_path.into_iter().chain(own.is_file().then_some(own)) {
-        // One that is wrong or cannot start must not hide the next one.
-        let found = match Command::new(&program).arg("--version").output() {
-            Ok(output) => {
-                let version = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-                if version == format!("espflash {needed}") {
-                    return Ok(FOUND.get_or_init(|| program));
-                }
-                Failure::failed(format!(
-                    "Auris needs espflash {needed}, but the one in PATH says: {version}. {INSTALL}"
-                ))
+    let found = Compiler::look(choice::here(Tool::Compiler)?)?;
+    Ok(FOUND.get_or_init(|| found))
+}
+
+/// The GCC of that compiler.
+pub fn find_linker() -> Result<&'static Gcc, Failure> {
+    check_compiler()?.gcc.as_ref().map_err(Failure::clone)
+}
+
+#[derive(Clone, Debug)]
+pub struct Espflash {
+    pub program: PathBuf,
+    pub number: String,
+}
+
+impl Espflash {
+    pub fn look(choice: &Choice) -> Result<Self, Failure> {
+        let fix = choice.fix();
+        let (candidates, needed) = match &choice.wanted {
+            Wanted::Path(path) => (vec![path.clone()], None),
+            wanted => {
+                let needed = wanted.number().expect("espflash has no other kinds");
+                let own = tool_folder(&auris_home()?, "espflash", needed).join(exe("espflash"));
+                let own = own.is_file().then_some(own);
+                (
+                    in_path("espflash").into_iter().chain(own).collect(),
+                    Some(needed),
+                )
             }
-            Err(e) => no_start("espflash", &e),
         };
-        problem.get_or_insert(found);
+        let mut problem = None;
+        for program in candidates {
+            // One that is wrong or cannot start must not hide the next one.
+            let found = match Command::new(&program).arg("--version").output() {
+                Ok(output) => {
+                    let line = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+                    match (line.strip_prefix("espflash "), needed) {
+                        (Some(number), None) => {
+                            let number = number.to_owned();
+                            return Ok(Self { program, number });
+                        }
+                        (Some(number), Some(needed)) if number == needed => {
+                            let number = number.to_owned();
+                            return Ok(Self { program, number });
+                        }
+                        (_, Some(needed)) => Failure::failed(format!(
+                            "Auris needs espflash {needed}, but the one in PATH says: {line}. {fix}"
+                        )),
+                        (None, None) => Failure::failed(format!(
+                            "{} is not espflash. It says: {line}. {fix}",
+                            program.display()
+                        )),
+                    }
+                }
+                Err(e) if needed.is_none() => {
+                    Failure::failed(format!("cannot run {}: {e}. {fix}", program.display()))
+                }
+                Err(e) => no_start("espflash", &e),
+            };
+            problem.get_or_insert(found);
+        }
+        Err(problem.unwrap_or_else(|| no_start("espflash", &io::ErrorKind::NotFound.into())))
     }
-    Err(problem.unwrap_or_else(|| no_start("espflash", &io::ErrorKind::NotFound.into())))
+}
+
+/// The espflash that counts here: the one in PATH if it has the right version, or else the one that
+/// `auris setup` installed. What it writes and says can change between versions.
+pub fn espflash() -> Result<&'static Espflash, Failure> {
+    static FOUND: OnceLock<Espflash> = OnceLock::new();
+    if let Some(found) = FOUND.get() {
+        return Ok(found);
+    }
+    let found = Espflash::look(choice::here(Tool::Espflash)?)?;
+    Ok(FOUND.get_or_init(|| found))
+}
+
+pub fn check_espflash() -> Result<&'static Path, Failure> {
+    Ok(&espflash()?.program)
+}
+
+/// A tool that made an image, and who chose it. Holds no path, because that can have the name of a
+/// person in it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Used {
+    tool: &'static str,
+    title: &'static str,
+    version: String,
+    gcc: Option<String>,
+    by: By,
+    who: String,
+    /// `version`, `path` or `name`.
+    given_as: &'static str,
+    /// What counts without an override.
+    pinned: String,
+    tested: bool,
+}
+
+impl Used {
+    fn new(choice: &Choice, version: &str, gcc: Option<&str>) -> Self {
+        let release = Wanted::release(choice.tool);
+        Self {
+            tool: choice.tool.id(),
+            title: choice.tool.title(),
+            version: version.into(),
+            gcc: gcc.map(str::to_owned),
+            by: choice.by,
+            who: choice.who(),
+            given_as: choice.wanted.given_as(),
+            pinned: with_gcc(
+                choice.pinned.number().unwrap_or_default(),
+                choice.pinned.gcc(),
+            ),
+            tested: release.number() == Some(version) && release.gcc() == gcc,
+        }
+    }
+
+    pub fn json(&self) -> String {
+        object(&[
+            ("name", string(self.tool)),
+            ("version", string(&self.version)),
+            ("gcc", self.gcc.as_deref().map_or("null".into(), string)),
+            ("chosen_by", string(self.by.id())),
+            ("given_as", string(self.given_as)),
+            ("without_override", string(&self.pinned)),
+            ("override", self.by.is_override().to_string()),
+            ("tested", self.tested.to_string()),
+        ])
+    }
+
+    /// Such as `1.100.0.0 with GCC 16.1.0_20260609, named by the project`.
+    pub fn about(&self) -> String {
+        let version = with_gcc(&self.version, self.gcc.as_deref());
+        format!("{version}, {}", self.who)
+    }
+
+    /// What everybody has to know who sees the image: that it is not from the usual tools.
+    fn line(&self) -> Option<String> {
+        if !self.by.is_override() && self.tested {
+            return None;
+        }
+        let mut text = format!("{} {}", self.title, self.about());
+        if self.by.is_override() {
+            text += &format!(". Without this choice it is {}", self.pinned);
+        }
+        if !self.tested {
+            let mut release = Wanted::release(Tool::Espflash);
+            if self.gcc.is_some() {
+                release = Wanted::release(Tool::Compiler);
+            }
+            let release = with_gcc(release.number().unwrap_or_default(), release.gcc());
+            text = format!("warning: {text}. This version of Auris was tested only with {release}");
+            if !self.by.is_override() {
+                text += ". `auris tools use --pin` writes that into the project";
+            }
+        }
+        Some(text)
+    }
+}
+
+pub fn with_gcc(version: &str, gcc: Option<&str>) -> String {
+    match gcc {
+        Some(gcc) => format!("{version} with GCC {gcc}"),
+        None => version.into(),
+    }
+}
+
+pub fn tools_json(tools: &[Used]) -> String {
+    array(tools.iter().map(Used::json))
+}
+
+/// Every override, and every version that Auris was not tested with. Also with --json, because
+/// this goes to the error output.
+pub fn show_tools(tools: &[Used]) {
+    for line in tools.iter().filter_map(Used::line) {
+        print_error(&line);
+    }
 }
 
 /// Cargo links build scripts and macros for this computer with it. Only the system's own
@@ -519,24 +927,17 @@ fn run(toolchain: &str, program: &str) -> Command {
 }
 
 /// The Cargo that builds projects, for a package that needs no linker for the chip.
-pub fn cargo() -> Command {
-    run("esp", "cargo")
+pub fn cargo() -> Result<Command, Failure> {
+    Ok(run(&check_compiler()?.runs, "cargo"))
 }
 
 /// A Cargo that only looks at packages, in the folder of a project that can be from somebody else.
 /// Cargo asks a compiler about this computer even for that, and the settings of the project can
 /// name any program for it, or a library that it loads. What is set here wins over them.
 pub fn cargo_to_look() -> Result<Command, Failure> {
-    static COMPILER: OnceLock<PathBuf> = OnceLock::new();
-    let compiler = match COMPILER.get() {
-        Some(compiler) => compiler,
-        None => {
-            let folder = ask_rustc("esp", ESP_COMPILER, "--print=sysroot")?;
-            // In full, because the settings can change PATH too.
-            COMPILER.get_or_init(|| Path::new(&folder).join("bin").join(exe("rustc")))
-        }
-    };
-    let mut command = cargo();
+    // In full, because the settings can change PATH too.
+    let compiler = check_compiler()?.sysroot.join("bin").join(exe("rustc"));
+    let mut command = cargo()?;
     command.env("RUSTC", compiler);
     for name in [
         "RUSTC_WRAPPER",
@@ -548,14 +949,14 @@ pub fn cargo_to_look() -> Result<Command, Failure> {
     Ok(command)
 }
 
-fn ask_rustc(toolchain: &str, name: &str, question: &str) -> Result<String, Failure> {
+fn ask_rustc(toolchain: &str, name: &str, question: &str, fix: &str) -> Result<String, Failure> {
     let output = run(toolchain, "rustc")
         .arg(question)
         .output()
         .map_err(|e| no_start("rustup", &e))?;
     if !output.status.success() {
         return Err(Failure::failed(format!(
-            "{name} does not run: {}. {INSTALL}",
+            "{name} does not run: {}. {fix}",
             first_line(&output.stderr)
         )));
     }
@@ -566,28 +967,6 @@ fn ask_rustc(toolchain: &str, name: &str, question: &str) -> Result<String, Fail
 fn first_line(output: &[u8]) -> String {
     let text = String::from_utf8_lossy(output);
     text.trim().lines().next().unwrap_or_default().to_owned()
-}
-
-/// The installer puts the linker inside the toolchain, in a folder named after its version. On
-/// Windows it leaves that folder out.
-fn linker_folder(sysroot: &Path) -> Result<PathBuf, Failure> {
-    let versions = sysroot.join("xtensa-esp-elf");
-    let mut folders: Vec<_> = fs::read_dir(&versions)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|entry| entry.path().join("xtensa-esp-elf").join("bin"))
-        .chain([versions.join("bin")])
-        .filter(|folder| folder.join(exe(LINKER)).is_file())
-        .collect();
-    // The newest, if an update left an old one behind.
-    folders.sort();
-    folders.pop().ok_or_else(|| {
-        Failure::failed(format!(
-            "the linker {LINKER} is not in {}. {INSTALL}",
-            versions.display()
-        ))
-    })
 }
 
 pub fn no_start(program: &str, error: &io::Error) -> Failure {
@@ -616,6 +995,9 @@ fn too_big(program: &str, messages: &str) -> Option<Failure> {
     if messages.contains("of the main data RAM is left for the stack") {
         over.push(("main data RAM", None));
     }
+    if messages.contains("for data that is kept in sleep") {
+        over.push((KEPT, None));
+    }
     if over.is_empty() {
         return None;
     }
@@ -623,6 +1005,11 @@ fn too_big(program: &str, messages: &str) -> Option<Failure> {
         .iter()
         .map(|(name, bytes)| match bytes {
             Some(bytes) => format!("{name} is {bytes} bytes over its limit"),
+            None if *name == KEPT => {
+                format!(
+                    "{name} takes more than {KEPT_LIMIT} bytes, and each value takes two copies"
+                )
+            }
             None => format!("{name} has less than 8 KiB left for the main stack"),
         })
         .collect();
@@ -676,29 +1063,56 @@ fn read_messages(messages: &[Value]) -> Option<Built> {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn the_linker_is_found_as_on_every_system() {
+        use std::os::unix::fs::PermissionsExt;
         let sysroot = env::temp_dir().join(format!("auris-test-linker-{}", std::process::id()));
         let versions = sysroot.join("xtensa-esp-elf");
+        let find = |wanted| match Gcc::find(&sysroot, wanted, "") {
+            Ok(gcc) => gcc.version,
+            Err(failure) => failure.message().replace(sysroot.to_str().unwrap(), ""),
+        };
         let mut found = Vec::new();
-        for folder in [
-            "bin",
-            "esp-1/xtensa-esp-elf/bin",
-            "esp-2/xtensa-esp-elf/bin",
+        let missing = "the linker xtensa-esp32-elf-gcc is not in /xtensa-esp-elf. ";
+        assert_eq!(find(None), missing);
+        // On Windows, there is no folder with the version. The names of the others lie on purpose for 9.
+        for (folder, version) in [
+            ("bin", "1.0_1"),
+            ("esp-15.2.0_2/xtensa-esp-elf/bin", "15.2.0_2"),
+            ("esp-9.1.0_1/xtensa-esp-elf/bin", "9.1.0_7"),
+            ("esp-16.1.0_1/xtensa-esp-elf/bin", "16.1.0_1"),
         ] {
-            let folder = versions.join(folder);
-            fs::create_dir_all(&folder).unwrap();
-            found.push(linker_folder(&sysroot).ok());
-            fs::write(folder.join(exe(LINKER)), "").unwrap();
-            found.push(linker_folder(&sysroot).ok());
+            let program = versions.join(folder).join(LINKER);
+            fs::create_dir_all(program.parent().unwrap()).unwrap();
+            let text = format!("#!/bin/sh\necho 'x (crosstool-NG esp-{version}) 1.0'\n");
+            fs::write(&program, text).unwrap();
+            fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+            found.push([find(None), find(Some("15.2.0_2"))]);
         }
+        let others = [
+            find(Some("1.0_1")),
+            find(Some("9.1.0_7")),
+            find(Some("9.1.0_1")),
+        ];
         fs::remove_dir_all(&sysroot).unwrap();
-        let windows = Some(versions.join("bin"));
-        let first = Some(versions.join("esp-1").join("xtensa-esp-elf").join("bin"));
-        let second = Some(versions.join("esp-2").join("xtensa-esp-elf").join("bin"));
+        let only = "the linker xtensa-esp32-elf-gcc of GCC 15.2.0_2 is needed, but /xtensa-esp-elf has only 1.0_1. ";
+        // The newest by number, and the named one beside a newer one.
+        let pinned = "15.2.0_2".to_owned();
         assert_eq!(
             found,
-            [None, windows.clone(), windows, first.clone(), first, second]
+            [
+                ["1.0_1".to_owned(), only.to_owned()],
+                [pinned.clone(), pinned.clone()],
+                [pinned.clone(), pinned.clone()],
+                ["16.1.0_1".to_owned(), pinned],
+            ]
+        );
+        assert_eq!(others[..2], ["1.0_1", "9.1.0_7"]);
+        assert!(
+            others[2].contains("has only 9.1.0_7, 16.1.0_1, 15.2.0_2, 1.0_1"),
+            "{}",
+            others[2]
         );
     }
 
@@ -711,9 +1125,18 @@ mod tests {
         let linker = folder.join(LINKER);
         fs::write(&linker, "#!/bin/sh\ncat \"$0.answer\"\n").unwrap();
         fs::set_permissions(&linker, fs::Permissions::from_mode(0o755)).unwrap();
+        let compiler = Compiler {
+            runs: String::new(),
+            sysroot: PathBuf::new(),
+            number: String::new(),
+            line: String::new(),
+            gcc: Err(Failure::failed("")),
+        };
         let toolchain = Toolchain {
             path: OsString::new(),
             folder: folder.clone(),
+            compiler: Box::leak(Box::new(compiler)),
+            tools: Vec::new(),
         };
         let part = folder.join("cc1");
         let mut found = Vec::new();
@@ -789,6 +1212,12 @@ ld: less than 8 KiB of the main data RAM is left for the stack";
         assert!(error.contains("code: 4"), "{error}");
         assert!(
             error.contains("device does not fit: instruction RAM is 4 bytes over its limit, code is 12 bytes over its limit, main data RAM has less than 8 KiB left for the main stack."),
+            "{error}"
+        );
+        let text = "ld: more than 4096 bytes for data that is kept in sleep";
+        let error = format!("{:?}", too_big("device", text).unwrap());
+        assert!(
+            error.contains("device does not fit: data kept in sleep takes more than 4096 bytes"),
             "{error}"
         );
         assert!(too_big("device", "error: mismatched types").is_none());

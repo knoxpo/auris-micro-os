@@ -1,6 +1,6 @@
 ---
 description: Write a program to the board, see what is replaced, and what stays.
-branch: main
+branch: phase/5-packages-and-power
 code: [tools/cli/src/flash.rs, tools/cli/src/board.rs, tools/pack/src/lib.rs]
 ---
 
@@ -17,6 +17,7 @@ Builds the project, writes the program and the bootloader to the board, and rest
 | `--port <PORT>` | The [serial port](index.md#which-port) of the board |
 | `--monitor` | Shows the output afterwards, as [`auris monitor`](monitor.md) does. Takes `--seconds`, `--until`, `--screen`, `--save` and `--log-texts` too |
 | `--signed-start <on\|off>` | Turns [signed start](../ota/signed-start.md) on or off. Without it, it stays as it is on the board |
+| `--release` | Writes [a release](build.md#a-release), whose shell is not open |
 | `--no-build` | Writes the result of the last build |
 | `--dry-run` | Builds, then shows what would be written and what stays. Does not open the port, and does not go with `--monitor` |
 | `--locked` | As for [`auris build`](build.md) |
@@ -48,7 +49,9 @@ The bootloader comes last, when a complete program is in place. The board restar
 
 Before it writes, `auris flash` reads the start of the bootloader on the board, to see whether [signed start](../ota/signed-start.md) is on there. It then stays on. If the project has a start key and there is no whole Auris bootloader on the board, as after a write that was stopped or on a new board, it writes nothing and asks for `--signed-start on` or `off`. With `--dry-run` it does not look, and shows the same places as always.
 
-A program with the [shell](../sdk/shell.md) is written too, because development needs that. The result says that the shell is open to whoever has the cable. If the program is signed, there is a warning before anything is written.
+With signed start on, `auris flash` always makes [a release](build.md#a-release), also without `--release`. So no program with an open [shell](../sdk/shell.md) is signed for the start. With signed start off, a development build is written as before, and the result says that its shell is open.
+
+**Use `--release` for the first program of a product,** because updates come only later. In Nano they never come.
 
 ## Another profile
 
@@ -62,4 +65,4 @@ If the cable comes off after the first of the two writes, the old bootloader may
 
 ## Without a new build
 
-`--no-build` writes the last build only if it still fits the project: the same name, version, profile and size, target and copy of Auris, and no change to `flash.bin`. It does not notice that you have changed the program since.
+`--no-build` writes the last build only if it still fits the project: the same name, version, profile and size, target and copy of Auris, and no change to `flash.bin`. With `--release` or signed start on, its shell must not be open, and `auris.toml` must still say the same about it. It does not notice that you have changed the program since. It names the tools that made that build, and the [choice](tools.md) of now if that is another version, or an override that came or went since.

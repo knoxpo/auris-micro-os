@@ -10,6 +10,7 @@ use std::{
 };
 
 use crate::{
+    clock,
     commands::Options,
     full_screen::{self, Log, Recorder},
     log::{Decoder, Part, Places},
@@ -189,6 +190,12 @@ fn show_plain(
         silent &= count == 0;
         let found = until.found;
         if !show(decoder.take(&bytes[..count], Instant::now()), until)? {
+            break;
+        }
+        if let Some(number) = decoder.wants_time.take()
+            && let Err(e) = clock::send(&mut serial, number)
+        {
+            problem = Some(lost(port, &e));
             break;
         }
         if until.found && !found {

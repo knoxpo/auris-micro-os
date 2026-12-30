@@ -11,3 +11,8 @@ publish.workspace = true
 auris-boot.workspace = true
 auris-crash.workspace = true
 auris-link.workspace = true
+
+[dev-dependencies]
+auris-ota.workspace = true
+auris-signature.workspace = true
+p256.workspace = true

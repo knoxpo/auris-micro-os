@@ -111,5 +111,5 @@ voltage goes. If it is above, there is no voltage and the level is `Unknown`.
 ## Not there yet
 
 - A test on the ESP32, with a real battery and a multimeter. It also has to show how far off the voltage is.
-- Sleep, and with it wake locks and `auris inspect power`. The [proposal](../proposals/power-service.md) says why.
+- The battery in [`auris inspect power`](../apps/docs/content/docs/cli/power.md), which shows only sleep so far.
 - Any driver for a fuel gauge or a charger.

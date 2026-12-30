@@ -20,7 +20,7 @@ code:
 
 A program can take a signed update over the serial line, while it runs and prints. [`auris ota install`](../cli/ota.md#auris-ota-install) sends it.
 
-It passed on the ESP32 with the profiles `micro` and `lite`. [What was tested](#what-is-tested) says what ran where. In `micro`, it also survived [6 real power cuts](../../../../../benchmarks/power-cuts-and-clock-esp32.txt).
+It passed on the ESP32 with the profiles `micro` and `lite`. [What was tested](#what-is-tested) says what ran where. In `micro`, it also survived [6 real power cuts](../../../../../benchmarks/power-cuts-and-clock-esp32.txt), and [7 more](../../../../../benchmarks/power-pulls-at-points-esp32.txt), each at a point of its own.
 
 ## Add it to a program
 
@@ -198,6 +198,6 @@ In `micro`, the board was reset 35 times at random moments of updates: during th
 
 In the emulator, `scripts/update_test.sh emulator` runs the whole way with a real program. It [passes](../contributing/scripts.md#updates-over-the-cable) in `micro` and in both sizes of `lite`. The test program says no at the first offer, during the transfer, and for ten seconds before the restart. The emulator says nothing about the speed of the line, or about flash that blocks for a while.
 
-Two more tests [passed on the ESP32](../../../../../benchmarks/log-and-update-points-esp32.txt) in `micro`. One [stops the device at each of the 11 points](../contributing/scripts.md#a-stop-at-each-of-the-11-points) where the power may go. In the other, the program [asks the power service](../contributing/scripts.md#updates-and-the-power-service). A reset ended the device there and the voltage was made up, so neither says anything about real power.
+Two more tests [passed on the ESP32](../../../../../benchmarks/log-and-update-points-esp32.txt) in `micro`. One [stops the device at each of the 11 points](../contributing/scripts.md#a-stop-at-each-of-the-11-points) where the power may go. In the other, the program [asks the power service](../contributing/scripts.md#updates-and-the-power-service). A reset ended the device there and the voltage was made up, so neither says anything about real power. Then a person pulled the cable [at 7 of these points](../../../../../benchmarks/power-pulls-at-points-esp32.txt), once at each, and all passed.
 
-Not tested yet: a real power cut during the check and selection, or in `lite`, more than one board, and Windows or Linux as the computer.
+Not tested yet: a real power cut in `lite`, or in the middle of each write of a normal program, more than one board, and Windows or Linux as the computer.

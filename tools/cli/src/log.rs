@@ -15,7 +15,10 @@ use auris_log::{
 };
 use auris_pack::log::{Text, Texts, file_name};
 
-use crate::output::{Failure, object, string};
+use crate::{
+    clock,
+    output::{Failure, object, string},
+};
 
 /// Where `auris build` puts the texts, in its own folder.
 pub const FOLDER: &str = "log";
@@ -160,6 +163,10 @@ pub struct Decoder {
     time: u64,
     /// Messages of a build that is not known yet.
     unknown: Vec<Entry>,
+
+    /// The device has asked for the time of day, with this number. It is no part of the log, but only this sees the
+    /// frames.
+    pub wants_time: Option<u16>,
 }
 
 impl Decoder {
@@ -177,6 +184,7 @@ impl Decoder {
             expected: None,
             time: 0,
             unknown: Vec::new(),
+            wants_time: None,
         }
     }
 
@@ -250,9 +258,12 @@ impl Decoder {
         for &byte in &frame {
             receiver.take(byte);
         }
-        let is_mine = receiver
-            .take(0)
-            .is_some_and(|frame| self.message(frame.kind, frame.message));
+        let is_mine = receiver.take(0).is_some_and(|frame| {
+            if clock::is_wanted(&frame) {
+                self.wants_time = Some(frame.number);
+            }
+            clock::is_answer(&frame) || self.message(frame.kind, frame.message)
+        });
         if is_mine {
             self.frame = None;
         } else {

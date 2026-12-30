@@ -82,12 +82,18 @@ impl ThreadOneWire<'_> {
 impl Bus for ThreadOneWire<'_> {
     #[unsafe(link_section = ".text.one_wire")]
     fn reset(&mut self) -> Result<(), Error> {
+        // The clock of the RMT stops in sleep. This takes a few milliseconds at most.
+        #[cfg(feature = "sleep")]
+        let _awake = crate::awake::Awake::for_system("1-wire", 1_000);
         let (bus, wait) = self.parts();
         bus.reset(wait)
     }
 
     #[unsafe(link_section = ".text.one_wire")]
     fn exchange(&mut self, bits: u8, count: u8) -> Result<u8, Error> {
+        // The clock of the RMT stops in sleep. This takes a few milliseconds at most.
+        #[cfg(feature = "sleep")]
+        let _awake = crate::awake::Awake::for_system("1-wire", 1_000);
         let (bus, wait) = self.parts();
         bus.exchange(bits, count, wait)
     }

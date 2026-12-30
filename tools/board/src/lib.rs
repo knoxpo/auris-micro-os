@@ -4,28 +4,37 @@
 //! docs/packages.md, and only `auris build` checks it.
 
 mod check;
+mod clock;
 mod drivers;
 mod module;
 mod package;
 mod power;
 mod profile;
 mod rules;
+mod shell;
+mod sleep;
 mod target;
 mod toml;
 
 use std::{cell::RefCell, fmt, fs, path::Path};
 
 pub use check::{Board, Device};
+pub use clock::Clock;
 pub use package::{Binding, Interface, Kind, Package, Part, check_c_code, check_packages};
 pub use power::Power;
 pub use profile::{FlashSize, PROFILES, Profile, profile};
 pub use rules::{RULES, Rule};
+pub use shell::Shell;
+pub use sleep::Sleep;
 pub use target::{Target, flash_kib};
 use toml::{File, Section};
 
 pub const SETTINGS: &str = "auris.toml";
 /// The setting that lets no package run code on this computer.
 pub const BUILD_SCRIPTS: &str = "build_scripts";
+/// The table with the version of espflash, if it is not the one of the release.
+const TOOLS: &str = "tools";
+const ESPFLASH: &str = "espflash";
 
 /// ID and file.
 pub const TARGETS: &[(&str, &str)] = &[(
@@ -49,8 +58,18 @@ pub fn is_driver(package: &str) -> bool {
     drivers::DRIVERS.iter().any(|d| d.name == package)
 }
 
-/// Only `power` works. The others are planned, and their names are known so that the message can say it.
-const SERVICES: &[&str] = &["ble", "update", "storage", "diagnostics", "power"];
+const SERVICES: &[&str] = &[
+    "ble",
+    "update",
+    "storage",
+    "diagnostics",
+    "clock",
+    "power",
+    "shell",
+    "sleep",
+];
+/// The others are planned, and their names are known so that the message can say it.
+const BUILT: [&str; 4] = ["clock", "power", "shell", "sleep"];
 
 /// What is wrong, or only worth a warning, and where.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -105,6 +124,8 @@ pub struct Project {
     pub board_file: String,
     pub board: Board,
     pub target: Target,
+    /// What a release makes of the shell. None if nobody has decided it.
+    pub shell: Option<Shell>,
     pub warnings: Vec<Problem>,
 }
 
@@ -112,6 +133,32 @@ impl Project {
     /// The profile for people, such as `micro` or `lite with 1MB of flash`.
     pub fn profile_name(&self) -> String {
         self.profile.with_size(self.flash_size)
+    }
+
+    /// What only the finished program can show: it lacks something without which a setting does nothing.
+    /// `sleeps` and `sets_time` say whether any code in it does that.
+    pub fn missing(&self, sleeps: bool, sets_time: bool) -> Vec<Problem> {
+        let mut texts = Vec::new();
+        if let Some(sleep) = &self.board.sleep
+            && !sleep.light
+            && !sleep.is_by_itself()
+            && !sleeps
+        {
+            texts.push("this device never sleeps. With mode = \"deep\", and neither after nor off_at, the program has to call sleep::now, and it does not");
+        }
+        if self.board.clock.is_some() && !sets_time {
+            texts.push(match self.board.sleep.as_ref().is_some_and(|sleep| !sleep.times.is_empty()) {
+                true => "this device never knows the time, so it never wakes, goes off or comes on at a time of day. Nothing in the program sets the clock. Add a call of clock::offer. In a development build, a thread with clock::over_cable or the shell works too, and in a release only a signed shell",
+                false => "this device never knows the time, because nothing in the program sets the clock. Add a call of clock::offer. In a development build, a thread with clock::over_cable or the shell works too, and in a release only a signed shell",
+            });
+        }
+        let problem = |text: &str| Problem {
+            file: SETTINGS.to_owned(),
+            line: None,
+            code: None,
+            text: text.to_owned(),
+        };
+        texts.into_iter().map(problem).collect()
     }
 
     /// The board module as Rust code.
@@ -142,8 +189,11 @@ pub fn read_with(
     };
     let settings = File::open(SETTINGS, open).map_err(one)?;
     let root = settings.root();
-    root.only(&["schema", BUILD_SCRIPTS, "app", "services"])
+    root.only(&["schema", BUILD_SCRIPTS, "app", "services", TOOLS])
         .map_err(one)?;
+    if root.has(TOOLS) {
+        espflash(&root).map_err(one)?;
+    }
     let refuses_build_scripts = root.has(BUILD_SCRIPTS);
     if refuses_build_scripts {
         check_build_scripts(&root).map_err(one)?;
@@ -161,10 +211,17 @@ pub fn read_with(
     let flash_size = flash_size.map_err(|text| one(app.problem(key, None, text)))?;
 
     let mut problems = Vec::new();
-    let mut power = None;
+    let (mut clock, mut power, mut shell, mut sleep) = (None, None, None, None);
     if root.has("services") {
         let services = root.table("services").map_err(one)?;
         services.only(SERVICES).map_err(one)?;
+        if services.has("clock") {
+            let section = services.table("clock").map_err(one)?;
+            match Clock::read(&section) {
+                Ok(found) => clock = Some((section, found)),
+                Err(problem) => problems.push(problem),
+            }
+        }
         if services.has("power") {
             let section = services.table("power").map_err(one)?;
             match Power::read(&section) {
@@ -172,7 +229,22 @@ pub fn read_with(
                 Err(problem) => problems.push(problem),
             }
         }
-        problems.extend(services.keys().filter(|name| *name != "power").map(|name| {
+        if services.has("shell") {
+            let section = services.table("shell").map_err(one)?;
+            match Shell::read(&section) {
+                Ok(found) => shell = found,
+                Err(problem) => problems.push(problem),
+            }
+        }
+        if services.has("sleep") {
+            let section = services.table("sleep").map_err(one)?;
+            match Sleep::read(&section, clock.as_ref().map(|(_, clock)| clock)) {
+                Ok(found) => sleep = Some((section, found)),
+                Err(problem) => problems.push(problem),
+            }
+        }
+        let planned = services.keys().filter(|name| !BUILT.contains(name));
+        problems.extend(planned.map(|name| {
             let text = format!("the service {name} is planned and does not work yet. Remove it");
             services.problem(name, None, text)
         }));
@@ -193,11 +265,36 @@ pub fn read_with(
     }
 
     let mut warnings = Vec::new();
-    let mut board = check::board(&file, &open, &target, &mut problems, &mut warnings);
+    let signed_shell = matches!(shell, Some(Shell::Signed { .. }));
+    let mut board = check::board(
+        &file,
+        &open,
+        &target,
+        signed_shell,
+        &mut problems,
+        &mut warnings,
+    );
     // A device that was refused is not in the board, and would look like a missing one.
-    if let (Some(board), Some((section, power)), true) = (&mut board, power, problems.is_empty()) {
-        problems.extend(power.check(&section, board, &mut warnings).err());
-        board.power = Some(power);
+    if let (Some(board), true) = (&mut board, problems.is_empty()) {
+        if let Some((section, clock)) = clock {
+            clock.check(&section, &mut warnings);
+            board.clock = Some(clock);
+        }
+        if let Some((section, power)) = power {
+            problems.extend(power.check(&section, board, &mut warnings).err());
+            board.power = Some(power);
+        }
+        if let Some((section, mut sleep)) = sleep {
+            problems.extend(sleep.check(
+                &section,
+                &file,
+                board_file,
+                board,
+                &target,
+                &mut warnings,
+            ));
+            board.sleep = Some(sleep);
+        }
     }
     match board {
         Some(board) if problems.is_empty() => Ok(Project {
@@ -208,10 +305,35 @@ pub fn read_with(
             board_file: board_file.to_owned(),
             board,
             target,
+            shell,
             warnings,
         }),
         _ => Err(Refused { problems, warnings }),
     }
+}
+
+/// The version of espflash that the settings name. Only for a project that needs another one than its
+/// release of Auris. A path or a name would mean something else on each computer.
+fn espflash(root: &Section) -> Result<String, Problem> {
+    let tools = root.table(TOOLS)?;
+    tools.only(&[ESPFLASH])?;
+    let number = tools.text(ESPFLASH)?;
+    let fits = |c: char| c.is_ascii_alphanumeric() || ".-+".contains(c);
+    if number.starts_with(|c: char| c.is_ascii_digit()) && number.chars().all(fits) {
+        return Ok(number.to_owned());
+    }
+    let text =
+        format!("{ESPFLASH} in [{TOOLS}] is {number}, but has to be a version, such as 4.7.0");
+    Err(tools.problem(ESPFLASH, None, text))
+}
+
+/// As the settings of the project in this folder name it. Nothing if they are wrong, which [`read`]
+/// reports.
+pub fn pinned_espflash(folder: &Path) -> Option<String> {
+    let open = |file: &str| fs::read_to_string(folder.join(file)).map_err(|e| e.to_string());
+    let settings = File::open(SETTINGS, open).ok()?;
+    let root = settings.root();
+    root.has(TOOLS).then(|| espflash(&root).ok())?
 }
 
 /// Whoever writes another word expects something of it, so it is no way to turn this off.
@@ -245,7 +367,7 @@ pub fn read_board(
         warnings: Vec::new(),
     })?;
     let (mut problems, mut warnings) = (Vec::new(), Vec::new());
-    let board = check::board(&file, &open, &target, &mut problems, &mut warnings);
+    let board = check::board(&file, &open, &target, false, &mut problems, &mut warnings);
     match board {
         Some(board) if problems.is_empty() => Ok(Wiring {
             board,

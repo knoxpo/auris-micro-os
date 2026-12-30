@@ -46,7 +46,7 @@ pub fn start() {
 /// Moves the clock.
 ///
 /// # Safety
-/// Only for `start` and for tests, because every deadline would be wrong.
+/// Only for `start`, for light sleep and for tests, because every deadline would be wrong.
 pub unsafe fn set(us: u64) {
     // SAFETY: only this module uses the timer.
     cpu::masked(|| unsafe {
@@ -118,4 +118,14 @@ fn emulated_alarm(at: u64) -> u64 {
 pub fn clear_alarm() {
     // SAFETY: only this module uses the timer.
     unsafe { reg::write(INT_CLEAR, 1) };
+}
+
+/// When [`set_alarm`] will raise its interrupt, if it has not yet.
+#[cfg(feature = "light-sleep")]
+pub fn alarm() -> Option<u64> {
+    // SAFETY: reading changes nothing. The chip ends `ALARM` itself when it raises the interrupt.
+    cpu::masked(|| unsafe {
+        let at = u64::from(reg::read(ALARM_HIGH)) << 32 | u64::from(reg::read(ALARM_LOW));
+        (reg::read(CONFIG) & ALARM != 0).then_some(at)
+    })
 }

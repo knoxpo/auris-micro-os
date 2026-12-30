@@ -59,3 +59,14 @@ pub(crate) fn wait(cycle_count: u32) {
     let start = cycles();
     while cycles().wrapping_sub(start) < cycle_count {}
 }
+
+/// Whether an interrupt comes as soon as nothing is masked any more.
+#[cfg(feature = "light-sleep")]
+pub fn interrupt_waits() -> bool {
+    let (arrived, enabled): (u32, u32);
+    // SAFETY: only reads the registers.
+    unsafe {
+        asm!("rsr.interrupt {0}", "rsr.intenable {1}", out(reg) arrived, out(reg) enabled);
+    }
+    arrived & enabled != 0
+}

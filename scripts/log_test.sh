@@ -28,7 +28,7 @@ make() {
   scripts/flash_file.sh "$built/auris-bootloader-esp32" "$work/$1.elf" 0.0.1 "$work/$1"
 }
 if [ "$1" = size ]; then
-  size=$(ls "$HOME"/.rustup/toolchains/esp/xtensa-esp-elf/*/xtensa-esp-elf/bin/xtensa-esp32-elf-size | head -1)
+  size=$ESP_GCC/xtensa-esp32-elf-size
   make none --no-default-features
   make print --no-default-features --features example-esp32-log-test/print
   make log --no-default-features --features example-esp32-log-test/log

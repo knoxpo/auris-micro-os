@@ -222,3 +222,26 @@ impl Drop for Uart {
         feed_level(self.port.signal(), true);
     }
 }
+
+/// Whether one of the two ports is in the middle of its bytes. Sleep would cut them off.
+///
+/// With interrupts masked, because a thread could end the port meanwhile.
+#[cfg(feature = "sleep")]
+pub fn any_sends() -> bool {
+    any(|registers| line::unsent(registers) != 0 || line::state(registers) != 0)
+}
+
+/// Whether one of them receives. In light sleep its clock stops, and what comes is lost.
+///
+/// With interrupts masked, as [`any_sends`].
+#[cfg(feature = "light-sleep")]
+pub fn any_receives() -> bool {
+    any(|registers| registers.read(line::offset::INT_ENABLE) & event::RECEIVE != 0)
+}
+
+#[cfg(feature = "sleep")]
+fn any(is: impl Fn(&Real) -> bool) -> bool {
+    [Port::One, Port::Two]
+        .into_iter()
+        .any(|port| crate::peripheral::is_taken(port.peripheral()) && is(&Real(port)))
+}

@@ -1,11 +1,20 @@
 //! Both ways into the shell, over a line that loses, damages, doubles and cuts what goes over it.
 
+use std::{any::Any, cell::RefCell, fmt::Write};
+
 use auris_crash::{Kind, Record, Text};
 use auris_link::{Reader, Receiver, encode, room};
 use auris_shell::{
-    Activity, BUFFER, Device, MAX_FRAME, MAX_LINE, NotChanged, Refusal, Reply, Request, Shell,
-    State, Thread,
+    Activity, App, Arguments, BUFFER, Command, Commands, Device, LastUse, MAX_APP, MAX_COMMAND,
+    MAX_FRAME, MAX_LINE, NotChanged, Refusal, Reply, Request, Shell, Sleep, State, Thread,
+    kind_in_image,
 };
+
+/// What the commands of the program get. It notes which of them ran.
+#[derive(Default)]
+struct Program(RefCell<Vec<String>>);
+
+const NONE: &Commands = &Commands::new(&[]);
 
 struct Chip {
     version: Option<([u16; 3], State)>,
@@ -15,6 +24,8 @@ struct Chip {
     uptime: u64,
     /// The latest first.
     crashes: Vec<Record>,
+    sleep: Option<Sleep>,
+    locks: Vec<(&'static str, u32, u32)>,
     /// What changed something, in this order.
     done: Vec<Done>,
 }
@@ -62,6 +73,17 @@ impl Device for Chip {
         self.done.push(Done::Stop);
     }
 
+    fn power(&mut self, out: &mut dyn std::fmt::Write) -> std::fmt::Result {
+        let Some(sleep) = self.sleep else {
+            return NeverSleeps.power(out);
+        };
+        auris_shell::power(out, sleep, self.uptime, |each| {
+            for (name, held, limit) in &self.locks {
+                each(name, *held, *limit);
+            }
+        })
+    }
+
     fn restart(&mut self) {
         self.done.push(Done::Restart);
     }
@@ -84,24 +106,59 @@ impl Device for Chip {
     }
 }
 
+/// Says only what the trait itself says.
+struct NeverSleeps;
+
+impl Device for NeverSleeps {
+    fn version(&mut self) -> Option<([u16; 3], State)> {
+        unreachable!()
+    }
+    fn uptime(&mut self) -> u64 {
+        unreachable!()
+    }
+    fn threads(&mut self, _: &mut dyn FnMut(usize, Thread)) {
+        unreachable!()
+    }
+    fn crash(&mut self, _: u32) -> Option<Record> {
+        unreachable!()
+    }
+    fn set_priority(&mut self, _: u8, _: u8) -> Result<&'static str, NotChanged> {
+        unreachable!()
+    }
+    fn stop(&mut self) {
+        unreachable!()
+    }
+    fn restart(&mut self) {
+        unreachable!()
+    }
+}
+
 /// A device whose one reader has a shell behind it.
 struct Running {
     reader: Reader<BUFFER>,
     shell: Shell,
+    program: Program,
     chip: Chip,
 }
 
 impl Running {
     fn new() -> Self {
+        Self::with(NONE)
+    }
+
+    fn with(commands: &'static Commands) -> Self {
         Self {
             reader: Reader::new(),
-            shell: Shell::new("lamp"),
+            shell: Shell::new("lamp", commands),
+            program: Program::default(),
             chip: Chip {
                 version: Some(([0, 3, 0], State::Confirmed)),
                 runs: 0,
                 count: 3,
                 uptime: 0,
                 crashes: Vec::new(),
+                sleep: None,
+                locks: Vec::new(),
                 done: Vec::new(),
             },
         }
@@ -112,13 +169,22 @@ impl Running {
         let mut sent = Vec::new();
         for &byte in bytes {
             if let Some(input) = self.reader.take(byte) {
-                self.shell.take(&input, &mut self.chip, &mut |bytes| {
+                let mut send = |bytes: &[u8]| {
                     assert!((1..=MAX_FRAME).contains(&bytes.len()));
                     sent.extend(bytes);
-                });
+                };
+                let (cx, chip) = (&self.program, &mut self.chip);
+                self.shell.take(&input, cx, chip, &mut send);
             }
         }
         sent
+    }
+
+    /// The driver lost input.
+    fn take_cut(&mut self) {
+        let cut = self.reader.lost().unwrap();
+        let (cx, chip) = (&self.program, &mut self.chip);
+        self.shell.take(&cut, cx, chip, &mut |_| ());
     }
 
     fn type_in(&mut self, keys: &str) -> String {
@@ -150,7 +216,9 @@ fn frame(number: u16, request: Request) -> Vec<u8> {
 #[derive(Debug, PartialEq, Eq, Clone)]
 enum Answer {
     Opened(u32, State, u8, String),
-    Command(String, String, String),
+    /// App, name, arguments and help.
+    Command([String; 4]),
+    Started,
     Output(u16, String),
     Ended(u16, Option<String>),
     Refused(Refusal),
@@ -180,15 +248,14 @@ fn answers(bytes: &[u8]) -> Vec<Answer> {
                 name,
                 arguments,
                 help,
-            } => {
-                assert_eq!(app, "");
-                Answer::Command(name.into(), arguments.into(), help.into())
-            }
+            } => Answer::Command([app, name, arguments, help].map(Into::into)),
+            Reply::Started => Answer::Started,
             Reply::Output { at, text } => {
                 Answer::Output(at, String::from_utf8(text.to_vec()).unwrap())
             }
             Reply::Ended { length, problem } => Answer::Ended(length, problem.map(Into::into)),
             Reply::Refused(why) => Answer::Refused(why),
+            other => panic!("only a shell with signatures sends {other:?}"),
         });
     }
     found
@@ -197,6 +264,8 @@ fn answers(bytes: &[u8]) -> Vec<Answer> {
 /// The text of a command that worked, if nothing of it is missing.
 fn output(answers: &[Answer]) -> String {
     let (end, parts) = answers.split_last().unwrap();
+    let (start, parts) = parts.split_first().unwrap();
+    assert_eq!(*start, Answer::Started);
     let mut all = String::new();
     for part in parts {
         let Answer::Output(at, text) = part else {
@@ -216,14 +285,15 @@ const THREADS: &str = " #  NAME              PRIORITY  STATE    MOST STACK USED
 ";
 const HELP: &str = "\
 crashes                      Shows what the last crashes left behind
-help                         Lists the commands
+help [app]                   Lists the commands, all or those of one app
+power                        Says how it sleeps, and what keeps it awake
 priority <thread> <1 to 30>  Changes the priority of a thread, until the restart
 restart                      Switches the outputs off, and restarts
 threads                      Lists the threads, and how deep their stacks went
 uptime                       Says how long the device has run
 version                      Says which version runs, and if it is on trial
 ";
-const COUNT: u8 = 7;
+const COUNT: u8 = 8;
 
 #[test]
 fn a_program_on_the_computer_runs_commands() {
@@ -235,8 +305,10 @@ fn a_program_on_the_computer_runs_commands() {
     let mut names = Vec::new();
     for command in 0..COUNT {
         match &device.ask(2, Request::List { command })[..] {
-            [Answer::Command(name, arguments, help)] => {
-                names.push(format!("{name:<8} {arguments:<18}  {help}\n"));
+            [Answer::Command([app, name, arguments, help])] => {
+                assert_eq!(app, "");
+                let call = format!("{name} {arguments}");
+                names.push(format!("{call:<27}  {help}\n"));
             }
             other => panic!("{other:?}"),
         }
@@ -255,11 +327,11 @@ fn a_program_on_the_computer_runs_commands() {
     assert_eq!(output(&device.run(6, "version")), "lamp 0.3.0, on trial\n");
     device.chip.version = None;
     let problem = "flash does not say which version this is";
-    let failed = [Answer::Ended(0, Some(problem.into()))];
+    let failed = [Answer::Started, Answer::Ended(0, Some(problem.into()))];
     assert_eq!(device.run(7, "version"), failed);
     // Its end can be asked for again too.
     device.chip.version = Some(([0, 3, 0], State::Confirmed));
-    assert_eq!(device.run(7, "version"), failed);
+    assert_eq!(device.run(7, "version"), failed[1..]);
 }
 
 #[test]
@@ -278,6 +350,72 @@ fn uptime_leaves_out_what_is_zero_in_front() {
         let mut device = Running::opened();
         device.chip.uptime = seconds * 1_000_000 + 999_999;
         assert_eq!(output(&device.run(2, "uptime")), text);
+    }
+}
+
+#[test]
+fn power_says_how_it_sleeps_and_what_keeps_it_awake() {
+    let mut device = Running::opened();
+    device.chip.uptime = 125_000_000;
+    let none = "sleep      never. auris.toml has no [services.sleep]\n";
+    assert_eq!(output(&device.run(1, "power")), none);
+
+    let light = |broken| Sleep::Light {
+        times: 1204,
+        by_pins: 3,
+        slept: 61_000_000,
+        latest: 1_045,
+        margin: 1_450,
+        broken,
+    };
+    device.chip.sleep = Some(light(false));
+    assert_eq!(
+        output(&device.run(2, "power")),
+        "sleep      light, while all threads wait
+slept      1 min 1 s of 2 min 5 s, 1204 times
+woken by   a pin 3 times, otherwise the time
+deadlines  at most 1.045 ms late. It wakes 1.450 ms before them
+awake for  nothing
+"
+    );
+    device.chip.locks = vec![
+        ("calibration", 14_900, 120_000),
+        ("a\x1b[2Jb", 2_100, 1_500),
+        ("radio", 0, 0),
+    ];
+    device.chip.sleep = Some(light(true));
+    assert_eq!(
+        output(&device.run(3, "power")),
+        "sleep      light, but the chip did not fall asleep, so it stays awake
+awake for  calibration, 14 s of 120 s
+awake for  a [2Jb, 2 s of 2 s, TOO LONG
+awake for  radio
+"
+    );
+
+    device.chip.locks.clear();
+    for (every, woken, text) in [
+        (
+            900_000_000,
+            Some((true, 0)),
+            ", and wakes every 15 min 0 s\nwoken by   the time\n",
+        ),
+        (
+            0,
+            Some((true, 1 << 4 | 1 << 39)),
+            "\nwoken by   GPIO 4 39\n",
+        ),
+        (0, None, "\nwoken by   nothing, this start is no wake-up\n"),
+    ] {
+        device.chip.sleep = Some(Sleep::Deep { every, woken });
+        let expected =
+            format!("sleep      deep, when the program asks for it{text}awake for  nothing\n");
+        assert_eq!(output(&device.run(4, "power")), expected);
+        device = {
+            let mut next = Running::opened();
+            next.chip.uptime = 0;
+            next
+        };
     }
 }
 
@@ -331,7 +469,7 @@ fn restart_happens_once() {
     assert_eq!(device.chip.done, [Done::Stop, Done::Restart]);
 }
 
-/// All of the reply is out before the restart, and nothing before the outputs are off.
+/// All of the output is out before the restart, and none before the outputs are off.
 #[test]
 fn the_reply_goes_out_between_the_stop_and_the_restart() {
     use std::{cell::RefCell, rc::Rc};
@@ -361,7 +499,7 @@ fn the_reply_goes_out_between_the_stop_and_the_restart() {
     }
     let log = Rc::new(RefCell::new(Vec::new()));
     let mut chip = Noting(Running::new().chip, log.clone());
-    let (mut shell, mut reader) = (Shell::new("lamp"), Reader::<BUFFER>::new());
+    let (mut shell, mut reader) = (Shell::new("lamp", NONE), Reader::<BUFFER>::new());
     let line = "restart";
     let bytes = [
         frame(1, Request::Open { session: 1 }),
@@ -369,11 +507,16 @@ fn the_reply_goes_out_between_the_stop_and_the_restart() {
     ];
     for byte in bytes.concat() {
         if let Some(input) = reader.take(byte) {
-            shell.take(&input, &mut chip, &mut |_| log.borrow_mut().push("sent"));
+            shell.take(&input, &Program::default(), &mut chip, &mut |_| {
+                log.borrow_mut().push("sent")
+            });
         }
     }
-    // The answer to Open. Then the output, and the end.
-    assert_eq!(*log.borrow(), ["sent", "off", "sent", "sent", "restart"]);
+    // The answer to Open, and that the command has started. Then the output, and the end.
+    assert_eq!(
+        *log.borrow(),
+        ["sent", "sent", "off", "sent", "sent", "restart"]
+    );
 }
 
 #[test]
@@ -387,7 +530,7 @@ fn restart_is_refused_unless_the_version_is_confirmed() {
         device.chip.version = version;
         let answer = device.run(2, "restart");
         assert!(
-            matches!(&answer[..], [Answer::Ended(0, Some(why))] if why.contains("trial")),
+            matches!(&answer[..], [Answer::Started, Answer::Ended(0, Some(why))] if why.contains("trial")),
             "{answer:?}"
         );
         let text = device.type_in("\rrestart\r");
@@ -407,7 +550,7 @@ fn priority_changes_only_threads_of_the_program() {
     for (line, word) in [("priority 2 5", "system"), ("priority 255 5", "no thread")] {
         let answer = device.run(device.chip.done.len() as u16 + 10, line);
         assert!(
-            matches!(&answer[..], [Answer::Ended(0, Some(why))] if why.contains(word)),
+            matches!(&answer[..], [Answer::Started, Answer::Ended(0, Some(why))] if why.contains(word)),
             "{answer:?}"
         );
         device = Running::opened();
@@ -627,8 +770,7 @@ fn a_line_that_is_not_whole_does_not_run() {
 
     // The driver lost something in the middle.
     device.type_in("rm thr");
-    let cut = device.reader.lost().unwrap();
-    device.shell.take(&cut, &mut device.chip, &mut |_| ());
+    device.take_cut();
     assert_eq!(device.type_in("eads\r"), "");
     device.reader.quiet();
     let text = device.type_in("threads\r");
@@ -643,8 +785,7 @@ fn a_line_that_is_not_whole_does_not_run() {
 fn a_line_that_lost_its_start_does_not_run() {
     let zero = |device: &mut Running| _ = device.send(b"\0heater");
     let lost = |device: &mut Running| {
-        let cut = device.reader.lost().unwrap();
-        device.shell.take(&cut, &mut device.chip, &mut |_| ());
+        device.take_cut();
         device.type_in("x");
     };
     for lose in [&zero as &dyn Fn(&mut Running), &lost] {
@@ -765,6 +906,9 @@ fn messages_come_back_and_only_whole_ones() {
                 146 => (3..=115).contains(&length),
                 147 => length == 3,
                 148 => length == 1,
+                149 => length == 1,
+                150 => length == 0,
+                151 => (50..=81).contains(&length),
                 _ => false,
             };
             assert_eq!(Reply::read(&frame).is_some(), is_reply, "{kind}, {length}");
@@ -784,15 +928,358 @@ fn the_longest_frame_fits_into_the_send_buffer() {
 #[test]
 #[should_panic(expected = "1 to 32 visible ASCII characters")]
 fn a_name_that_does_not_fit_is_refused() {
-    Shell::new("a name that has more than 32 characters");
+    Shell::new("a name that has more than 32 characters", NONE);
 }
 
 #[test]
 fn a_mark_is_found() {
-    let mark = b"\x01AurisShell\x01\x01";
-    let image = |parts: &[&[u8]]| auris_shell::is_in_image(&parts.concat());
-    assert!(image(&[b"code", mark, b"more"]));
-    // Also at both ends, and with a kind that does not exist yet.
-    assert!(image(&[mark]) && image(&[b"code", &mark[..12]]));
-    assert!(!image(&[b"code", &mark[..11], b"more"]) && !image(&[]));
+    use auris_shell::Kind;
+    let kind = |parts: &[&[u8]]| kind_in_image(&parts.concat());
+    let mark = |kind: u8| [&b"\x01AurisShell\x01"[..], &[kind]].concat();
+    let [open, signed, without_key] = [1, 2, 3].map(mark);
+    assert_eq!(kind(&[b"code", &open, b"more"]), Some(Kind::Open));
+    assert_eq!(kind(&[b"code", &signed]), Some(Kind::Signed));
+    assert_eq!(kind(&[&without_key]), Some(Kind::WithoutKey));
+    // A kind that does not exist yet, and a mark at the very end.
+    for unknown in [0, 4, 255] {
+        assert_eq!(kind(&[&mark(unknown), b"more"]), Some(Kind::Open));
+    }
+    assert_eq!(kind(&[b"code", &open[..12]]), Some(Kind::Open));
+    assert_eq!(kind(&[b"code", &open[..11], b"more"]), None);
+    assert_eq!(kind(&[]), None);
+    // The most open one counts, in any order.
+    for (one, other, expected) in [
+        (&open, &signed, Kind::Open),
+        (&open, &without_key, Kind::Open),
+        (&signed, &without_key, Kind::WithoutKey),
+        (&signed, &signed, Kind::Signed),
+    ] {
+        assert_eq!(kind(&[one, b"code", other]), Some(expected));
+        assert_eq!(kind(&[other, b"code", one]), Some(expected));
+    }
+}
+
+/// Notes that it ran, with its arguments, and says so.
+fn note(cx: &dyn Any, call: String, arguments: Arguments) -> Option<auris_shell::Result> {
+    let out = arguments.end()?;
+    let worked = writeln!(out, "{call}");
+    let program = cx.downcast_ref::<Program>().unwrap();
+    program.0.borrow_mut().push(call);
+    Some(worked.map_err(Into::into))
+}
+
+const fn command(
+    name: &'static str,
+    arguments: &'static str,
+    run: fn(&dyn Any, Arguments) -> Option<auris_shell::Result>,
+) -> Command {
+    Command::new(name, arguments, "Helps", run)
+}
+
+/// Each type that a command can take, with a number of its own in the name.
+const TYPES: App = App::whole_program(&[
+    command("u8", "<n>", |cx, mut a| {
+        note(cx, format!("{:?}", a.take::<u8>()?), a)
+    }),
+    command("u64", "<n>", |cx, mut a| {
+        note(cx, format!("{:?}", a.take::<u64>()?), a)
+    }),
+    command("i8", "<n>", |cx, mut a| {
+        note(cx, format!("{:?}", a.take::<i8>()?), a)
+    }),
+    command("i64", "<n>", |cx, mut a| {
+        note(cx, format!("{:?}", a.take::<i64>()?), a)
+    }),
+    command("bool", "<b>", |cx, mut a| {
+        note(cx, format!("{:?}", a.take::<bool>()?), a)
+    }),
+    command("text", "<t>", |cx, mut a| {
+        note(cx, format!("{:?}", a.take::<&str>()?), a)
+    }),
+    command("three", "<n> <t> <b>", |cx, mut a| {
+        let all = (a.take::<u16>()?, a.take::<&str>()?, a.take::<bool>()?);
+        note(cx, format!("{all:?}"), a)
+    }),
+]);
+
+#[test]
+fn arguments_have_to_be_exact() {
+    let good = [
+        ("u8 0", "0"),
+        ("u8 255", "255"),
+        ("u8   007 ", "7"),
+        ("u64 18446744073709551615", "18446744073709551615"),
+        ("i8 -128", "-128"),
+        ("i8 127", "127"),
+        ("i64 -9223372036854775808", "-9223372036854775808"),
+        ("bool true", "true"),
+        ("bool false", "false"),
+        ("text a", "\"a\""),
+        ("text \"two  words\"", "\"two  words\""),
+        ("text \"\"", "\"\""),
+        ("text it's", "\"it's\""),
+        ("three 65535 \"a b\" true", "(65535, \"a b\", true)"),
+    ];
+    let bad = [
+        "u8",
+        "u8 256",
+        "u8 -1",
+        "u8 -0",
+        "u8 +1",
+        "u8 0x1",
+        "u8 1.0",
+        "u8 1 2",
+        "u8 \"1\"",
+        "u8 -",
+        "u64 18446744073709551616",
+        "u64 99999999999999999999999999",
+        "i8 128",
+        "i8 -129",
+        "i8 -",
+        "i8 --1",
+        "i64 9223372036854775808",
+        "i64 -9223372036854775809",
+        "bool 1",
+        "bool True",
+        "bool \"true\"",
+        "text",
+        "text two words",
+        "text \"no end",
+        "text \"",
+        "text \"a\"b",
+        "text a\"b\"",
+        "text a\"",
+        "text \"a\"\"b\"",
+        "three 1 a",
+        "three 1 true",
+        "three a 1 true",
+        "three 1 a true b",
+        "three 1 \"a true",
+    ];
+    const ALL: &Commands = &Commands::new(&[&TYPES]);
+    let mut device = Running::with(ALL);
+    device.ask(1, Request::Open { session: 1 });
+    for (number, (line, value)) in (2..).zip(good) {
+        assert_eq!(output(&device.run(number, line)), format!("{value}\n"));
+    }
+    let ran = device.program.0.borrow().len();
+    assert_eq!(ran, good.len());
+    for line in bad {
+        // Nothing says that it has started, and the number is not used up.
+        let refused = [Answer::Refused(Refusal::Arguments)];
+        assert_eq!(device.run(100, line), refused, "{line}");
+        let text = device.type_in(&format!("\r{line}\r"));
+        assert!(text.contains("does not take these arguments"), "{text}");
+        // The last frame closed it.
+        assert!(text.ends_with("lamp> "), "{text}");
+    }
+    assert_eq!(device.program.0.borrow().len(), ran);
+}
+
+const LIGHTS: App = App::new(
+    "lights",
+    &[
+        command("level", "<percent>", |cx, mut a| {
+            note(cx, format!("lights at {}", a.take::<u8>()?), a)
+        }),
+        command("restart", "", |cx, a| note(cx, "lights again".into(), a)),
+    ],
+);
+const HEATER: App = App::new(
+    "heater",
+    &[
+        command("level", "<degrees>", |cx, mut a| {
+            note(cx, format!("heater at {}", a.take::<u8>()?), a)
+        }),
+        command("off", "", |_, a| {
+            a.end()?;
+            Some(Err("it is off \u{e9}\x1b already".into()))
+        }),
+    ],
+);
+const APPS: &Commands = &Commands::new(&[&LIGHTS, &HEATER]);
+
+#[test]
+fn each_app_has_its_own_commands() {
+    let mut device = Running::with(APPS);
+    assert_eq!(
+        device.ask(1, Request::Open { session: 1 }),
+        [Answer::Opened(
+            1,
+            State::Confirmed,
+            COUNT + 4,
+            "lamp".into()
+        )]
+    );
+    let mut listed = Vec::new();
+    for command in COUNT..COUNT + 4 {
+        match &device.ask(2, Request::List { command })[..] {
+            [Answer::Command([app, name, arguments, _])] => {
+                listed.push(format!("{app} {name} {arguments}"));
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    let expected = [
+        "lights level <percent>",
+        "lights restart ",
+        "heater level <degrees>",
+        "heater off ",
+    ];
+    assert_eq!(listed, expected);
+    let none = [Answer::Refused(Refusal::Unknown)];
+    let command = COUNT + 4;
+    assert_eq!(device.ask(2, Request::List { command }), none);
+    assert_eq!(device.ask(2, Request::List { command: 255 }), none);
+
+    assert_eq!(output(&device.run(3, "lights level 40")), "lights at 40\n");
+    assert_eq!(output(&device.run(4, "heater  level 60")), "heater at 60\n");
+    // Not the one that restarts the device.
+    assert_eq!(output(&device.run(5, "lights restart")), "lights again\n");
+    assert_eq!(device.chip.done, []);
+    // The same number runs nothing again, also for a command of the program.
+    device.run(5, "lights restart");
+    assert_eq!(device.program.0.borrow().len(), 3);
+    for (line, why) in [
+        ("level 40", Refusal::Unknown),
+        ("lights", Refusal::Unknown),
+        ("lights off", Refusal::Unknown),
+        ("lights threads", Refusal::Unknown),
+        ("Lights level 40", Refusal::Unknown),
+        ("lights level", Refusal::Arguments),
+        ("lights level 40 1", Refusal::Arguments),
+        ("lights lights level 40", Refusal::Unknown),
+        ("help level", Refusal::Arguments),
+        ("help lights level", Refusal::Arguments),
+    ] {
+        assert_eq!(device.run(9, line), [Answer::Refused(why)], "{line}");
+    }
+    assert_eq!(device.program.0.borrow().len(), 3);
+
+    let apps = "\
+lights level <percent>       Helps
+lights restart               Helps
+heater level <degrees>       Helps
+heater off                   Helps
+";
+    assert_eq!(output(&device.run(10, "help")), format!("{HELP}{apps}"));
+    let heater = "\
+level <degrees>              Helps
+off                          Helps
+";
+    assert_eq!(output(&device.run(11, "help heater")), heater);
+
+    let text = device.type_in("\rheater level 7\r");
+    assert!(text.ends_with("level 7\r\nheater at 7\r\nlamp> "), "{text}");
+}
+
+/// The computer takes only visible characters there. With others, it would never hear of the end.
+#[test]
+fn a_problem_of_the_program_arrives_whatever_is_in_it() {
+    let mut device = Running::with(APPS);
+    device.ask(1, Request::Open { session: 1 });
+    let end = Answer::Ended(0, Some("it is off ??? already".into()));
+    assert_eq!(device.run(2, "heater off"), [Answer::Started, end]);
+
+    const LONG: &str = match str::from_utf8(&[b'x'; 500]) {
+        Ok(text) => text,
+        Err(_) => "",
+    };
+    let long = |_: &dyn Any, a: Arguments| a.end().map(|_| Err(LONG.into()));
+    let commands = Box::leak(Box::new([Command::new("long", "", "", long)]));
+    let app = Box::leak(Box::new(App::whole_program(commands)));
+    let mut device = Running::with(Box::leak(Box::new(Commands::new(Box::leak(Box::new([
+        &*app,
+    ]))))));
+    device.ask(1, Request::Open { session: 1 });
+    let end = Answer::Ended(0, Some("x".repeat(112)));
+    assert_eq!(device.run(2, "long"), [Answer::Started, end]);
+}
+
+#[test]
+fn a_program_that_is_one_app_has_its_commands_beside_the_built_in_ones() {
+    const ONE: App = App::whole_program(&[command("level", "<percent>", |cx, mut a| {
+        note(cx, format!("at {}", a.take::<u8>()?), a)
+    })]);
+    const ALL: &Commands = &Commands::new(&[&ONE]);
+    let mut device = Running::with(ALL);
+    device.ask(1, Request::Open { session: 1 });
+    assert_eq!(output(&device.run(2, "level 40")), "at 40\n");
+    assert!(output(&device.run(3, "help")).ends_with("\nlevel <percent>              Helps\n"));
+    let refused = [Answer::Refused(Refusal::Unknown)];
+    for line in ["\"\" level 40", "\"\""] {
+        assert_eq!(device.run(4, line), refused, "{line}");
+    }
+    let command = COUNT;
+    let [Answer::Command([app, name, ..])] = &device.ask(5, Request::List { command })[..] else {
+        panic!("no command");
+    };
+    assert_eq!((app.as_str(), name.as_str()), ("", "level"));
+}
+
+/// The longest description of a command, and as many commands as there can be. One place is left for `time`, which only
+/// a release can have.
+#[test]
+fn the_longest_list_arrives() {
+    let text = |length: usize| &*Box::leak("x".repeat(length).into_boxed_str());
+    let run = |_: &dyn Any, a: Arguments| a.end().map(|_| Ok(()));
+    let commands: Vec<_> = (0..254 - usize::from(COUNT))
+        .map(|number| {
+            let name = &*Box::leak(format!("command-{number:03}").into_boxed_str());
+            Command::new(name, text(40), text(MAX_COMMAND - 40 - name.len()), run)
+        })
+        .collect();
+    let app = Box::leak(Box::new(App::new(text(MAX_APP), commands.leak())));
+    let apps = Box::leak(Box::new([&*app]));
+    let mut device = Running::with(Box::leak(Box::new(Commands::new(apps))));
+    let opened = device.ask(1, Request::Open { session: 1 });
+    assert!(matches!(opened[..], [Answer::Opened(_, _, 254, _)]));
+    for command in COUNT..254 {
+        let answer = device.ask(2, Request::List { command });
+        let [Answer::Command([app, name, _, _])] = &answer[..] else {
+            panic!("{answer:?}");
+        };
+        assert_eq!(app, text(MAX_APP));
+        assert_eq!(*name, format!("command-{:03}", command - COUNT));
+    }
+}
+
+#[test]
+fn a_line_of_an_app_starts_with_its_name() {
+    for (text, expected) in [
+        ("it is dark", "lights: it is dark"),
+        ("one\ntwo", "lights: one\nlights: two"),
+        ("", "lights: "),
+    ] {
+        let named = auris_shell::Named("lights", format_args!("{text}")).to_string();
+        assert_eq!(named, expected);
+        let half = text.len() / 2;
+        let (a, b) = text.split_at(half);
+        let named = auris_shell::Named("lights", format_args!("{a}{b}")).to_string();
+        assert_eq!(named, expected);
+    }
+}
+
+#[test]
+fn power_says_when_the_device_sleeps_by_itself() {
+    let mut text = String::new();
+    auris_shell::unused(&mut text, None, true, 0, LastUse::Other("the cable")).unwrap();
+    auris_shell::unused(&mut text, Some(300_000), true, 130_900, LastUse::Pin(32)).unwrap();
+    auris_shell::unused(
+        &mut text,
+        Some(86_400_000),
+        false,
+        90_061_000,
+        LastUse::Other("the program"),
+    )
+    .unwrap();
+    assert_eq!(
+        text,
+        "last use   0 s ago, the cable
+by itself  light, after 5 min 0 s without use
+last use   2 min 10 s ago, GPIO 32
+by itself  deep, after 1 d 0 h 0 min 0 s without use
+last use   1 d 1 h 1 min 1 s ago, the program
+"
+    );
 }
