@@ -100,7 +100,7 @@ this command does not take these arguments. Type help to see them
 
 The compiler refuses a name twice and the name of a built-in command. It warns about a command that no list has.
 
-**A command runs in the thread of the shell,** and on [its stack](#stack), which has room for about 1.5 KiB of yours. It may block, and the shell answers nobody until it has ended. It hands its work to another thread with an [atomic, a `Mutex` or a `Queue`](../kernel/reference/index.md), as any thread does.
+**A command runs in the thread of the shell,** and on [its stack](#stack), which has room for about 1.5 KiB of yours. It may block, and the shell answers nobody until it has ended. A device with [sleep](light-sleep.md#what-keeps-it-awake) stays awake until then. It hands its work to another thread with an [atomic, a `Mutex` or a `Queue`](../kernel/reference/index.md), as any thread does.
 
 ## Several apps in one program
 

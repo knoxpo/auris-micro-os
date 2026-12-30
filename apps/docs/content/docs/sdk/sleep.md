@@ -78,7 +78,7 @@ A button has to be on one of these pins: 4, 13, 14, 25 to 27, 32 to 36 or 39. **
 | `Radio` | The radio is on |
 | `NoWakeUp` | Nothing would ever wake it |
 | `NoTime` | [Nothing but a time of day](sleep-schedules.md#if-the-time-is-not-known) would wake it, and the device does not know the time. With a button that wakes it, or with `wake_every`, it sleeps |
-| `Lock` | A [wake lock](light-sleep.md#wake-locks) is held, and this is its name. `cable` means that something came over the cable in the last 30 seconds, and `i2c`, `spi`, `1-wire` and `pulse` that a transfer or a measurement goes on. `uart` means that the last bytes are still being sent. If a lock is held for longer than its time, the device also prints a warning, once |
+| `Lock` | A [wake lock](light-sleep.md#wake-locks) is held, and this is its name. `cable` means that something came over the cable in the last 30 seconds, `command` that a command of the shell runs, and `i2c`, `spi`, `1-wire` and `pulse` that a transfer or a measurement goes on. `uart` means that the last bytes are still being sent. If a lock is held for longer than its time, the device also prints a warning, once |
 | `Emulator` | The emulator cannot sleep |
 
 So a sensor that is awake for 2 seconds stays awake a little longer once, after an update. The supervisor goes on watching all threads meanwhile.
@@ -143,9 +143,9 @@ In deep sleep only the slow clock inside the chip counts. Auris counts it agains
 |---|---|
 | The rules for steps, kept data, pins and settings | Tests on the computer. Each byte of a kept value was damaged once |
 | A wake-up by time, the kept data, a missed step, a trial, an update, a write to flash, and a program that is damaged while the device sleeps | In the emulator, with a restart in place of sleep |
-| The same with real sleep, 200 wake-ups in a row, both levels of a wake-up pin, an output that keeps its level, off, and coming back by the reset line | On the ESP32, with `scripts/sleep_test.sh board`. A resistor inside the chip plays the button |
+| The same with real sleep, 200 wake-ups in a row, both levels of a wake-up pin, an output that still has its level after waking, off, and coming back by the reset line | On the ESP32, with `scripts/sleep_test.sh board`. A resistor inside the chip plays the button |
 | `auris flash` while the device sleeps | On the ESP32. It worked each time, but sometimes only at its second try, which it makes by itself |
-| **A finger on a button, a whole night, signed start at a wake-up, random numbers after a wake-up** | **Not tested** |
+| **A finger on a button, the level of an output during sleep, a whole night, signed start at a wake-up, random numbers after a wake-up** | **Not tested** |
 | Current | Not measured. It needs a meter |
 
 A device can also sleep [by itself](sleep-schedules.md), after a time without use or at a time of day. The [reference](reference/sleep.md) has every call.

@@ -86,8 +86,8 @@ pub enum StaysAwake {
     Radio,
     /// The emulator cannot sleep.
     Emulator,
-    /// This lock is held: one of [`stay_awake`], or one of the system. `i2c` is a transfer, and `cable` means
-    /// that something came over the cable during the last 30 seconds.
+    /// This lock is held: one of [`stay_awake`], or one of the system. `i2c` is a transfer, `cable` means that
+    /// something came over the cable during the last 30 seconds, and `command` that a command of the shell runs.
     Lock(&'static str),
 }
 

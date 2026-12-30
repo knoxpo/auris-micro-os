@@ -65,7 +65,7 @@ The clock of the system stands still in light sleep. A second, slower clock goes
 
 The slow clock changes with the temperature. It is counted against the crystal every 10 seconds. On the ESP32, the clock of the device was less than 0.1 seconds off after 10 minutes, compared with the computer. In the first seconds it was worse, about 0.3 %, because the chip was still warm.
 
-**A deadline can be late.** The chip needs time to wake. Auris measures how long that takes and wakes it that much earlier. It begins with 3 ms and learns with each sleep. On the ESP32 it came down to 1.9 ms, and no deadline was more than 0.02 ms late. If it was late all the same, `auris inspect power` shows the longest delay.
+**A deadline can be late.** The chip needs time to wake. Auris measures how long that takes and wakes it that much earlier. It begins with 3 ms and learns with each sleep. On the ESP32 it came down to 1.9 ms, and no deadline was more than 0.02 ms late by its own clock. By another clock, a wait is also as wrong as the clock of the device is. If it was late all the same, `auris inspect power` shows the longest delay.
 
 ## What keeps it awake
 
@@ -77,7 +77,8 @@ The slow clock changes with the temperature. It is counted against the crystal e
 | A UART port of the board | As long as the program has it and it receives. What comes in light sleep would be lost. A port that only sends, until its last byte is out |
 | A PWM output | As long as its duty is above 0. Its clock stops in light sleep |
 | A write to flash | Until it is done |
-| Something that came over the cable | 30 seconds. After a command of the shell, 30 seconds from its end |
+| Something that came over the cable | 30 seconds |
+| A command of the shell | Until it ends, and 30 seconds after that. If it runs for more than 30 seconds, the device prints the same warning as for [a wake lock](#wake-locks), with the name `command` |
 | An update | 30 seconds after its last message, and until its restart |
 | The radio | As long as it is on |
 
@@ -125,7 +126,7 @@ A program without the table holds nothing of it.
 | | |
 |---|---|
 | The rules for deadlines, the clock, the margin and the locks | Tests on the computer |
-| 60 waits of different lengths, the clock against the slow clock, locks, the warning, an interrupt in the middle of a sleep, the supervisor, a trial, and `auris inspect power` | In the emulator, with waiting in place of sleep. The clock stands still there too |
+| 60 waits of different lengths, the clock against the slow clock, locks, the warning, a command that takes too long, an interrupt in the middle of a sleep, the supervisor, a trial, and `auris inspect power` | In the emulator, with waiting in place of sleep. The clock stands still there too |
 | The same with real sleep, the clock against that of the computer for 10 minutes, a button, waking over the cable, a thread that does not check in, and a system that hangs | On the ESP32, with `scripts/light_sleep_test.sh board`. A resistor inside the chip plays the button |
 | **A whole night, another chip, warm and cold places** | **Not tested** |
 | Current | Not measured. It needs a meter |

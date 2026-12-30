@@ -523,7 +523,7 @@ trial, `shell` during a session, and `bluetooth` in phase 6.
 
 **Built** are `update`, `storage` and `trial`, as the errors `Update`, `Flash` and `Trial` of `sleep::now`, and
 `stay_awake` with room for 8. The system has room for 8 more, which `i2c`, `spi`, `1-wire` and `pulse` use. In place of `shell`
-there is `cable`, while a command runs and for 30 seconds after anything came over the cable, also for `auris inspect power` itself. Light
+there are `command`, while a command runs, and `cable`, for 30 seconds after anything came over the cable, also for `auris inspect power` itself. Light
 sleep takes no notice of `trial`, because it needs no new start. An update holds for
 30 seconds after its last message, and until its restart. `storage` covers one write or erase, and not a change
 that takes several. For the data, sleep between two of them is the same as a power cut, which settings and
@@ -658,7 +658,7 @@ seconds, and sleep again, with `wake_every`.
 
 Deep sleep was written before step 1 has run, because no board was free for it. What step 1 has to find out is in
 the test programs of the other steps instead. [The results](../benchmarks/sleep-esp32.txt) have the times, the slow
-clock over minutes, what survives, the cable, and a held pin. The night is still open, and so is whether the pins of the start are read again. The code takes the careful
+clock over minutes, what survives, the cable, and a pin that still had its level after waking. Its level during sleep was not looked at. The night is still open, and so is whether the pins of the start are read again. The code takes the careful
 side: pins of the start are refused, and the clock is counted anew before each sleep.
 
 Step 2 needs no sleep, and it gives every program the time of day. Light

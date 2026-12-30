@@ -19,7 +19,7 @@ use auris::{
 use auris_chip_esp32::{
     cpu,
     interrupt::Source,
-    pin::{Pin, Pull},
+    pin::{Edge, Pin, Pull},
     pwm::Pwm,
     reset::{self, Reset},
     second_timer, sleep as chip, timer,
@@ -59,7 +59,15 @@ fn heart(cx: ThreadCx) -> ! {
 #[auris::thread(priority = 2, stack = shell::STACK)]
 fn console(cx: ThreadCx) -> ! {
     const ACCESS: Access = Access::new("light-sleep-test", &[]);
-    shell::over_cable(cx, &ACCESS, shell::commands![])
+    shell::over_cable(cx, &ACCESS, shell::commands![wait])
+}
+
+/// Takes longer than a command should
+#[auris::command]
+fn wait(cx: &ThreadCx, _out: &mut shell::Out) -> shell::Result {
+    cx.sleep(Duration::from_millis(40_000));
+    println!("the command ends");
+    Ok(())
 }
 
 static HANGS: AtomicBool = AtomicBool::new(false);
@@ -215,6 +223,19 @@ fn drivers(cx: &ThreadCx) {
     check(
         !is_named("pwm") && sleeps(),
         "it sleeps without the PWM output",
+    );
+
+    if PRETENDED {
+        println!("skip a pin that watches for edges: the emulator has no interrupts of pins");
+        return;
+    }
+    FREE[1].watch(Some(Edge::Both));
+    let named = is_named("edges");
+    check(named && !sleeps(), "no sleep while a pin watches for edges");
+    FREE[1].watch(None);
+    check(
+        !is_named("edges") && sleeps(),
+        "it sleeps without the edges",
     );
 }
 

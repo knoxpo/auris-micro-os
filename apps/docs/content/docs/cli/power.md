@@ -20,6 +20,7 @@ slept      12 s of 15 s, 464 times
 woken by   a pin 21 times, otherwise the time
 deadlines  at most 0.000 ms late. It wakes 0.300 ms before them
 awake for  calibration, 14 s of 120 s
+awake for  command, 0 s of 30 s
 awake for  cable, 0 s of 30 s
 ```
 
@@ -30,9 +31,9 @@ The numbers of this example are from the emulator, where nothing takes time to w
 | `slept` | How long since the start, and how often |
 | `woken by` | How many sleeps a pin ended. All others ended by a deadline, or after 10 seconds to count the clock |
 | `deadlines` | The longest that a deadline had to wait for the chip to wake, and how early the chip wakes now |
-| `awake for` | One line for each wake lock, with how long it is held and how long it should be at most. `TOO LONG` is behind one that passed that. `uart` and `pwm` are [drivers that light sleep would stop](../sdk/light-sleep.md#what-keeps-it-awake), and have no time. `nothing` means that the device sleeps in its next pause |
+| `awake for` | One line for each wake lock, with how long it is held and how long it should be at most. `TOO LONG` is behind one that passed that. `uart` and `pwm` are [drivers that light sleep would stop](../sdk/light-sleep.md#what-keeps-it-awake), and have no time. `edges` is a pin that watches for edges with [code of your own](../sdk/light-sleep.md#what-keeps-it-awake). `nothing` means that the device sleeps in its next pause |
 
-**The question itself is something on the cable,** so it keeps the device awake for 30 seconds, and the line `cable` shows that.
+**The question itself is something on the cable,** so it keeps the device awake for 30 seconds, and the line `cable` shows that. It is also a command of the shell, and the line `command` stands for itself.
 
 A program that sleeps shows the last use too, and what is [set for sleep by itself](../sdk/sleep-schedules.md):
 

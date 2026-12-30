@@ -88,7 +88,7 @@ mod kind {
             #[cfg(feature = "clock")]
             self.asks.take(cx, input);
             #[cfg(feature = "sleep")]
-            crate::sleep::note_command();
+            let _awake = crate::sleep::command();
             let stopped = Cell::new(false);
             let mut chip = Chip {
                 cx,
@@ -149,7 +149,7 @@ mod kind {
         #[inline(never)]
         pub fn take(&mut self, cx: &ThreadCx, input: &Input) {
             #[cfg(feature = "sleep")]
-            crate::sleep::note_command();
+            let _awake = crate::sleep::command();
             let stopped = Cell::new(false);
             let mut chip = Locked {
                 chip: Chip {

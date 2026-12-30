@@ -121,10 +121,11 @@ pub(crate) fn note_cable() {
     itself::used(itself::By::Cable);
 }
 
-/// The shell runs a command now, and that can take longer than the time after an input. [`note_cable`] ends it.
+/// Hold it while the shell runs a command. That can take longer than the time after an input, and a command that
+/// never ends gets a warning, as every lock.
 #[cfg(all(feature = "shell", not(feature = "shell-off")))]
-pub(crate) fn note_command() {
-    CABLE_UNTIL.store(u32::MAX, Relaxed);
+pub(crate) fn command() -> awake::Awake {
+    awake::Awake::for_system("command", AFTER_CABLE_SECONDS * 1000)
 }
 
 /// Whether a lock holds the device awake.
@@ -176,15 +177,18 @@ pub fn locks(each: &mut dyn FnMut(&str, u32, u32)) {
         ("update", &UPDATE_UNTIL, 30_000),
         ("cable", &CABLE_UNTIL, AFTER_CABLE_SECONDS * 1000),
     ] {
-        // The end of a command that runs is not known.
-        let left = until.load(Relaxed).saturating_sub(seconds());
-        let left = left.saturating_mul(1000);
+        let left = until.load(Relaxed).saturating_sub(seconds()) * 1000;
         if left != 0 {
-            each(name, after.max(left) - left, after);
+            each(name, after - left, after);
         }
     }
     for name in drivers(settings().light).into_iter().flatten() {
         each(name, 0, 0);
+    }
+    // Sleep would miss them.
+    #[cfg(feature = "light-sleep")]
+    if settings().light && auris_chip_esp32::pin::any_edges() {
+        each("edges", 0, 0);
     }
     if radio::is_on() {
         each("radio", 0, 0);

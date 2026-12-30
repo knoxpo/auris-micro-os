@@ -142,13 +142,31 @@ def inspect(device):
     return code, out
 
 
+def long_command(device, count):
+    """A command that takes 40 s. The device stays awake meanwhile, and says why."""
+    device.let_go()
+    # `auris` does not wait for its end.
+    run("shell", "wait", "--timeout", "3", "--port", device.port)
+    device.take_back()
+    lines = watch(device, count * 5 + 60, after(count))
+    text = text_of(lines)
+    without_crashes("a long command", text)
+    check(text.count("the wake lock command is held for more than its 30000 ms") == 1,
+          "a command that takes too long is named, once")
+    end = next((place for place, (_, line) in enumerate(lines) if "the command ends" in line), 0)
+    ups = clocks(lines[:end])
+    check(len(ups) > 1 and ups[0][1][1] == ups[-1][1][1], "it does not sleep while a command runs")
+    ups = clocks(lines[end:])
+    check(bool(ups) and ups[-1][1][1] > ups[0][1][1], "it sleeps again after the command")
+
+
 def tests(device):
     lines = watch(device, 300, lambda line: "sleep tests done" in line)
     text = text_of(lines)
     without_crashes("tests", text)
     check("light sleep tests done, all passed" in text, "every step passed")
     check(text.count("is held for more than") == 1, "one lock was held for too long, and the warning came once")
-    check(text.count("skip ") == (1 if real else 2), "only the steps that cannot work here were skipped")
+    check(text.count("skip ") == (1 if real else 3), "only the steps that cannot work here were skipped")
     return lines
 
 
@@ -240,6 +258,9 @@ if real:
     ups = clocks(lines)
     check(bool(ups) and last is not None and ups[-1][1][2] > last[2], "the cable ended a sleep")
     check(bool(ups) and ups[-1][1][1] > ups[0][1][1], "it sleeps again after 30 s")
+    # In a night, the lines are too far apart.
+    if each == 5:
+        long_command(device, 17)
     device.end()
     trial(Board)
     hang()
@@ -267,6 +288,7 @@ else:
     check(bool(ups) and ups[-1][1][1] == ups[-2][1][1], "it does not sleep in the time after the question")
     ups = clocks(watch(device, 300, after(7)))
     check(bool(ups) and ups[-1][1][1] > ups[0][1][1], "it sleeps again after 30 s")
+    long_command(device, 17)
     device.end()
 
     trial(Emulator)
