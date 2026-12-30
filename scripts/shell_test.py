@@ -697,6 +697,9 @@ def signed_time():
 
 
 def without_clock():
+    # Or `pretends` would find the line of the program before.
+    global everything
+    everything = b""
     device.open(reset=True)
     start = listen(120, lambda data: ms(data) > 0)
     check("a release without a clock: the program runs", ms(start) > 0, start)
