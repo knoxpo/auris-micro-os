@@ -133,6 +133,7 @@ Your program does the storing:
 2. **After `Event::Paired`**, `phone.key()` gives the key. Store its 47 bytes of `key.to_bytes()`.
 3. **When it is stored**, read all keys again and call `know` with them. Only now is the phone remembered. If the power goes before, it has to pair again.
 4. **`Event::Known(place)`** says that a phone has come back.
+5. **After an update that moves values**, `phone.key()` gives another key for this phone, once the phone has confirmed that it heard of the [new layout](#when-you-change-the-values). No event says when, so ask again later, for example after a write. If `key.to_bytes()` differs from what you stored, store it and call `know`, as above. Until then, the phone is told on each connection.
 
 To forget a phone, erase its key, call `know` with the others, and drop its `Phone` if it is connected.
 
@@ -142,7 +143,7 @@ To forget a phone, erase its key, call `know` with the others, and drop its `Pho
 - **Store each phone as one record**, so that a power cut leaves all of it or nothing.
 - `phone.key()` can fail. `NotKept` means that the phone does not want to be remembered, or that all places are taken. `Taken { place, key }` means that a phone with this address is known, and this one has not used its key. It may be the same phone after someone removed the device in its settings, or a stranger who uses the address. The known one keeps its place until your program forgets it. `key` is the new one, but only if the program has called `take_new_keys`. Store it only if the phone has proved in another way that it is the known one. The module [`connect`](pairing.md) does all this by itself.
 - **While a stranger with the address of a known phone is connected**, the known one cannot get in. While pairing is closed, the stranger gets nothing that needs it. While it is open, he can pair like any phone, but is not known and does not replace the key.
-- **After an update that moves values**, a known phone may still use the old places, because the device cannot tell it yet. Until then, forget the phones after such an update, or [add new values at the end](#when-you-change-the-values).
+- **After an update that moves values**, the device [tells a known phone](#when-you-change-the-values) that has asked for that. One that has not asked may still use the old places. It is safest to [add new values at the end](#when-you-change-the-values).
 
 The `auris` package has no storage for programs yet, so this is only for those who bring their own. It was tested with simulated phones, on a computer and, without the radio and without a restart, [on the ESP32](../../../../../benchmarks/connect-test-esp32.txt). **Not with a real phone.**
 
@@ -166,12 +167,13 @@ This was tested on a computer with simulated phones, not on an ESP32. It needs a
 
 A phone remembers the services and values of a device, and the number of each one, its **handle**. If a new version of your program adds, removes or moves a value, those numbers can change.
 
-Each device tells phones about that, and your program does nothing for it:
+Each device tells phones about that. Your program does nothing for it, except with `remember`, where it stores a key again:
 
-- **Service Changed** says that the layout can change. So a phone that has not bonded should look again on each connection. The device never sends it, because the layout stays the same while the program runs.
+- **Service Changed** says that the layout can change. So a phone that has not bonded should look again on each connection. To such a phone the device never sends it, because the layout stays the same while the program runs.
+- **A known phone hears of a new layout.** This is for a phone whose key you keep with `remember`, or that `auris::connect` keeps. The stored key says which layout the phone knows, and whether it has subscribed to Service Changed. After an update with another layout, the device sends Service Changed to a phone that had subscribed, once the connection is encrypted with that key. With `remember`, your program has to [store the key again](#let-a-phone-come-back); `auris::connect` does that itself when the phone shows that it has its own key.
 - **A hash of the layout** is different for another layout. A phone can compare it with the one it remembers. It says nothing about the values. It also stays the same if you only change `paired`, or the type of a value.
 
-This was tested with simulated phones. A real iPhone found the new layout and subscribed to Service Changed, but only after it was restarted. Whether it notices the next change by itself was not tested. All this does not help a phone that remembers a version from before it was added. [What you can do then](first-connection.md#if-the-iphone-says-that-the-handle-is-invalid)
+This was tested with simulated phones. Telling known phones was tested only on a computer, with `auris::connect`, and not with a program that stores the keys itself. A real iPhone found the new layout and subscribed to Service Changed, but only after it was restarted. Whether it notices the next change by itself was not tested. All this does not help a phone that remembers a version from before it was added. [What you can do then](first-connection.md#if-the-iphone-says-that-the-handle-is-invalid)
 
 Add a new value at the end of the last service. Then the older ones keep their numbers. Anything after a new value moves.
 
@@ -199,8 +201,8 @@ No program checks this for you. `scripts/check.sh` calculates it only for two sm
 ## What it does not have
 
 - An address that changes. So the device can be recognised by it
-- Subscriptions that stay. A known phone has to subscribe again on each connection
-- A message to known phones that the layout has changed
+- Subscriptions that stay. A known phone has to subscribe again on each connection, except to Service Changed
+- The error Database Out Of Sync, for a phone that uses the old layout before it has heard of the new one
 - A code to type in when pairing
 - Values over 244 bytes in one write or notification
 - More than 9 values with `notify` in one device. They do not compile

@@ -589,7 +589,7 @@ These faults of the host mattered. `auris::bluetooth` works around them, except 
 | It disconnects a phone for the rest of a message whose start it did not take | The rest is dropped too |
 | It ends if the controller refuses the list of addresses | The refusal is hidden. The host then finds phones itself |
 | It pairs with a wrong address in the calculation if only the host has resolved it, so pairing anew fails | It is told the address that the phone shows |
-| It gives subscriptions to an address, before any encryption | They are deleted on each connection |
+| It gives subscriptions to an address, before any encryption | They are deleted on each connection. The one to Service Changed is set again from the stored key, once the connection is encrypted with it |
 
 ### Attacks and limits
 
@@ -626,9 +626,11 @@ They were found by reading the code again, not with a real phone. Each of those 
 - **A real phone, and the radio of the ESP32.** Without the radio, a simulated phone [came back there](../benchmarks/connect-test-esp32.txt) with its
   stored keys. It is not known whether the closed controller takes the commands
   for its list of addresses. If it refuses, the host does that work.
-- **Subscriptions that stay, Service Changed and the hash that each phone has seen.** They belong to an address
-  in the host, and are given out before the encryption, so they would not be sound. A known phone has to
-  subscribe again. After an update that moves values, the program should forget its phones.
+- **Subscriptions that stay.** They belong to an address in the host, and are given out before the encryption, so
+  they would not be sound. A known phone has to subscribe again. The one exception is Service Changed: the stored
+  key has the layout that the phone knows, so a phone that had subscribed is
+  [told about a new one](bluetooth-api.md#when-the-layout-changes). A phone that had not subscribed is not told.
+  Tested with simulated phones only.
 - **An address of the device that changes.** So it can be recognised.
 - **A new key for a known phone.** That is allowed only after a proof, step 5.
 - An example and a storage for programs in the `auris` package. Only the test joins the two parts.

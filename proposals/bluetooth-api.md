@@ -188,7 +188,8 @@ The program does nothing for it.
 | Generic Attribute: Database Hash | 12 and 13 | 16 bytes that are different for another layout |
 | The services of the program | from 14 | |
 
-- **Service Changed** can only be subscribed to. It cannot be read or written, and it never sends anything.
+- **Service Changed** can only be subscribed to. It cannot be read or written. The device sends it only to a
+  phone with a stored key that knows an older layout.
 - **The hash** can be read without pairing. It covers the handles, the UUIDs and what each value allows by
   its properties. All of that can be seen without pairing anyway. It does not cover values. Nor does it
   change if only `paired`, the type or the size of a value changes.
@@ -214,7 +215,8 @@ From memory, and not looked up in the Bluetooth Core specification, Volume 3, Pa
 ### Why Client Supported Features is not there
 
 The layout never changes while the program runs. Without stored keys there is no case in which the device would
-have to answer Database Out Of Sync. With them there is one, after an update of the program, and it is **missing**.
+have to answer Database Out Of Sync. With them there is one: after an update of the program, a phone can ask
+before it has heard of the new layout. That answer is **missing**.
 Whether every phone reads the hash without it is not known.
 
 ### What this can and cannot do
@@ -223,12 +225,16 @@ Whether every phone reads the hash without it is not known.
 |---|---|
 | Not bonded, met the device with this version or later | It has a standard way to notice. Tested with two simulated phones. A real iPhone subscribed to Service Changed, but no change after that was tried |
 | Knows a version without Service Changed, such as that iPhone | It may not look again until it is restarted. The device cannot change that. It may even read another entry at the old handle without an error. It may also write 2 bytes to handle 11, be told that it worked, and change nothing, because that is now the place to subscribe to Service Changed. Any other length is refused |
-| Bonded, which needs `remember` | It can read the hash, but is told nothing. After an update that moves values, it may use the old handles. So the program should forget its phones after such an update |
+| Bonded and stored, and had subscribed to Service Changed | It is sent Service Changed after an update that changes the layout. Tested with simulated phones on a computer only |
+| Bonded and stored, without that subscription | It can read the hash, but is told nothing until it subscribes. After an update that moves values, it may use the old handles |
 
-**Still missing for phones with stored keys:** the device has to store the hash that each phone has seen and whether
-it has subscribed, send Service Changed when the hash is another one, and have Client Supported Features. The
-host keeps subscriptions for an address, and gives them out before the encryption. So they are not sound
-to build on, and the device deletes them on each connection.
+**Phones with stored keys:** the stored key holds the first 7 bytes of the hash that the phone knew, or zeros if it
+had not subscribed. Once the connection is encrypted with that key, the device gives the phone its subscription to
+Service Changed back, and sends it if the hash is another one. The host keeps subscriptions for an address, and
+gives them out before the encryption, so the device deletes them on each connection and relies only on the stored
+key. The new hash counts as known after the phone has confirmed, and the program has to
+[store the key again](connect-pairing.md#stored-bluetooth-keys). **Still missing:** Client Supported Features and
+Database Out Of Sync.
 
 ### Do handles stay the same when a program adds a value?
 
@@ -385,6 +391,6 @@ When it was first written this way, the `bluetooth` example had 2,144 bytes less
 
 ## Left out
 
-Private addresses of the device, subscriptions that stay, passkeys, sending indications, long writes, a name that changes at run time, and
+Private addresses of the device, subscriptions that stay (except to Service Changed), passkeys, sending other indications, long writes, a name that changes at run time, and
 the phone's side. Each can come later without changing what is here. A program that needs one of them now
 can still use TrouBLE directly, as before.
