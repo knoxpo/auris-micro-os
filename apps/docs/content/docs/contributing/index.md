@@ -2,6 +2,7 @@
 description: How work on Auris is organised, from a branch to the test board to a finished item.
 branch: main
 code:
+  - CONTRIBUTING.md
   - docs/branches.md
   - docs/roadmap.md
   - scripts/setup.sh
@@ -20,12 +21,7 @@ These pages are for work on Auris itself. To build a device with it, start with 
 
 ## Your first change
 
-Changes are welcome, from a corrected word to a new driver.
-
-1. For something large, open an [issue](https://github.com/knoxpo/auris-micro-os/issues) first, so that nobody builds the same thing twice.
-2. Fork the repository, and make the change on a branch.
-3. Run `scripts/check.sh`. It needs no board.
-4. Open a pull request, and say what you changed and how you tested it.
+Changes are welcome, from a corrected word to a new driver. [CONTRIBUTING.md](../../../../../CONTRIBUTING.md) goes through it step by step: how to find and take a ticket, set up, check the change, and open a pull request. Many changes need no board.
 
 Auris is under the [Mozilla Public License 2.0](../../../../../LICENSING.md). What you send in is under the licence of the files that it belongs to, and you keep the copyright of your work.
 
