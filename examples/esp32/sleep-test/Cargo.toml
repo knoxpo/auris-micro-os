@@ -17,6 +17,8 @@ damaged = []
 update = ["auris/update"]
 # Switches the device off at its first line. Only the reset line brings it back.
 off = []
+# No other tests: it starts core 1, and nothing may send the device to sleep then.
+second-core = ["auris/light-sleep", "auris-kernel-esp32/second-core", "dep:auris-start-esp32"]
 # The tests in a program with 650,000 bytes more, almost all that Micro allows, to see how long that takes at a wake-up.
 large = []
 
@@ -29,4 +31,5 @@ bench = false
 auris = { workspace = true, features = ["esp32", "sleep"] }
 auris-boot.workspace = true
 auris-chip-esp32.workspace = true
+auris-start-esp32 = { workspace = true, optional = true }
 auris-kernel-esp32 = { workspace = true, features = ["sleep"] }

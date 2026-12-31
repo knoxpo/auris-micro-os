@@ -221,7 +221,17 @@ def off():
     without_crashes("off", watch("off", 30, lambda line: "off now" in line, then=silence))
 
 
+def core_1():
+    """A program that has started core 1 asks for sleep."""
+    lines = watch("core1", 60, lambda line: "core 1 tests done" in line)
+    without_crashes("core1", lines)
+    text = "\n".join(line for _, line in lines)
+    check(text.count("pass core 1 ") == 3, "nothing sends it to sleep while core 1 runs")
+
+
 tests()
+if not real:
+    core_1()
 damaged()
 if real:
     off()

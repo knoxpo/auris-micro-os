@@ -136,6 +136,8 @@ esp32() {
     # Sleep has to build beside core 1, although a program sleeps only until it starts that core.
     build_esp32 -p example-esp32-second-core-test --features auris-start-esp32/light-sleep,auris-start-esp32/pretended-sleep \
       -p auris-start-esp32 &&
+    build_esp32 -p example-esp32-sleep-test \
+      --features example-esp32-sleep-test/second-core,example-esp32-sleep-test/pretended-sleep &&
     second_core_mistakes &&
     build_esp32 --manifest-path examples/packages/bh1750/Cargo.toml &&
     build_esp32 --manifest-path examples/packages/veml7700/Cargo.toml &&

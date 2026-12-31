@@ -332,6 +332,45 @@ fn off(cx: &ThreadCx) -> ! {
     }
 }
 
+/// The function on core 1 cannot say that it is done, so no sleep may come from then on.
+#[cfg(feature = "second-core")]
+fn beside_core_1(cx: &ThreadCx) -> ! {
+    use auris_kernel_esp32::second_core::{self, SecondCoreCx, SecondCoreStack};
+    use auris_start_esp32::sleep::{How, Refusal};
+    static STACK: SecondCoreStack<4096> = SecondCoreStack::new();
+    fn work(_cx: SecondCoreCx) -> ! {
+        loop {
+            core::hint::spin_loop();
+        }
+    }
+    second_core::start(cx, &STACK, work);
+    sleep::wake_in(Duration::from_millis(1000));
+    // Light sleep has no function of its own for programs, so both go one level down.
+    for (how, name) in [(How::Deep, "deep sleep"), (How::Light, "light sleep")] {
+        let refused = auris_start_esp32::sleep::sleep(cx, how);
+        let passed = refused == Err(Refusal::Lock("core 1"));
+        println!(
+            "{} core 1 keeps it out of {name}, {refused:?}",
+            if passed { "pass" } else { "FAIL" }
+        );
+    }
+    let mut named = false;
+    auris_start_esp32::sleep::locks(&mut |name, _, _| named |= name == "core 1");
+    println!(
+        "{} core 1 is among what keeps it awake",
+        if named { "pass" } else { "FAIL" }
+    );
+    println!("core 1 tests done");
+    loop {
+        cx.sleep(Duration::from_millis(1000));
+    }
+}
+
+#[cfg(not(feature = "second-core"))]
+fn beside_core_1(_cx: &ThreadCx) -> ! {
+    unreachable!()
+}
+
 /// `sleep::off` right after a wake-up, before the board is taken, with GPIO25 still held high. Without a board file
 /// nobody knows that pin, and all the same it must not stay on for good. This only sets the pins and does not switch
 /// the device off, because nothing would bring it back.
@@ -423,6 +462,9 @@ fn test(cx: ThreadCx) -> ! {
     let began = chip::ticks();
     if cfg!(feature = "off") {
         off(&cx);
+    }
+    if cfg!(feature = "second-core") {
+        beside_core_1(&cx);
     }
     let progress = PROGRESS.get(&cx);
     // Held since the sleep, until the board is taken.

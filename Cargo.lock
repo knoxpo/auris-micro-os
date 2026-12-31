@@ -1548,6 +1548,7 @@ dependencies = [
  "auris-boot",
  "auris-chip-esp32",
  "auris-kernel-esp32",
+ "auris-start-esp32",
 ]
 
 [[package]]
