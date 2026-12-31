@@ -313,14 +313,16 @@ def fake_cargo(root, *args, **options):
     if not answer or answer == "lost":
         uploaded.append(name)
         there[name] = packed[name]
+    if answer == "taken":
+        there[name] = crate("other", code="new")
     return subprocess.CompletedProcess(args, 1 if answer else 0, "", answer)
 
 
-real = {name: getattr(registries, name) for name in ("pack", "cargo", "versions", "repository_of", "fetch", "time")}
+real = {name: getattr(registries, name) for name in ("pack", "cargo", "versions", "owners", "fetch", "time")}
 registries.pack = lambda root: (root, three, {name: work / f"{name}.crate" for name in packed})
 registries.cargo = fake_cargo
 registries.versions = lambda name: {"1.0.0": hashlib.sha256(there[name]).hexdigest()} if name in there else None
-registries.repository_of = lambda name: owner
+registries.owners = lambda name: owner.get(name, {1})
 registries.fetch = lambda address: there[address.split("/")[-2]]
 registries.time = type("Time", (), {"sleep": staticmethod(waited.append)})
 
@@ -333,7 +335,7 @@ def crates_io(live=True, found=(), **now):
     return run(registries.publish_crates, root, live, list(found))
 
 
-owner = home
+owner = {}
 os.environ.pop("CARGO_REGISTRY_TOKEN", None)
 out, code = crates_io(live=False)
 assert code == 0 and not uploaded and out.count("would publish") == 3 and "Nothing was published" in out, out
@@ -347,10 +349,18 @@ assert code == 0 and uploaded == ["three"] and "two 1.0.0 is on crates.io alread
 for live in (True, False):
     out, code = crates_io(live=live, two=crate("other", code="new"))
     assert "in the way: two 1.0.0 is on crates.io with other contents" in out and not uploaded and bool(code) == live, out
-owner = "https://example.com/theirs"
-out, code = crates_io(two=packed["two"])
-assert "two on crates.io belongs to somebody else" in out and code and not uploaded, out
-owner = home
+out, code = crates_io(two=crate("other", code="two", **{"Cargo.toml": "evil"}))
+assert "two 1.0.0 is on crates.io with other contents" in out and code and not uploaded, out
+# Somebody else owns one that is there, or takes a free name while this goes on.
+for owner in ({"two": {2}}, {"two": set()}):
+    out, code = crates_io(one=packed["one"], two=packed["two"])
+    assert "one may belong to somebody else: one, two" in out and code and not uploaded, out
+    out, code = crates_io(one=packed["one"])
+    assert "two on crates.io has other owners" in code and uploaded == ["two"], code
+owner = {}
+answers[:] = ["", "taken"]
+out, code = crates_io()
+assert "two 1.0.0 is on crates.io now, with contents that are not ours" in code and uploaded == ["one"], code
 # Too many at once: it waits and goes on. An answer that got lost is no failure. Any other refusal stops it.
 soon = email.utils.format_datetime(datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=5), usegmt=True)
 answers[:] = ["", f"status 429 Too Many Requests: Please try again after {soon} and see x", "", "lost"]

@@ -213,7 +213,8 @@ Even for a public package, GitHub asks for a token to install it, so npmjs.com s
   and skips packages that npm has or that wait there. If npm refuses one, it goes on with the others and
   names it at the end.
 - **`github-packages` or `crates` stopped halfway.** Start the failed jobs again. Each skips what is there
-  already, and goes on in the same order. If something is there with other contents, it stops and names it.
+  already, and goes on in the same order. If something is there with other contents, or a crate has other
+  owners than the rest, it stops and names it. All crates need the same owners on crates.io.
   A stored token for crates.io may have expired. Without one, the sign-in lasts 30 minutes, and another
   start gets a new one.
 - **The tag is on GitHub, and the code is wrong.** Correct it on `main`, delete the draft if there is one,

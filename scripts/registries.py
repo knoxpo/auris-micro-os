@@ -18,8 +18,8 @@ GITHUB_PACKAGES = "https://npm.pkg.github.com"
 PRODUCT = ("crates", "drivers", "ports", "tools")
 OUTSIDE = re.compile(r'(include_(?:str|bytes)!\(\s*")((?:\.\./)+[^"]+)("\s*\))')
 DEVELOPMENT, RELEASED = 'option_env!("AURIS_RELEASE")', 'Some(env!("CARGO_PKG_VERSION"))'
-# They differ although the code is the same: Cargo writes them, and they name other crates' newest versions.
-WRITTEN_BY_CARGO = {"Cargo.toml", "Cargo.lock", ".cargo_vcs_info.json"}
+# They can differ although the crate is the same: they name the newest versions of other crates, and the commit.
+WRITTEN_BY_CARGO = {"Cargo.lock", ".cargo_vcs_info.json"}
 
 
 def fail(text):
@@ -197,11 +197,11 @@ def versions(name):
     return {one["vers"]: one["cksum"] for one in map(json.loads, index.decode().splitlines())}
 
 
-def repository_of(name):
-    """The repository that a crate on crates.io names. crates.io asks for one request a second at most."""
-    time.sleep(1)
-    answer = fetch(f"https://crates.io/api/v1/crates/{name}")
-    return json.loads(answer)["crate"]["repository"] if answer else None
+def owners(name):
+    """The accounts that may publish a crate. The text in a crate proves nothing, because its author chooses it."""
+    time.sleep(1)  # crates.io asks for one request a second at most.
+    answer = fetch(f"https://crates.io/api/v1/crates/{name}/owners")
+    return {one["id"] for one in json.loads(answer)["users"]} if answer else set()
 
 
 def contents(data):
@@ -211,25 +211,34 @@ def contents(data):
     return {name: data for name, data in files.items() if name not in WRITTEN_BY_CARGO}
 
 
+def is_ours(name, version, checksum, path):
+    """Whether crates.io has the same contents in this version as our file."""
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() == checksum:
+        return True
+    published = fetch(f"https://static.crates.io/crates/{name}/{name}-{version}.crate")
+    return bool(published) and hashlib.sha256(published).hexdigest() == checksum and contents(published) == contents(data)
+
+
 def look_up(packages, files):
-    """Which crates are there already in this version, and what is wrong with those that are."""
-    there, wrong = set(), []
+    """Which crates are there already in this version, who owns all that are there, and what is wrong."""
+    there, wrong, owned = set(), [], {}
     for package in packages:
         name, version = package["name"], package["version"]
         known = versions(name)
         if known is None:
             continue
-        if repository_of(name) != package["repository"]:
-            wrong.append(f"{name} on crates.io belongs to somebody else")
-        elif version in known:
+        owned[name] = owners(name)
+        if version in known:
             there.add(name)
-            data = files[name].read_bytes()
-            if hashlib.sha256(data).hexdigest() != known[version]:
-                published = fetch(f"https://static.crates.io/crates/{name}/{name}-{version}.crate")
-                if published is None or contents(published) != contents(data):
-                    wrong.append(f"{name} {version} is on crates.io with other contents. A version cannot be replaced, "
-                                 "so this one needs a new number")
-    return there, wrong
+            if not is_ours(name, version, known[version], files[name]):
+                wrong.append(f"{name} {version} is on crates.io with other contents. A version cannot be replaced, "
+                             "so this one needs a new number")
+    first = next(iter(owned.values()), None)
+    if any(not one or one != first for one in owned.values()):
+        wrong.append(f"not all of these crates on crates.io have the same owners, so one may belong to somebody else: "
+                     f"{', '.join(owned)}")
+    return there, wrong, first
 
 
 # Publishing on crates.io.
@@ -245,8 +254,9 @@ def wait_for(said):
     return min(max(left.total_seconds(), 0) + 5, 900)
 
 
-def upload(copy, name, version):
-    """Uploads one crate. Waits as long as crates.io says if there were too many."""
+def upload(copy, name, version, path):
+    """Uploads one crate. Waits as long as crates.io says if there were too many. Somebody else could take a free
+    name in the meantime, so what is there afterwards has to be ours."""
     while True:
         said = cargo(copy, "publish", "--locked", "--no-verify", "--registry", CRATES_IO, "-p", name,
                      capture_output=True, text=True)
@@ -254,7 +264,11 @@ def upload(copy, name, version):
         # The next crate may need this one, so it has to be in the index. The answer to an upload that worked can
         # also get lost, and then the index still knows it.
         for _ in range(60 if said.returncode == 0 else 1):
-            if version in (versions(name) or {}):
+            known = versions(name) or {}
+            if version in known:
+                if not is_ours(name, version, known[version], path):
+                    fail(f"{name} {version} is on crates.io now, with contents that are not ours. Do not go on "
+                         "before you know who published it")
                 return
             time.sleep(10)
         if said.returncode == 0:
@@ -276,7 +290,7 @@ def publish_crates(root, live, found):
     if live and not os.environ.get("CARGO_REGISTRY_TOKEN"):
         fail("there is no token for crates.io. No crate was published")
     copy, packages, files = pack(root)
-    there, wrong = look_up(packages, files)
+    there, wrong, owned = look_up(packages, files)
     for reason in wrong:
         print(f"in the way: {reason}")
     if live and wrong:
@@ -286,7 +300,11 @@ def publish_crates(root, live, found):
         if name in there:
             print(f"{name} {version} is on crates.io already")
         elif live:
-            upload(copy, name, version)
+            upload(copy, name, version, files[name])
+            now = owners(name)
+            owned = owned or now
+            if not now or now != owned:
+                fail(f"{name} on crates.io has other owners than the crates before it. Do not go on before you know why")
             print(f"published {name} {version}", flush=True)
         else:
             print(f"would publish {name} {version}, {files[name].stat().st_size / 1000:.0f} kB")
