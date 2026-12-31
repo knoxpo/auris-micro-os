@@ -85,7 +85,6 @@ address = 0x29
 |---|---|---|---|
 | `auris-gpio-button` | `input` | `active_low`, `pull`, `debounce_ms`, `long_press_ms`, `wake`, `edge_interrupt` | [`Button`](../sdk/devices.md#buttons) |
 | `auris-gpio-led` | `output` | `active_low`, `in_sleep` | [`Light`](../sdk/devices.md#lights) |
-| `auris-mock-indicator` | `output` | `active_low`, `in_sleep` | [`Indicator`](../sdk/devices.md#lights) |
 | `auris-vl53l0x` | `bus` | `address`, required, always `0x29` | [`DistanceSensor`](../sdk/devices.md#a-distance) |
 | `auris-adc-voltage` | `input` | `upper_ohms` and `lower_ohms`, `calibration` | [`VoltageInput`](../sdk/devices.md#a-voltage) |
 | `auris-ds18b20` | `bus`, of the type `one-wire` | None | [`TemperatureSensor`](../sdk/devices.md#a-temperature) |

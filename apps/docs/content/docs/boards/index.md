@@ -4,7 +4,6 @@ branch: main
 code:
   - targets/esp32-wroom-32.toml
   - boards/esp32-devkit-v1/board.toml
-  - boards/esp32-bench/board.toml
   - tools/cli/src/project.rs
 ---
 
@@ -49,11 +48,10 @@ Three [profiles](profiles.md) work in the tools: `micro`, `lite` and `nano`. `li
 
 ## Boards
 
-`auris new --board` knows two boards, both with the target `esp32-wroom-32`:
+`auris new --board` knows one board, with the target `esp32-wroom-32`:
 
 | Board | What it is |
 |---|---|
 | `esp32-devkit-v1` | The [ESP32 DevKit V1](espressif/esp32-devkit-v1/index.md), with no wiring yet |
-| `esp32-bench` | The same board with [seven devices around it](../../../../../docs/bench.md), to test Auris. Nobody has built it with real parts yet |
 
 Without `--board`, `auris new` writes a board file with the name of the project and the target. You add your own wiring to it, as [board files](board-files.md) shows.

@@ -1,12 +1,19 @@
-"""Checks that every Rust example of three pages of the documentation is in the program page-examples, word
-for word. That program is built for the ESP32 with the others, so the examples on these pages compile."""
+"""Checks that every Rust example of some pages of the documentation is in the program page-examples or in a
+package of examples/packages, word for word. These are built for the ESP32 with the others, so the examples on
+these pages compile."""
 import re, sys
 
 PROGRAM = "examples/esp32/page-examples/src/"
+PACKAGES = "examples/packages/"
+DRIVERS = "apps/docs/content/docs/drivers/"
 PAGES = {
-    "apps/docs/content/docs/sdk/devices.md": "main.rs",
-    "apps/docs/content/docs/drivers/serial-lines.md": "serial_lines.rs",
-    "apps/docs/content/docs/drivers/device-classes.md": "device_classes.rs",
+    "apps/docs/content/docs/sdk/devices.md": [PROGRAM + "main.rs"],
+    DRIVERS + "serial-lines.md": [PROGRAM + "serial_lines.rs"],
+    DRIVERS + "device-classes.md": [PROGRAM + "device_classes.rs"],
+    DRIVERS + "use-a-driver.md": [PROGRAM + "driver_guides.rs"],
+    DRIVERS + "create.md": [PACKAGES + "opt3001/src/lib.rs", PACKAGES + "opt3001/src/tests.rs", PROGRAM + "driver_guides.rs"],
+    DRIVERS + "port-rust.md": [PACKAGES + "ported/src/lib.rs", PROGRAM + "driver_guides.rs"],
+    DRIVERS + "port-c.md": [PACKAGES + "sht3x/src/lib.rs", PACKAGES + "sht3x/build.rs", PROGRAM + "driver_guides.rs"],
 }
 
 
@@ -16,9 +23,11 @@ def plain(line):
 
 
 failed = 0
-for page, file in PAGES.items():
-    with open(PROGRAM + file) as program:
-        lines = [plain(line) for line in program]
+for page, files in PAGES.items():
+    lines = []
+    for file in files:
+        with open(file) as program:
+            lines += [plain(line) for line in program]
     with open(page) as text:
         examples = re.findall(r"^```rust\n(.*?)^```$", text.read(), re.M | re.S)
     if not examples:
@@ -28,6 +37,6 @@ for page, file in PAGES.items():
         for part in example.split("\n\n"):
             wanted = [plain(line) for line in part.splitlines()]
             if not any(lines[n:n + len(wanted)] == wanted for n in range(len(lines))):
-                print(f"{page}: this is not in {PROGRAM}{file}:\n{part}\n")
+                print(f"{page}: this is not in {' or '.join(files)}:\n{part}\n")
                 failed += 1
 sys.exit(1 if failed else 0)

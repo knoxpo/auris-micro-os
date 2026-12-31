@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test';
-import { ARRIVE, END, momentAt, parts, rest } from './intro';
+import { ARRIVE, END, LEAD, momentAt, parts, rest } from './intro';
+import { CHANGE, LANDED, markAt } from './intro-mark';
+import { drawing } from './logo';
 
 const times = Array.from({ length: 200 }, (_, i) => (i / 199) * END);
 
@@ -28,4 +30,33 @@ test('every part is there and nearly in place when the text arrives, and nothing
   const last = momentAt(END - 0.001);
   for (const key of ['surge', 'core', 'move'] as const) expect(last[key]).toBeCloseTo(rest[key], 2);
   expect(momentAt(END)).toEqual(rest);
+});
+
+const numbers = (path = '') => (path.match(/-?[\d.]+/g) ?? []).map(Number);
+
+test('the glyph of the opening is the exact mark before it becomes the processor', () => {
+  for (const time of [LANDED, CHANGE]) {
+    const mark = markAt(time);
+    expect(mark).toMatchObject({ shell: 1, eye: 1, line: 0 });
+    // The brand writes H and V, which leave out one number. Curves are the same in both.
+    const curves = (path: string) => path.match(/C[^A-Z]+/g)?.map((curve) => numbers(curve));
+    expect(curves(`${mark?.outer} ${mark?.hole}`)).toEqual(curves(drawing.shell));
+    expect(curves(mark?.core ?? '')).toEqual(curves(drawing.core));
+  }
+});
+
+test('the glyph keeps its commands, never jumps after the corner broke off, and makes way', () => {
+  const step = 0.01;
+  let before = markAt(0.61);
+  for (let time = 0.62; time < LEAD + 1.6; time += step) {
+    const mark = markAt(time);
+    for (const key of ['outer', 'hole', 'core'] as const) {
+      const [was, is] = [numbers(before?.[key]), numbers(mark?.[key])];
+      expect(is.length).toBe(was.length);
+      expect(Math.max(...is.map((x, i) => Math.abs(x - was[i])))).toBeLessThan(8);
+    }
+    before = mark;
+  }
+  expect(markAt(LEAD + 1.6)).toBeUndefined();
+  expect(momentAt(LEAD)).toMatchObject({ rim: 0, die: 0, move: 0 });
 });

@@ -46,17 +46,3 @@ export const downloads = [
   const file = `auris-${release.version}-${ending}`;
   return { system, processor, file, url: `${files}/${file}` };
 });
-
-/** What works without a release. */
-export const fromSource = [
-  {
-    title: 'Mac with Apple silicon',
-    text: 'The script installs the compilers and tools in fixed versions. It needs no password.',
-    lines: [`git clone ${repository}.git`, 'cd auris-micro-os', 'scripts/setup.sh', 'cargo build -p auris-cli'],
-  },
-  {
-    title: 'Linux and Windows',
-    text: 'Install Git and Rust first. The last line gets the compiler for the board, and asks before it does.',
-    lines: [`git clone ${repository}.git`, 'cd auris-micro-os', 'cargo build -p auris-cli', 'target/debug/auris setup'],
-  },
-];

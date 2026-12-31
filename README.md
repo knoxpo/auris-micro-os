@@ -19,6 +19,7 @@ supported chip is the ESP32, revision 3.0 or newer.
 | `tools/` | Programs for your computer: the `auris` command, the checks of board files, the C compiler for packages, and the image packer |
 | `crates/device/` | One interface for each kind of device, for programs and drivers. Lights and light sensors are the first |
 | `drivers/` | Drivers for buttons, lights, a distance sensor, a temperature sensor and a voltage. They work on any chip |
+| `testing/` | Parts that are only for the tests of Auris, such as a light that stands for a pump. No program gets them |
 | `examples/` | Example and test programs that run on a board, an example of a package with a [driver in C](docs/c-drivers.md), and [two drivers for light sensors](docs/packages.md#two-light-sensors-that-stand-alone) that are made for a registry |
 | `scripts/` | Setup, checks, benchmarks, running an example, and the install scripts and release of `auris` |
 | `npm/` | The npm package that starts `auris` |
@@ -106,22 +107,23 @@ it too, and an iPhone [has paired with an example of that](benchmarks/bluetooth-
 with the radio hold Espressif's closed libraries, and
 [a list](ports/esp32/radio/ORIGIN.md) says which, and what is still open about their licences.
 
-To start a project of your own, in a folder outside this one:
+To start a project of your own, you need no copy of this repository:
 
 ```bash
-cargo build -p auris-cli                              # here; makes target/debug/auris
-<this folder>/target/debug/auris setup                # what is missing for the ESP32, and asks before it installs
-<this folder>/target/debug/auris new                  # asks for name, profile and board
-cd device && <this folder>/target/debug/auris flash --monitor
+curl -fsSL https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.1/install.sh | sh
+auris setup                  # what is missing for the ESP32, and asks before it installs
+auris new                    # asks for name, profile and board
+cd device && auris flash --monitor
 ```
 
-Previews of the command, for macOS, Linux and Windows, are on the [releases page](https://github.com/knoxpo/auris-micro-os/releases).
-If it is empty, building it here is the only way. [Installing](docs/install.md) describes both, and
-what a preview means.
+The first preview is not out yet, so the first line does not work today. It will when the preview is on the
+[releases page](https://github.com/knoxpo/auris-micro-os/releases). Until then,
+[build the command yourself](apps/docs/content/docs/contributing/setup.md#build-the-command).
+[Installing](docs/install.md) has the line for Windows and npm, and what a preview means.
 
 `auris` alone shows a list of what you can do in the folder. In a terminal it asks for what is
 missing, and then shows the same command without questions, such as
-`auris new device --profile micro --board esp32-devkit-v1 --os-path <this folder>`. It never asks
+`auris new device --profile micro --board esp32-devkit-v1`. It never asks
 in a script: with `--json`, `--no-input`, `AURIS_NO_INPUT=1`, `CI=1`, without a terminal, or if its
 output goes to a file or a pipe, a missing answer ends with exit code 2 and the name of the option.
 

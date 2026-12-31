@@ -1,0 +1,37 @@
+[package]
+name = "{name}"
+version = "0.1.0"
+description = "Driver for a light sensor on I2C"
+edition = "2024"
+
+# Keeps this package on its own, also inside the folder of another Cargo workspace.
+[workspace]
+
+[package.metadata.auris]
+schema = 1
+kind = "driver"
+adi = 2
+device = "{type}"
+provides = ["sensor.light.v1"]
+stack_bytes = 256               # CHANGE: the most stack that your functions take
+heap = false
+
+[package.metadata.auris.bind.bus]
+type = "i2c"
+addresses = [0x44, 0x45]        # CHANGE: those that the part can have
+
+# A setting in the board file.
+[package.metadata.auris.options.exposure]
+type = "choice"
+values = ["short", "long"]
+default = "long"
+
+[lib]
+doctest = false
+
+[dependencies]
+auris-device = { {device} }
+embedded-hal-async = "1.0.0"
+
+[dev-dependencies]
+auris-device = { {device}, features = ["simulated"] }

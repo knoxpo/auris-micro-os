@@ -14,7 +14,6 @@ dependencies = [
  "auris-gpio-led",
  "auris-kernel",
  "auris-macros",
- "auris-mock-indicator",
  "auris-one-wire",
  "auris-power",
  "auris-start-esp32",
@@ -136,15 +135,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "auris-mock-indicator"
-version = "0.1.0-preview.1"
-dependencies = [
- "auris-device",
- "auris-gpio-led",
- "embedded-hal",
-]
-
-[[package]]
 name = "auris-one-wire"
 version = "0.1.0-preview.1"
 
@@ -261,6 +251,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
+name = "example-tested"
+version = "0.1.0"
+dependencies = [
+ "auris",
+]
+
+[[package]]
 name = "hashbrown"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -366,13 +363,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
-]
-
-[[package]]
-name = "example-tested"
-version = "0.1.0"
-dependencies = [
- "auris",
 ]
 
 [[package]]

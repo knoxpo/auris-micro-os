@@ -10,7 +10,7 @@ code: [tools/cli/src/setup.rs, tools/cli/src/toolchain.rs, scripts/versions.env]
 auris setup
 ```
 
-Installs what `build` and `flash` need: rustup if you have none, Espressif's Rust compiler with its linker, and espflash. In a project, these are the versions that the project uses. While you build `auris` from the repository, it also installs the Rust version that the repository uses.
+Installs what `build` and `flash` need: rustup if you have none, Espressif's Rust compiler with its linker, and espflash. In a project, these are the versions that the project uses. A command that you [built yourself](../contributing/setup.md) also installs the Rust version that the repository uses.
 
 It shows what is missing, how big it is and where it comes from, and installs nothing without a yes. Everything goes into your home folder, and no password is needed. You can run it again at any time.
 

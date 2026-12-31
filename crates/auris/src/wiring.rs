@@ -165,42 +165,6 @@ impl light::v1::Light for Light {
     }
 }
 
-/// A light that stands for a pump or a valve. Only for a light: nothing here makes it safe to
-/// connect a real one. As [`Light`], and it is also off once the program drops it.
-#[derive(Debug)]
-pub struct Indicator(auris_mock_indicator::Indicator<Output>);
-
-impl Indicator {
-    #[doc(hidden)]
-    pub fn new(output: Output, active_low: bool) -> Self {
-        let driver = auris_mock_indicator::Indicator::new(output, active_low);
-        Self(sure(driver))
-    }
-
-    pub fn set(&mut self, on: bool) {
-        sure(self.0.set(on));
-    }
-
-    pub fn is_on(&self) -> bool {
-        self.0.is_on()
-    }
-
-    /// For a program that takes any light, with the trait `Light` of `auris::device`.
-    pub fn in_thread(&mut self, _cx: &ThreadCx) -> impl light::v1::Light {
-        self
-    }
-}
-
-impl light::v1::Light for Indicator {
-    async fn turn(&mut self, on: bool) -> Result<(), crate::device::Error> {
-        self.0.turn(on).await
-    }
-
-    fn is_on(&self) -> Option<bool> {
-        light::v1::Light::is_on(&self.0)
-    }
-}
-
 /// Why there is no distance.
 pub type DistanceError = auris_vl53l0x::Error<I2cError>;
 

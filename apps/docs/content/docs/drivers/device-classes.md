@@ -50,7 +50,7 @@ The program behind `in_thread` sees only a light, and not which part it is. `boa
 
 | Name | Trait | What it can do | Drivers |
 |---|---|---|---|
-| `light.v1` | `light::v1::Light` | On and off | `auris-gpio-led`, `auris-mock-indicator`, `auris-pwm-led` |
+| `light.v1` | `light::v1::Light` | On and off | `auris-gpio-led`, `auris-pwm-led` |
 | `light.dim.v1` | `light::v1::Dim` | A brightness | `auris-pwm-led` |
 | `light.color.v1` | `light::v1::Color` | A colour | None yet |
 | `light.strip.v1`, `light.bank.v1` | `light::v1::Lights` | Many lights in a row, with or without colours | None yet |
@@ -64,7 +64,7 @@ error[E0277]: `Lamp` cannot be dimmed
    = note: choose a driver that provides `light.dim.v1`
 ```
 
-[Kinds of devices in detail](reference/device-classes.md) has every method.
+[Kinds of devices in detail](reference/device-classes/index.md) has every method.
 
 ## A light with a brightness
 

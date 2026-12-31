@@ -8,7 +8,7 @@ use auris_board::{PROFILES, RULES};
 
 use crate::{
     commands::{self, COMMANDS, Command, Flag, GROUPS, Options, SHARED, VERSION, did_you_mean},
-    new,
+    driver, new,
     output::{Failure, object, string},
     port,
 };
@@ -244,6 +244,10 @@ fn values(flag: &Flag, before: &[&str]) -> Vec<Candidate> {
             .flat_map(|p| p.sizes.iter().map(move |s| (p, s)))
             .map(|(p, s)| (s.id.into(), format!("for {}", p.id)))
             .collect(),
+        "--kind" => driver::KINDS
+            .iter()
+            .map(|kind| (kind.id.into(), kind.about.into()))
+            .collect(),
         "--target" => new::targets(),
         "--board" => new::boards(),
         "--port" => port::adapters()
@@ -298,13 +302,18 @@ mod tests {
         assert_eq!(of("new --profile micro --flash-size "), "2MB");
         assert_eq!(of("new --profile nano --flash-size "), "256KB");
         assert_eq!(of("new --profile edge --flash-size "), "");
-        assert_eq!(of("new --board "), "esp32-devkit-v1 esp32-bench");
+        assert_eq!(of("new --board "), "esp32-devkit-v1");
         assert_eq!(
             of("new --board=esp32-devkit-v1 --b"),
             "",
             "it is there already"
         );
         assert_eq!(of("new --target e"), "esp32-wroom-32");
+        assert_eq!(of("driver "), "new test");
+        assert_eq!(
+            of("driver new x --kind "),
+            "light dimmable-light light-sensor i2c spi c"
+        );
         assert_eq!(of("help mo"), "monitor");
         assert_eq!(of("help monitor mo"), "");
         assert_eq!(of("b"), "build bench board");

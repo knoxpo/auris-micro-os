@@ -510,6 +510,8 @@ Version 1.0 of the crate is published only after step 6. Until then it can chang
 
 ### Step 1 as built
 
+Later, `auris-mock-indicator` moved to `testing/`, and `Indicator` is no longer in the `auris` package.
+
 `crates/device`, the feature `simulated`, `auris::device`, the traits on `Light` and `Indicator` with `in_thread`, and the
 driver `drivers/pwm-led`. The test `crates/auris/tests/devices.rs` runs one program with an LED on a pin, the indicator
 and an LED on PWM. `hello` and `buttons` are the same to the byte as before. One

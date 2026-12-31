@@ -258,7 +258,7 @@ fn wrong_usage_is_refused_and_leaves_nothing() {
         ),
         (
             "device --profile micro --board nodemcu",
-            "The boards are: esp32-devkit-v1, esp32-bench",
+            "The boards are: esp32-devkit-v1",
         ),
         (
             "device --profile micro --board esp32-wroom-32",

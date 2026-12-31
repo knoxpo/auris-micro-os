@@ -6,8 +6,17 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 ## Unreleased
 
+### Documentation
+
+- The guides start with the install script, and need no copy of the repository. Work on Auris itself has [a page of its own](apps/docs/content/docs/contributing/setup.md).
+- Each page of the documentation has a menu to copy it or view it as Markdown, and to ask Claude, ChatGPT, Grok, Gemini or Perplexity about it. "Ask AI" in the corner of the window has the same AIs.
+- The parts of the system are tabs below the header of the documentation, also on a phone, where the menu of the site has a button of its own, and the header shows which page of the site is open. Cards and tables have a new form, and the logo moves when a pointer is on it. The home page opens with the logo, which draws itself and becomes the processor. A change between light and dark goes over the page as a circle from the theme button.
+- Auris Drivers has guides to use, create and port a driver, in Rust or C, with a light sensor as the example. Each driver has a page on how to install, connect, configure and use it. The reference has a page for each device, kind and package, with the parameters and results of each call. See [drivers](apps/docs/content/docs/drivers/index.md).
+
 ### Command line
 
+- `auris new` and `auris board init` no longer offer `esp32-bench`, which was only for the tests of Auris. A project that was made with it still builds, once its board file names `auris-gpio-led` in place of `auris-mock-indicator`.
+- `auris driver new` starts a driver of your own from a template: a light, a light with a brightness, a light sensor, any other part on I2C or SPI, or code in C. The package has a pretended part, tests that pass, and a README that says how a project uses it. `auris driver test` runs the tests on your computer. No real part was tried with them. See [auris driver](apps/docs/content/docs/cli/driver.md).
 - `auris test` runs the tests of a project, which are whole programs in `tests/`, on the board or with `--emulator` in Espressif's emulator. `auris bench` measures with those in `benches/` and stores the results in `benchmarks/`. New in the package `auris`: `test::check`, `test::skip`, `test::done`, `bench::run` and `bench::done`. A project that was made before needs `cargo:rustc-link-arg=` in `build.rs`, in place of `cargo:rustc-link-arg-bins=`. Both ran on the ESP32 from a Mac, and the tests also in the emulator. See [auris test](apps/docs/content/docs/cli/test.md).
 - `auris setup emulator` installs Espressif's emulator, on a Mac with Apple silicon.
 - `auris flash` waits while another `auris` has the board on that port, and says who.
@@ -34,6 +43,7 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 ### Boards and drivers
 
+- **Breaking:** `auris-mock-indicator` and its type `Indicator` are no longer in Auris, because they were only for tests. Name `auris-gpio-led` in the board file instead, which gives a `Light`. A `Light` does not go off when the program drops it, so switch it off first.
 - PWM outputs, with `auris-pwm` in the board file: a frequency from 10 Hz to 40 kHz, and the duty through `SetDutyCycle` of `embedded-hal`. They are off at the start, after a drop and after a panic. See [devices](apps/docs/content/docs/sdk/devices.md#pwm).
 - Pulse inputs, with `auris-pulse-input`: `capture` measures each level of one signal, and `measure` the high time, low time and period of one that repeats. Lost levels are an error.
 - 1-Wire buses, with a search for the devices on them, and `auris-ds18b20` for the temperature sensor DS18B20.

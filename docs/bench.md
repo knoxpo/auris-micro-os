@@ -2,7 +2,7 @@
 
 Seven devices around an ESP32 DevKit V1: two buttons, three lights, a distance sensor and a battery
 voltage. The program [`bench`](../examples/esp32/bench/src/main.rs) uses all of them at once, through
-[this board file](../boards/esp32-bench/board.toml).
+[this board file](../examples/esp32/bench/boards/bench.toml).
 
 **It tests the operating system. It is not a medical device.** The "pump" and the "valve" are two lights.
 Never connect a real pump, valve, motor or relay.
@@ -84,8 +84,8 @@ scripts/run.sh bench 120 "bench: ok"      # writes the program, and stops when e
 scripts/run.sh bench 600                  # to play with it for ten minutes
 ```
 
-This overwrites the first 1 MiB of the ESP32. For a project of your own with the same wiring:
-`auris new device --profile micro --board esp32-bench`.
+This overwrites the first 1 MiB of the ESP32. For a project of your own with the same wiring,
+copy the board file into its folder `boards/`.
 
 | State | Status light | Pump and valve lights |
 |---|---|---|

@@ -21,6 +21,7 @@ code: [tools/cli/src/main.rs, tools/cli/src/output.rs, tools/cli/src/port.rs]
 | [`auris ota`](ota.md) | Makes a key, signs a release, and sends it to a device that runs |
 | [`auris ota recover`](../ota/recovery.md) | Sends a program to a bootloader that has none it can start |
 | [`auris start-key`](../ota/signed-start.md) | Makes the key for signed start |
+| [`auris driver new`, `auris driver test`](driver.md) | Starts a driver of your own from a template, and runs its tests |
 | `auris board check`, `auris board init` | [Checks](../boards/checks.md) a board file, and starts a new one |
 | `auris inspect pins`, `auris inspect memory` | Shows the wiring of the project, and what takes its flash and memory |
 | [`auris inspect crashes`](crashes.md) | Reads the crash records from the board |
@@ -57,15 +58,9 @@ code: [tools/cli/src/main.rs, tools/cli/src/output.rs, tools/cli/src/port.rs]
 
 ::demo cli-emulator The auris command, emulated in the browser, with a board that is emulated too. Its help, completions and messages come from the real command. Write a program to the board, then make it panic or hang.
 
-## Build it
+## Install it
 
-Previews for macOS, Linux and Windows are on the [releases page](https://github.com/knoxpo/auris-micro-os/releases). If it is empty, or to work on Auris itself, build the command in a copy of the repository:
-
-```bash
-cargo build -p auris-cli
-```
-
-The result is `target/debug/auris`. After an update of the repository, build it again. These pages write `auris` for the full path.
+[One line installs it](../installation.md) on macOS, Linux and Windows. To work on Auris itself, [build it from the repository](../contributing/setup.md#build-the-command).
 
 `auris --help` lists the commands. `auris flash --help`, or `auris help flash`, explains one.
 

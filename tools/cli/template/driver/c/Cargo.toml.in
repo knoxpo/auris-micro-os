@@ -1,0 +1,32 @@
+[package]
+name = "{name}"
+version = "0.1.0"
+description = "Driver in C for a part on I2C"
+edition = "2024"
+# Only one version of the C code fits into a program, and with this Cargo says so.
+links = "{c}"
+
+# Keeps this package on its own, also inside the folder of another Cargo workspace.
+[workspace]
+
+[package.metadata.auris]
+schema = 1
+kind = "driver"
+adi = 1
+chips = ["esp32"]
+c_code = true                   # auris build refuses C without it
+stack_bytes = 256               # CHANGE: the most stack that your functions take
+buffer_bytes = 2                # CHANGE: the longest answer of the part
+heap = false
+
+[package.metadata.auris.bind.bus]
+type = "i2c"
+
+[lib]
+doctest = false
+
+[dependencies]
+embedded-hal = "1.0.0"
+
+[build-dependencies]
+auris-c = { {auris_c} }

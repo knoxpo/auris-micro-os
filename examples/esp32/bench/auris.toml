@@ -2,4 +2,4 @@ schema = 1
 
 [app]
 profile = "micro"
-board = "../../../boards/esp32-bench/board.toml"
+board = "boards/bench.toml"

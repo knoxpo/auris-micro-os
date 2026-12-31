@@ -22,7 +22,7 @@ A program that fails does not stay broken: the device resets, keeps a record, an
 | A thread does not check in in time | By the [supervisor](supervisor.md), if the program has one | Message, record, reset |
 | The whole system hangs during the first five seconds, or at any time with a supervisor | By the [watchdog](../boards/espressif/esp32-devkit-v1/watchdog.md) | Reset, and a record at the next start |
 
-After a panic or an exception, the system switches all [lights and indicators](devices.md#lights) off before it does anything else. When a program hangs, they stay as they are.
+After a panic or an exception, the system switches all [lights](devices.md#lights) off before it does anything else. When a program hangs, they stay as they are.
 
 The [crash record](../kernel/crash-records.md) says which thread was running. The next start prints it.
 

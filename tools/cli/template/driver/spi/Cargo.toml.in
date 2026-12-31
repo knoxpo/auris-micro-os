@@ -1,0 +1,19 @@
+[package]
+name = "{name}"
+version = "0.1.0"
+description = "Driver for a part on SPI"
+edition = "2024"
+
+# Keeps this package on its own, also inside the folder of another Cargo workspace.
+[workspace]
+
+# A package cannot say yet that it is a driver for SPI. As a library, Auris knows it too.
+[package.metadata.auris]
+schema = 1
+kind = "library"
+
+[lib]
+doctest = false
+
+[dependencies]
+embedded-hal = "1.0.0"

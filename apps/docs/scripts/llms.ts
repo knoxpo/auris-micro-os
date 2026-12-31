@@ -1,7 +1,7 @@
 import meta from '../content/docs/meta.json';
 import { release } from '../src/install';
 import { markdownPath } from '../src/model';
-import { comparePage, installPage, products, repository } from '../src/products';
+import { comparePage, installPage, products, repository, site } from '../src/products';
 
 /** A page as the files for AI agents need it. */
 export interface AgentPage {
@@ -13,8 +13,6 @@ export interface AgentPage {
   markdown: string;
 }
 
-const site = 'https://auris.knoxpo.com';
-
 /** The modules that an agent can pass over when it only wants to use Auris. */
 const optional = ['Contributing'];
 
@@ -23,7 +21,7 @@ const intro = `# Auris Micro OS
 > A small real-time operating system in Rust for microcontrollers: a kernel with threads and priorities, drivers, a command line tool, and updates with a way back.
 
 - It runs on one chip today, the ESP32. The documentation is exact about it.
-- ${release.published ? `The newest release is ${release.version}.` : 'There is no release yet. The `auris` command is built from the repository.'}
+- ${release.published ? `The newest release is ${release.version}.` : 'The first preview is not out yet, so the install lines do not work today.'}
 - "Planned" and "tested" do not mean that a program can use something. [Where the project stands](${site}${markdownPath('/docs/status')}) says what is finished.
 - The code is at ${repository}, under the Mozilla Public License 2.0. The examples are under MIT or Apache-2.0.`;
 

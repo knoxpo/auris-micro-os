@@ -3,6 +3,23 @@
 version = 4
 
 [[package]]
+name = "acme-lumen"
+version = "0.1.0"
+dependencies = [
+ "auris-device",
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+]
+
+[[package]]
+name = "acme-opt3001"
+version = "0.1.0"
+dependencies = [
+ "auris-device",
+ "embedded-hal-async",
+]
+
+[[package]]
 name = "aes"
 version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1379,8 +1396,11 @@ dependencies = [
 name = "example-esp32-page-examples"
 version = "0.1.0-preview.1"
 dependencies = [
+ "acme-lumen",
+ "acme-opt3001",
  "auris",
  "auris-pwm-led",
+ "auris-sht3x",
 ]
 
 [[package]]

@@ -80,9 +80,8 @@ does nothing until it was let go once. A press counts once the contact has been 
 
 ### Lights
 
-`set(true)` and `set(false)`, and `is_on()` for what was set last. `auris-mock-indicator` stands for a
-pump or a valve on a test bench. **It is only for a light.** Nothing here makes it safe to connect a
-real pump, valve or motor.
+`set(true)` and `set(false)`, and `is_on()` for what was set last. **It is only for a light.** Nothing
+here makes it safe to connect a pump, a valve or a motor.
 
 When a light is off:
 
@@ -285,7 +284,6 @@ pins of I2C, SPI, 1-Wire and a voltage are set up when they are first used. The 
 |---|---|---|---|
 | `auris-gpio-button` | `input` | `active_low`, `pull` (`"up"`, `"down"`, `"none"`), `debounce_ms` (50), `long_press_ms` (1000, or 0 for never), `wake`, `edge_interrupt` | `Button` |
 | `auris-gpio-led` | `output` | `active_low`, `in_sleep` (`"off"`, `"keep"`) | `Light` |
-| `auris-mock-indicator` | `output` | `active_low`, `in_sleep` | `Indicator` |
 | `auris-vl53l0x` | `bus` | `address`, required, always `0x29` | `DistanceSensor` |
 | `auris-adc-voltage` | `input` | `upper_ohms` and `lower_ohms`, `calibration` | `VoltageInput` |
 | `auris-ds18b20` | `bus`, of the type `one-wire` | None | `TemperatureSensor` |

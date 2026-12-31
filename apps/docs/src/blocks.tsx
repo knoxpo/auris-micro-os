@@ -25,7 +25,7 @@ export function Illustration({ block }: { block: Block }) {
   const Demo = block.kind === 'demo' ? demos[block.name] : undefined;
   return (
     <figure
-      className="au-figure not-prose @container"
+      className="au-figure not-prose"
       aria-labelledby={id}
       data-demo={block.kind === 'demo' ? block.name : undefined}
     >
@@ -35,18 +35,20 @@ export function Illustration({ block }: { block: Block }) {
           block.groups.some((group) => group.parts.some((part) => part.text)) &&
           '. Choose a part to read about it.'}
       </figcaption>
-      {block.kind === 'layers' && <Layers groups={block.groups} />}
-      {block.kind === 'steps' && <Steps groups={block.groups} />}
-      {(block.kind === 'states' || block.kind === 'map') && (
-        <Graph kind={block.kind} groups={block.groups} />
-      )}
-      {Demo && (
-        <Boundary>
-          <Suspense fallback={<p className="min-h-64 text-sm">Loading the demo…</p>}>
-            <Demo />
-          </Suspense>
-        </Boundary>
-      )}
+      <div className="au-figure-body @container">
+        {block.kind === 'layers' && <Layers groups={block.groups} />}
+        {block.kind === 'steps' && <Steps groups={block.groups} />}
+        {(block.kind === 'states' || block.kind === 'map') && (
+          <Graph kind={block.kind} groups={block.groups} />
+        )}
+        {Demo && (
+          <Boundary>
+            <Suspense fallback={<p className="min-h-64 text-sm">Loading the demo…</p>}>
+              <Demo />
+            </Suspense>
+          </Boundary>
+        )}
+      </div>
     </figure>
   );
 }

@@ -84,7 +84,7 @@ export default function Cli() {
       hero={<CliEmulator />}
       closing={{
         title: 'Your board is one command away.',
-        text: 'Build the command from the repository, and let it create a project.',
+        text: 'Install it with one line, and let it create a project.',
       }}
     >
       <Section
@@ -176,7 +176,7 @@ export default function Cli() {
           'tools, for several versions side by side, tried with copies of one compiler',
         ]}
         planned={[
-          'A release. The installer is written, but you build the command from the repository',
+          'A release. The installer is written, but the first preview is not out yet',
           'A board on Linux or Windows',
           'Updates by radio',
         ]}

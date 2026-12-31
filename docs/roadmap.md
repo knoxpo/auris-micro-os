@@ -222,7 +222,7 @@ the same work as an item from the PRD, the two are joined then.
   Not tried: a board on Linux or Windows, `flash`, `monitor` and the questions on Windows, and publishing.
   Missing: a normal release. The first preview, 0.1.0-preview.1, is prepared, and the [releases page](https://github.com/knoxpo/auris-micro-os/releases) shows whether it is out.
 - [ ] **H-01** All bench devices work through the generated board module. *Partly done.*
-  Written: the [board file](../boards/esp32-bench/board.toml), the `bench` example with the states of the pump bench that need no radio, and [the wiring](bench.md). It names what is missing and goes on with the rest. Its states have tests that ran on the host. On the ESP32 without parts, it names all seven devices as missing.
+  Written: the [board file](../examples/esp32/bench/boards/bench.toml), the `bench` example with the states of the pump bench that need no radio, and [the wiring](bench.md). It names what is missing and goes on with the rest. Its states have tests that ran on the host. On the ESP32 without parts, it names all seven devices as missing.
   Pump and valve are on GPIO19 and GPIO18, not on 25 and 26 as in the PRD, because those two belong to the second ADC.
   With what is on the board, without wiring: the `onboard` example is written for the BOOT button and the light at D2. On the ESP32 it [saw a short and a long press](../benchmarks/power-cuts-and-clock-esp32.txt).
   Missing: the real parts. Done when `bench` prints `bench: ok`, by the steps in [bench.md](bench.md#test-it).

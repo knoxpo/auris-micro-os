@@ -14,7 +14,7 @@ use serde_json::Value;
 
 const SETTINGS: &str = "schema = 1\n[app]\nprofile = \"micro\"\nboard = \"boards/device.toml\"\n";
 const BOARD: &str = "schema = 1\n[board]\nname = \"device\"\ntarget = \"esp32-wroom-32\"\n";
-const BENCH: &str = include_str!("../../../boards/esp32-bench/board.toml");
+const BENCH: &str = include_str!("../../../examples/esp32/bench/boards/bench.toml");
 
 fn project(test: &str, board: &str) -> PathBuf {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("boards-{test}"));
@@ -136,11 +136,12 @@ fn board_init_starts_a_file_and_replaces_none() {
     passes(&auris(&folder, "board check boards/two.toml"));
     let result = json(&auris(
         &folder,
-        "board init three --board=esp32-bench --json",
+        "board init three --board=esp32-devkit-v1 --json",
     ));
     assert_eq!(result["board"], "boards/three.toml");
     let three = fs::read_to_string(folder.join("boards/three.toml")).unwrap();
-    assert_eq!(three, BENCH);
+    let ours = include_str!("../../../boards/esp32-devkit-v1/board.toml");
+    assert_eq!(three, ours);
 
     for (words, message) in [
         ("", "the name is missing"),
@@ -153,7 +154,10 @@ fn board_init_starts_a_file_and_replaces_none() {
         ("con --target esp32-wroom-32", "because Windows uses it"),
         ("../x --target esp32-wroom-32", "cannot be a board name"),
         ("four --target esp8266", "there is no target esp8266"),
-        ("four --board esp32-bensh", "Did you mean esp32-bench?"),
+        (
+            "four --board esp32-devkit-v2",
+            "Did you mean esp32-devkit-v1?",
+        ),
     ] {
         fails(&auris(&folder, &format!("board init {words}")), 2, message);
     }

@@ -14,7 +14,7 @@ With the feature `bluetooth`, a program can show itself to phones under a name, 
 
 ```toml
 [dependencies]
-auris = { path = "<the repository>/crates/auris", features = ["esp32", "bluetooth"] }
+auris = { features = ["esp32", "bluetooth"] }  # beside what the line has already
 ```
 
 The build script of the project stays as it is.

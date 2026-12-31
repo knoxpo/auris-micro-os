@@ -1277,7 +1277,8 @@ mod tests {
                     publish.is_some_and(|p| p.iter().any(|r| r.as_str() == Some("auris")));
                 if registry && name != device_crate::NAME {
                     assert_eq!(check_name(name, "auris-"), [""; 0]);
-                } else {
+                } else if !name.starts_with("acme-") {
+                    // The others are examples of what somebody else would write.
                     names.push(name.to_owned());
                 }
             }

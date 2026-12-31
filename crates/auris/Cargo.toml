@@ -138,7 +138,6 @@ auris-gpio-led.workspace = true
 auris-kernel.workspace = true
 auris-log = { workspace = true, optional = true }
 auris-macros.workspace = true
-auris-mock-indicator.workspace = true
 auris-one-wire.workspace = true
 auris-power.workspace = true
 auris-shell = { workspace = true, optional = true }
@@ -160,6 +159,7 @@ auris-bluetooth.workspace = true
 auris-protocol.workspace = true
 auris-boot.workspace = true
 auris-chip-esp32.workspace = true
+auris-mock-indicator.workspace = true
 auris-pairing = { path = "../pairing" }
 # The phone in the tests. No program for a device may have it.
 auris-phone.workspace = true

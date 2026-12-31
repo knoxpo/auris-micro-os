@@ -49,7 +49,7 @@ We move the tickets on the board. **Testing** means that the work is built, but 
    | Only pages in `apps/docs` | Install [Bun](https://bun.sh), then `cd apps/docs && bun install` | `bun run check`, in `apps/docs` |
    | Anything else | `scripts/setup.sh` | `scripts/check.sh` |
 
-   Neither needs a board. `scripts/setup.sh` runs only on a Mac with Apple silicon. On Linux and Windows, [set up the tools](apps/docs/content/docs/installation.md#linux-and-windows) another way, and say in the pull request what you could not run.
+   Neither needs a board. `scripts/setup.sh` runs only on a Mac with Apple silicon. On Linux and Windows, [set up the tools](apps/docs/content/docs/contributing/setup.md#linux-and-windows) another way, and say in the pull request what you could not run.
 
 4. If you changed what runs on the chip, also run its [board tests](apps/docs/content/docs/contributing/scripts.md#on-the-board). They overwrite what is on the board. Without a board, say so, and we run them.
 

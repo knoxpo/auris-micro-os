@@ -26,19 +26,14 @@ pub const BUILT_FROM: Option<&str> = if IS_RELEASE {
 
 const REPOSITORY: &str = "https://github.com/knoxpo/auris-micro-os";
 
-const BOARDS: &[(&str, &str)] = &[
-    (
-        "esp32-devkit-v1",
-        include_str!("../../../boards/esp32-devkit-v1/board.toml"),
-    ),
-    (
-        "esp32-bench",
-        include_str!("../../../boards/esp32-bench/board.toml"),
-    ),
-];
+/// Only boards for users. Those of the tests of Auris are beside their programs in examples/.
+const BOARDS: &[(&str, &str)] = &[(
+    "esp32-devkit-v1",
+    include_str!("../../../boards/esp32-devkit-v1/board.toml"),
+)];
 
 const MANIFEST: &str = include_str!("../template/Cargo.toml.in");
-const LOCKFILE: &str = include_str!("../../../Cargo.lock");
+pub const LOCKFILE: &str = include_str!("../../../Cargo.lock");
 const MAIN: &str = include_str!("../../../examples/esp32/hello/src/main.rs");
 const BUILD: &str = include_str!("../../../examples/esp32/hello/build.rs");
 const CARGO_CONFIG: &str = r#"[build]
@@ -58,7 +53,7 @@ pub fn toolchain(wanted: &Wanted) -> String {
 }
 
 /// Path in the project, and contents.
-type File = (String, String);
+pub type File = (String, String);
 
 /// Returns what to print.
 pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
@@ -259,15 +254,20 @@ pub fn check_file_name(name: &str, what: &str) -> Result<(), Failure> {
 }
 
 fn check_name(name: &str) -> Result<(), Failure> {
-    check_file_name(name, "project")?;
+    check_crate_name(name, "project", "app")
+}
+
+/// `what` is what gets the name, and `ending` makes another one of a name that is refused.
+pub fn check_crate_name(name: &str, what: &str, ending: &str) -> Result<(), Failure> {
+    check_file_name(name, what)?;
     if name == "auris" {
-        return Err(Failure::usage(
-            "auris cannot be a project name, because the system itself has it. Choose another name, such as auris-app",
-        ));
+        return Err(Failure::usage(format!(
+            "auris cannot be a {what} name, because the system itself has it. Choose another name, such as auris-{ending}"
+        )));
     }
     if RESERVED.contains(&name) || auris_board::KEYWORDS.contains(&name) {
         return Err(Failure::usage(format!(
-            "{name} cannot be a project name, because Rust or Cargo uses it. Choose another name, such as {name}-app"
+            "{name} cannot be a {what} name, because Rust or Cargo uses it. Choose another name, such as {name}-{ending}"
         )));
     }
     Ok(())
@@ -478,8 +478,13 @@ fn value(file: &'static str, key: &str) -> &'static str {
 
 /// Where Cargo gets Auris: from a local copy, or else from the release of this command.
 fn dependency(path: Option<&str>) -> String {
+    dependency_on("crates/auris", path)
+}
+
+/// As [`dependency`], for the package of Auris in this folder of the repository.
+pub fn dependency_on(folder: &str, path: Option<&str>) -> String {
     match path {
-        Some(path) => format!("path = {}", string(&format!("{path}/crates/auris"))),
+        Some(path) => format!("path = {}", string(&format!("{path}/{folder}"))),
         None => format!(
             "git = \"{REPOSITORY}\", tag = \"v{}\"",
             env!("CARGO_PKG_VERSION")
@@ -489,7 +494,7 @@ fn dependency(path: Option<&str>) -> String {
 
 /// The folder of the Auris repository, or nothing for a release. Only one can work, so a person
 /// at a terminal does not have to name it.
-fn auris_folder(os_path: Option<&str>, ask: bool) -> Result<Option<String>, Failure> {
+pub fn auris_folder(os_path: Option<&str>, ask: bool) -> Result<Option<String>, Failure> {
     let Some(built_from) = BUILT_FROM.map(Path::new) else {
         return match os_path {
             None => Ok(None),
@@ -552,7 +557,7 @@ fn same_checkout(given: &Path, built_from: &Path) -> Result<PathBuf, Failure> {
     }
 }
 
-fn check_free(name: &str) -> Result<(), Failure> {
+pub fn check_free(name: &str) -> Result<(), Failure> {
     match Path::new(name).symlink_metadata() {
         Ok(_) => Err(exists(name)),
         Err(_) => Ok(()),
@@ -566,7 +571,7 @@ pub fn exists(name: &str) -> Failure {
 }
 
 /// Writes all files into a new folder, or leaves nothing behind.
-fn write_project(folder: &Path, files: &[File]) -> Result<(), Failure> {
+pub fn write_project(folder: &Path, files: &[File]) -> Result<(), Failure> {
     let failed = |e: io::Error| Failure::failed(format!("cannot create {}: {e}", folder.display()));
     fs::create_dir(folder).map_err(|e| match e.kind() {
         io::ErrorKind::AlreadyExists => exists(&folder.display().to_string()),
@@ -652,10 +657,7 @@ mod tests {
             names.join(", ")
         };
         assert_eq!(names("targets"), ids(TARGETS));
-        // The order in the list for users is another one.
-        let mut boards: Vec<_> = BOARDS.iter().map(|(id, _)| *id).collect();
-        boards.sort();
-        assert_eq!(names("boards"), boards.join(", "));
+        assert_eq!(names("boards"), ids(BOARDS));
         for (id, file) in TARGETS {
             // The settings of a project are for this chip only.
             assert_eq!(value(file, "chip"), "esp32", "{id}");
