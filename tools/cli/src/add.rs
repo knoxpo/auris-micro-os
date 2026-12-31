@@ -1132,7 +1132,7 @@ fn check_metadata(
     let root = packages.root()?;
     let is_root = |file: &str| Path::new(file).canonicalize().ok() == copy.canonicalize().ok();
     let manifests: Vec<_> = packages
-        .with_metadata(root)
+        .with_metadata(root, false)
         .into_iter()
         .map(|file| if is_root(file) { manifest } else { file })
         .collect();

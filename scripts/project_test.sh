@@ -1460,5 +1460,77 @@ END
 
 # Leaves a good build behind.
 auris build
+
+# `auris test` and `auris bench` with the example that has tests, on a pseudo-terminal in place of
+# the board, which prints what the chip would, and then in the emulator.
+tested=$work/tested
+cp -R "$repo/examples/tested" "$tested"
+rm -rf "$tested/target"
+sed -i.bak "s|\.\./\.\./|$repo/|" "$tested/Cargo.toml" && rm "$tested/Cargo.toml.bak"
+cd "$tested"
+# Usage: stand_in <what the board prints> <argument of auris>...
+stand_in() {
+  local text=$1 code=0 board_process
+  shift
+  rm -f "$work/port-name" "$work/writes"
+  /usr/bin/python3 -I - "$work/port-name" "$work/writes" "$text" <<'END' &
+import os, pty, sys, time, tty
+name, writes, text = sys.argv[1:]
+board, port = pty.openpty()
+tty.setraw(port)
+port_name = os.ttyname(port)
+os.close(port)
+open(name + ".new", "w").write(port_name)
+os.rename(name + ".new", name)
+def written():
+    return os.path.exists(writes) and "0x1000" in open(writes).read()
+while not written():
+    time.sleep(0.1)
+# Until `auris` has opened the port and listens.
+time.sleep(4)
+os.write(board, text.encode())
+time.sleep(10)
+END
+  board_process=$!
+  until [ -f "$work/port-name" ]; do sleep 0.1; done
+  AURIS_TEST_DEV=$work/no-dev fake=$work/bin: auris "$@" --port "$(cat "$work/port-name")" >"$work/text" 2>"$work/other" || code=$?
+  kill "$board_process" 2>/dev/null || true
+  wait "$board_process" 2>/dev/null || true
+  cat "$work/text" "$work/other"
+  return "$code"
+}
+start=$'Auris bootloader 0\r\nslot A, version 0.1.0\r\n'
+stand_in "$start"$'pass one\r\nskip two: why\r\ntest done: 1 passed, 0 failed, 1 skipped\r\n' test --locked ||
+  fail "a good test failed"
+grep -qxF "queue: ok" "$work/text" && grep -qxF "1 passed, 0 failed, 1 skipped" "$work/text" || fail "wrong result"
+grep -qF "writes over the program on the board" "$work/other" || fail "it did not say what it does"
+[ "$(paste -sd ' ' "$work/writes")" = "0x20000 0x1000" ] || fail "wrong writes: $(cat "$work/writes")"
+if stand_in "$start"$'FAIL one\r\ntest done: 0 passed, 1 failed, 0 skipped\r\n' test queue; then
+  fail "a failed test passed"
+fi
+grep -qF "queue: FAILED: 1 check failed: one" "$work/text" || fail "wrong message for a failed check"
+if stand_in "$start"$'pass one\r\n' test --seconds 8; then fail "a test without an end passed"; fi
+grep -qF "did not come within 8 seconds" "$work/text" || fail "wrong message without an end"
+stand_in "$start"$'result reading: median 1 ns, 99% 1 ns, longest 1 ns\r\nbench done\r\n' bench ||
+  fail "a measurement failed"
+stored=$(echo benchmarks/clock-esp32-*.txt)
+for text in "settings compiler: rustc " "settings [profile.release]" "settings board file: boards/device.toml" \
+  "result reading: median 1 ns" "result size, "; do
+  grep -qF "$text" "$stored" || { cat "$stored"; fail "not stored: $text"; }
+done
+rm -r benchmarks
+if stand_in "$start"$'result a\r\npanic at src/a.rs:1: no\r\n' bench; then fail "a crash passed"; fi
+[ ! -e benchmarks ] || fail "a crash stored results"
+# The program that `flash` writes is not one of these.
+[ -f "$result/test/queue/flash.bin" ] || fail "the test has no folder of its own"
+if "$QEMU_FOLDER/qemu/bin/qemu-system-xtensa" --version >/dev/null 2>&1; then
+  XDG_CACHE_HOME=${XDG_CACHE_HOME:-$HOME/.cache} auris test --emulator --locked >"$work/text" ||
+    { cat "$work/text"; fail "the tests of the example failed in the emulator"; }
+  cat "$work/text"
+  grep -qxF "test done: 11 passed, 0 failed, 1 skipped" "$work/text" || fail "wrong counts in the emulator"
+  grep -qxF "emulator, not hardware" "$work/text" || fail "it does not say that it was the emulator"
+else
+  echo "SKIPPED: the emulator is not installed, so no test of a project ran"
+fi
 rm -rf "$work"
 echo "project tests done"

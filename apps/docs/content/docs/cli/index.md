@@ -15,6 +15,8 @@ code: [tools/cli/src/main.rs, tools/cli/src/output.rs, tools/cli/src/port.rs]
 | [`auris build`](build.md) | Compiles the program and its bootloader, and checks both |
 | [`auris flash`](flash.md) | Builds, writes to the board and restarts it |
 | [`auris monitor`](monitor.md) | Restarts the board and shows its output |
+| [`auris test`](test.md) | Runs the tests of the project on the board or in the emulator |
+| [`auris bench`](test.md#a-measurement) | Measures on the board, and stores the results |
 | [`auris shell`](shell.md) | Types commands to the program that runs on the board |
 | [`auris ota`](ota.md) | Makes a key, signs a release, and sends it to a device that runs |
 | [`auris ota recover`](../ota/recovery.md) | Sends a program to a bootloader that has none it can start |

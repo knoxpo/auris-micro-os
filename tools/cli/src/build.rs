@@ -55,9 +55,29 @@ pub struct Image {
     pub release: bool,
 }
 
+/// A whole program beside the one of the project: a file of `tests/` or of `benches/`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Extra {
+    Test,
+    Bench,
+}
+
+impl Extra {
+    /// As Cargo calls it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Test => "test",
+            Self::Bench => "bench",
+        }
+    }
+}
+
 /// What to build.
 #[derive(Clone, Copy, Default)]
-pub struct Wanted {
+pub struct Wanted<'a> {
+    /// This test or measurement, and not the program. Its result has a folder of its own, so that
+    /// `flash --no-build` never takes it for the program.
+    pub file: Option<(Extra, &'a str)>,
     /// Do not change Cargo.lock.
     pub locked: bool,
     pub json: bool,
@@ -69,7 +89,7 @@ pub struct Wanted {
     pub release: bool,
 }
 
-impl Wanted {
+impl Wanted<'_> {
     fn is_release(&self) -> bool {
         self.release || self.signed_start == Some(true)
     }
@@ -95,6 +115,7 @@ impl Image {
 /// Returns what to print.
 pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
     let (_, text, report) = build(Wanted {
+        file: None,
         locked: options.has("--locked"),
         json,
         signed_start: None,
@@ -185,9 +206,10 @@ fn compile(
     let packages = Packages::new(&metadata);
     let results = packages.target_folder().join("auris");
     // A report is of a development build. The last build can be a release that somebody still wants to flash.
-    let out = match only_report {
-        true => results.join("measured"),
-        false => results.clone(),
+    let out = match (wanted.file, only_report) {
+        (Some((kind, name)), _) => results.join(kind.word()).join(name),
+        (None, true) => results.join("measured"),
+        (None, false) => results.clone(),
     };
     let flash_file = out.join(FLASH_FILE);
     // From here on, a build that fails leaves no older program that could be taken for the new one.
@@ -207,13 +229,25 @@ fn compile(
     // registry a package of somebody else.
     let manifest = fs::read_to_string(project.folder.join("Cargo.toml")).unwrap_or_default();
     device_crate::check_one_copy(&metadata, &project.folder, &manifest)?;
-    sources::check(project, &toolchain, &metadata, &mut arguments, json)?;
+    // For Cargo, which builds the program itself too before a test of it.
+    let target = match wanted.file {
+        Some((kind, name)) => [format!("--{}", kind.word()), name.to_owned()],
+        None => ["--bin".to_owned(), program_of(packages.root()?)?.to_owned()],
+    };
+    sources::check(
+        project,
+        &toolchain,
+        &metadata,
+        &mut arguments,
+        &target,
+        json,
+    )?;
     let system = packages.system()?;
     let root = packages.root()?;
     let name = root["name"].as_str().unwrap_or_default();
     let version = root["version"].as_str().unwrap_or_default();
     let numbers = version_numbers(version)?;
-    let manifests = packages.with_metadata(root);
+    let manifests = packages.with_metadata(root, wanted.file.is_some());
     check_packages(&manifests, project)?;
     toolchain.check_c_compiler(&packages.marked_c(&manifests))?;
     let start_key = match start_key::of(name) {
@@ -233,11 +267,11 @@ fn compile(
         (on, id) => id.filter(|_| on),
     };
 
-    let built = toolchain.build(&project.folder, program_of(root)?, |cargo| {
+    let built = toolchain.build(&project.folder, &target, |cargo| {
         cargo.args(&arguments);
     })?;
     let driver = |p: &Value| packages::is_radio_driver(p, &system.folder);
-    check_espressif(&packages.espressif(root, &built.for_chip, driver))?;
+    check_espressif(&packages.espressif(root, &built.for_chip, wanted.file.is_some(), driver))?;
     check_c_code(&packages.manifests(&built.with_c))?;
 
     ui::step(2, 3, "the bootloader");
@@ -743,7 +777,8 @@ fn build_bootloader(
     start_key: Option<[u8; 32]>,
     out: &Path,
 ) -> Result<PathBuf, Failure> {
-    let built = toolchain.build(&system.folder, BOOTLOADER, |cargo| {
+    let program = ["--bin".to_owned(), BOOTLOADER.to_owned()];
+    let built = toolchain.build(&system.folder, &program, |cargo| {
         cargo.args(["--locked", "--package", BOOTLOADER, "-Zbuild-std=core"]);
         cargo.args(feature(CHIP, layout));
         // Keeps the paths of this computer out.
@@ -768,7 +803,7 @@ fn build_bootloader(
     let metadata = toolchain.metadata(&system.folder, true, &[])?;
     let packages = Packages::new(&metadata);
     let root = packages.by_name(BOOTLOADER).unwrap_or(&Value::Null);
-    let found = packages.espressif(root, &built.for_chip, |_| false);
+    let found = packages.espressif(root, &built.for_chip, false, |_| false);
     if found.is_empty() {
         return Ok(built.program);
     }

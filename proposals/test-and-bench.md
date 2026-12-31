@@ -1,7 +1,9 @@
 # Proposal: `auris test` and `auris bench`
 
-Status: proposed on 31 December 2026. Nothing is built, and nothing here was tried. It answers
-two rows of [Commands that wait](cli-and-workspace.md#commands-that-wait).
+Status: agreed on 31 December 2026, with all seven recommendations of
+[Decisions for the owner](#decisions-for-the-owner), and built the same day. It ran on the
+ESP32 from a Mac ([output](../benchmarks/test-and-bench-esp32.txt)), and the tests of
+`examples/tested` in the emulator. [auris test and auris bench](../apps/docs/content/docs/cli/test.md) describes it.
 
 ## Recommendation
 
@@ -89,9 +91,8 @@ stored in benchmarks/clock-esp32-1a2b3c4d5e6f.txt
 The numbers above are made up. `run` is the histogram of `examples/esp32/benchmark`, about
 2 KB of RAM, with one change. That one counts 1,000 steps of 0.1 us and puts all longer samples
 in the last step, so anything over 100 us would have a wrong median and 99%. `bench::run` must
-grow its range instead: a sample that does not fit joins the steps in pairs and doubles their
-width. A step then stays below 1/500 of the longest sample, or 0.1 us. One very long sample
-makes all steps wider. A measurement of a thread switch needs a second thread of the same
+hold any length: it has 32 steps for each power of two, so a step is at most 1/32 of the time in
+it, and one very long sample changes no other. A measurement of a thread switch needs a second thread of the same
 priority that gives way too, or `give_way` returns without a switch. A program may also print
 `result` lines of its own. The file holds what
 `scripts/benchmark.sh` stores: the Git ID of the project (`-dirty` if changed, `unknown` without
@@ -124,9 +125,9 @@ that the two see each other.
   test or bench (today `build` takes exactly one program), reading the lines with the code of
   `monitor`, the lock, and starting the emulator, rewritten from `scripts/qemu.py`.
   `auris setup` must also offer the emulator, which only `scripts/setup.sh` fetches now.
-- **Not checked yet.** That Cargo builds such a `[[test]]` and `[[bench]]` for the chip with the
-  checks of `build`, and that editors show no false errors on them. That is the first step, and
-  the plan changes if it fails.
+- **Checked first.** Cargo builds such a `[[test]]` and `[[bench]]` for the chip, and
+  `cargo check --all-targets`, which editors run, checks the tests and passes without a false
+  error. Both needed `build.rs` to pass `cargo:rustc-link-arg=`: with `-bins` the link fails.
 
 ## Order of work
 
@@ -136,7 +137,9 @@ that the two see each other.
 
 ## Decisions for the owner
 
-| | Question | Recommendation |
+Agreed on 31 December 2026, all as recommended.
+
+| | Question | Agreed |
 |---|---|---|
 | 1 | One program per test file, or many tests in one program that the computer picks from? | One per file. Simple, and a crash stops only its own file. More writes |
 | 2 | Cargo's `tests/` and `benches/`, or folders of Auris's own? | Cargo's. People know them. Step 1 has to show that they work |

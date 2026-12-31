@@ -202,3 +202,8 @@ fn on_panic(info: &core::panic::PanicInfo) -> ! {
     #[cfg(not(feature = "log"))]
     crash::on_panic(info)
 }
+
+// At the end, so that no line number of a panic above changes in a program without tests.
+/// For `auris::test` and `auris::bench`.
+#[doc(hidden)]
+pub use auris_chip_esp32::{cpu::cycles, pin::outputs_off};

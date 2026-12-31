@@ -395,3 +395,18 @@ pub mod log;
 /// }
 /// ```
 pub use auris_device as device;
+
+#[cfg(all(feature = "esp32", target_arch = "xtensa"))]
+pub mod bench;
+#[cfg(all(feature = "esp32", target_arch = "xtensa"))]
+pub mod test;
+
+/// For `test::done` and `bench::done`, which take no [`ThreadCx`].
+#[cfg(all(feature = "esp32", target_arch = "xtensa"))]
+fn wait() -> ! {
+    // SAFETY: both are for a thread, and say so.
+    let cx = unsafe { ThreadCx::new() };
+    loop {
+        cx.sleep(Duration::from_millis(1000));
+    }
+}

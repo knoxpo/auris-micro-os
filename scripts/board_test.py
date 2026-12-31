@@ -1,11 +1,14 @@
 """Tests board.py with short commands in place of a board."""
-import os, re, signal, subprocess, sys, tempfile, time
+import fcntl, os, re, signal, subprocess, sys, tempfile, time
 
 here = os.path.dirname(os.path.abspath(__file__))
 work = tempfile.TemporaryDirectory()
 log = os.path.join(work.name, "log")
 go = log + ".go"
 os.environ.pop("AURIS_BOARD_TAKEN", None)
+# The locks of the ports go there, and no port of this computer is meant.
+os.environ["AURIS_HOME"] = os.path.join(work.name, "auris")
+os.environ["PORT"] = os.path.join(work.name, "cu.usbserial-test")
 
 
 def agent(name, check=60, hold=False):
@@ -96,4 +99,21 @@ until("+a", read)
 a.send_signal(signal.SIGTERM)
 assert a.wait(10) == 128 + signal.SIGTERM
 until("free", status)
+take()
+
+# `auris` has the port: the script waits for it, and then tells what it runs which port is locked.
+lock = open(os.path.join(os.environ["AURIS_HOME"], "locks", "usbserial-test.lock"), "a")
+fcntl.flock(lock, fcntl.LOCK_EX)
+with open(lock.name[:-4] + "who", "w") as f:
+    f.write("`auris test` elsewhere")
+waiting = subprocess.Popen([sys.executable, "-I", f"{here}/board.py", f"{work.name}/board",
+                            "bash", "-c", 'echo "$AURIS_PORT_LOCKED" >>"$0"', log],
+                           stderr=subprocess.PIPE, text=True)
+said = waiting.stderr.readline()
+assert "in use by `auris test` elsewhere" in said, said
+assert read() == ""
+lock.close()
+assert waiting.wait(10) == 0
+assert take() == ["usbserial-test"]
+
 print("board tests passed")

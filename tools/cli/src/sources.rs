@@ -31,6 +31,7 @@ pub fn check(
     toolchain: &Toolchain,
     metadata: &Value,
     arguments: &mut Vec<String>,
+    target: &[String; 2],
     json: bool,
 ) -> Result<(), Failure> {
     let markets = Markets::load()?;
@@ -44,8 +45,7 @@ pub fn check(
         arguments.push(LOCKED.into());
     }
     if project.files.refuses_build_scripts {
-        let program = build::program_of(Packages::new(metadata).root()?)?;
-        let units = toolchain.units(&project.folder, program, |cargo| {
+        let units = toolchain.units(&project.folder, target, |cargo| {
             cargo.args(&*arguments);
         })?;
         problems.extend(check_code(&compiled(&units, metadata), &markets));

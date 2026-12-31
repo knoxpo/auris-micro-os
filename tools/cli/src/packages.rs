@@ -159,8 +159,9 @@ impl<'a> Packages<'a> {
     }
 
     /// The Cargo.toml of every package in the program that says what it needs from Auris, and of the
-    /// project itself if it does. Leaves out packages for tests and build scripts only.
-    pub fn with_metadata(&self, root: &'a Value) -> Vec<&'a str> {
+    /// project itself if it does. Leaves out packages for tests and build scripts only, but with
+    /// `tests` those of the tests of the project itself.
+    pub fn with_metadata(&self, root: &'a Value, tests: bool) -> Vec<&'a str> {
         let mut found = Vec::new();
         let mut seen = HashSet::from([text(root, "id")]);
         let mut open = vec![root];
@@ -168,7 +169,8 @@ impl<'a> Packages<'a> {
             if !package["metadata"]["auris"].is_null() {
                 found.push(text(package, "manifest_path"));
             }
-            for id in self.dependencies(text(package, "id")) {
+            let tests = tests && package == root;
+            for id in self.dependencies(text(package, "id"), tests) {
                 if seen.insert(id) {
                     open.extend(self.by_id(id));
                 }
@@ -197,13 +199,16 @@ impl<'a> Packages<'a> {
     }
 
     /// The IDs of what a package uses in the program itself.
-    fn dependencies(&self, id: &str) -> impl Iterator<Item = &'a str> {
+    fn dependencies(&self, id: &str, tests: bool) -> impl Iterator<Item = &'a str> {
         let mut nodes = list(&self.metadata["resolve"], "nodes");
         let node = nodes.find(|n| text(n, "id") == id);
         let all = node.into_iter().flat_map(|n| list(n, "deps"));
         // Not the ones for tests and build scripts only.
-        all.filter(|d| list(d, "dep_kinds").any(|kind| kind["kind"].is_null()))
-            .map(|d| text(d, "pkg"))
+        all.filter(move |d| {
+            let mut kinds = list(d, "dep_kinds").map(|kind| &kind["kind"]);
+            kinds.any(|kind| kind.is_null() || (tests && kind == "dev"))
+        })
+        .map(|d| text(d, "pkg"))
     }
 
     /// What Cargo compiled for the chip, without Rust's own library.
@@ -294,13 +299,16 @@ impl<'a> Packages<'a> {
         &self,
         root: &Value,
         for_chip: &HashSet<String>,
+        tests: bool,
         is_driver: impl Fn(&Value) -> bool,
     ) -> Vec<Espressif> {
         let mut found = Vec::new();
         let mut seen = HashSet::new();
         let mut open = vec![root];
         while let Some(package) = open.pop() {
-            for id in self.dependencies(text(package, "id")) {
+            // What the tests of the project alone use is compiled for the chip only for them.
+            let tests = tests && text(package, "id") == text(root, "id");
+            for id in self.dependencies(text(package, "id"), tests) {
                 let Some(next) = self.by_id(id) else { continue };
                 if !for_chip.contains(id) {
                     continue;
@@ -475,7 +483,9 @@ mod tests {
         let for_chip = for_chip.split(' ').map(str::to_owned).collect();
         let root = packages.root().unwrap();
         packages
-            .espressif(root, &for_chip, |p| is_radio_driver(p, Path::new(os)))
+            .espressif(root, &for_chip, false, |p| {
+                is_radio_driver(p, Path::new(os))
+            })
             .into_iter()
             .map(|e| format!("{} from {}", e.name, e.used_by))
             .collect()
@@ -525,7 +535,7 @@ mod tests {
         metadata["packages"][1]["metadata"] = json!({"other": {}});
         let packages = Packages::new(&metadata);
         assert_eq!(
-            packages.with_metadata(packages.root().unwrap()),
+            packages.with_metadata(packages.root().unwrap(), false),
             [
                 "/home/driver/Cargo.toml",
                 "/os/crates-not/device/Cargo.toml",

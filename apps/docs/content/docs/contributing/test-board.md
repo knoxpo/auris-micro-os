@@ -26,7 +26,7 @@ scripts/board.sh bash -c 'first step && second step'
 
 ## With the auris command
 
-The `auris` command does not know the lock, because it also works outside the repository. So put the script in front of it:
+`auris test`, `bench` and `flash` lock the port in `~/.auris/locks/`, and the script takes the same lock, so the two see each other: whoever comes second waits. That lock has no order, and `auris monitor` does not take it. So put the script in front for your turn in the line:
 
 ```bash
 scripts/board.sh auris flash --monitor
