@@ -35,7 +35,7 @@ The documentation site shows the change log as a page. It changes only with
 ## Each release
 
 1. **Prepare.** `scripts/release.sh prepare`, with a version or without one: then it suggests some. Read
-   the pull request, run `scripts/check.sh` on its branch, and merge it.
+   the pull request, and merge it once it has its checks and [approvals](branches.md).
 2. **npm token.** Each release gets a new one, because step 7 deletes it.
    [On npmjs.com](https://docs.npmjs.com/creating-and-viewing-access-tokens), your picture,
    *Access Tokens*, *Generate New Token*:
@@ -76,7 +76,7 @@ The documentation site shows the change log as a page. It changes only with
    ```
 
 8. **Write down the date.** `scripts/release.sh publish` again. It sees that the release is out, and opens
-   a pull request with its date. Merge it, and publish the site.
+   a pull request with its date. Merge it in the same way, and publish the site.
 
 npm needs this way. From January 2027, a token [can no longer publish directly](https://docs.npmjs.com/about-access-tokens),
 and a package that does not exist yet [can be staged](https://docs.npmjs.com/staged-publishing).

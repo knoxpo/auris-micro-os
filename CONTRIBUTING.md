@@ -61,6 +61,16 @@ We move the tickets on the board. **Testing** means that the work is built, but 
    git push -u fork feature/<name>
    ```
 
+7. For a pull request into `main`, GitHub then runs three checks, and all have to pass:
+
+   | Check | What it asks for |
+   |---|---|
+   | `description` | Text below each of the headings What, Why, and How it was tested |
+   | `code` | `scripts/check.sh` passes, on Linux and without the emulator |
+   | `docs` | `bun run check` passes in `apps/docs` |
+
+   It also needs two approvals. A new push removes the approvals that it had.
+
 What you send in is under the licence of the files that it belongs to, and you keep the copyright of your work. [Licences](LICENSING.md) has the details.
 
 ## Read more

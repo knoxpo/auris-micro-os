@@ -1,3 +1,5 @@
+<!-- All three parts need text, or the check `description` fails. More headings are fine. -->
+
 ## What
 
 <!-- What does this change? Name its ticket, if it has one. -->
