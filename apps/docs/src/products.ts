@@ -82,8 +82,8 @@ export const products = [
     docs: '/docs/sdk/package',
     title: 'Auris Packages: build on what is already there',
     description:
-      'Drivers, libraries and app parts that a project will be able to add. Planned: how packages will work, and what is there today to build on.',
-    short: 'Drivers, libraries and app parts to build on. Planned.',
+      'Drivers, libraries and app parts that a project will be able to add. How packages work, what is there today, and what is still to come.',
+    short: 'Drivers, libraries and app parts to build on.',
   },
   {
     name: 'Auris Marketplace',

@@ -1,6 +1,6 @@
 ---
 description: The shell on a running device with every call, and the macros for commands and apps.
-branch: phase/5-packages-and-power
+branch: main
 code: [crates/auris/src/shell.rs, crates/shell/src/program.rs, crates/shell/src/out.rs, crates/shell/src/access.rs, ports/esp32/start/src/shell.rs]
 ---
 

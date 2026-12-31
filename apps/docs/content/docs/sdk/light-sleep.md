@@ -1,6 +1,6 @@
 ---
 description: Let the device sleep by itself while all threads wait, and keep it awake with a wake lock.
-branch: phase/5-packages-and-power
+branch: main
 code: [crates/auris/src/sleep/device.rs, crates/sleep/src/light.rs, crates/sleep/src/locks.rs, ports/esp32/start/src/light.rs, examples/esp32/light-sleep-test/src/main.rs]
 ---
 

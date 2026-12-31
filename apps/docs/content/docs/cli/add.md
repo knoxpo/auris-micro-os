@@ -1,6 +1,6 @@
 ---
 description: Add a package to your project, and see first what it brings and what of it runs on your computer.
-branch: phase/5-packages-and-power
+branch: main
 code: [tools/cli/src/add.rs, tools/cli/tests/add.rs, scripts/registry_test.sh, proposals/marketplace.md]
 ---
 

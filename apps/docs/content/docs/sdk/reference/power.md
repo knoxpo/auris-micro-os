@@ -1,6 +1,6 @@
 ---
 description: The power service with every call, for a battery and for mains.
-branch: phase/5-packages-and-power
+branch: main
 code: [crates/auris/src/power.rs, crates/power/src/lib.rs]
 ---
 

@@ -1,6 +1,6 @@
 ---
 description: Log messages with a level and a time, whose texts stay on the computer, and how they compare with println!.
-branch: phase/5-packages-and-power
+branch: main
 code:
   - crates/auris/src/log.rs
   - crates/macros/src/log.rs

@@ -70,3 +70,11 @@ The limits are for a bus with 50 pF. Longer wires need lower values than the che
 - Whether a driver really uses an edge interrupt. HW-006 believes the setting `edge_interrupt`.
 - Whether the resistors are really there, and how long the wires are.
 - Whether the two resistors of a voltage keep the pin below 3.3 V, and whether a calibration belongs to this board.
+
+## Check without a build
+
+`auris board check` checks the settings and the board file of the project, without a compiler and without a board. With a file, as in `auris board check boards/device.toml`, it checks only that one. `auris explain HW-001` explains a code.
+
+`auris board init <name>` writes a new `boards/<name>.toml` with examples to change. `--target <ID>` names the chip or module, and `--board <ID>` starts with the wiring of a known board.
+
+`auris inspect pins` shows every pin of the module and what the board file connects to it.

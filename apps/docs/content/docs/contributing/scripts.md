@@ -1,6 +1,6 @@
 ---
 description: The scripts for checks, board tests, benchmarks and the emulator.
-branch: phase/5-packages-and-power
+branch: main
 code:
   - README.md
   - scripts/check.sh

@@ -67,7 +67,7 @@ cargo build -p auris-cli
 
 The result is `target/debug/auris`. After an update of the repository, build it again. These pages write `auris` for the full path.
 
-`auris --help` lists the commands, and `auris flash --help` explains one.
+`auris --help` lists the commands. `auris flash --help`, or `auris help flash`, explains one.
 
 ## The Tab key
 
@@ -93,6 +93,8 @@ These also stop all questions: `--no-input`, `AURIS_NO_INPUT=1`, `CI=1`, and out
 | 3 | The board was not found or does not answer |
 | 4 | A [budget](build-report.md#budgets) for flash or memory is exceeded |
 | 130 | You cancelled a question |
+
+`--locked` makes `build`, `flash`, `test`, `bench`, `explain`, `inspect memory`, `ota sign` and `ota recover` fail if `Cargo.lock` would change.
 
 ## Which port
 

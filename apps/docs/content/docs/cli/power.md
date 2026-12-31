@@ -1,6 +1,6 @@
 ---
 description: Ask a running device how it sleeps, how late its deadlines were, what keeps it awake, and its time.
-branch: phase/5-packages-and-power
+branch: main
 code: [tools/cli/src/shell.rs, crates/shell/src/commands.rs, ports/esp32/start/src/shell/answers.rs, crates/shell/src/sleep.rs]
 ---
 

@@ -1,6 +1,6 @@
 ---
 description: Ask whether there is enough power before something that must not be interrupted.
-branch: phase/5-packages-and-power
+branch: main
 code: [docs/power.md, crates/power/src/lib.rs, crates/auris/src/power.rs, examples/esp32/power/src/main.rs, examples/esp32/update-power/src/main.rs]
 ---
 

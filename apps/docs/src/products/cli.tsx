@@ -170,6 +170,10 @@ export default function Cli() {
           'Projects for Nano, Lite and Micro',
           'ota key, sign and install: signed updates to a program that runs',
           'ota recover, for a device on which nothing starts, and inspect for its crash records',
+          'test and bench on the board',
+          'shell, time set, and inspect tasks and power, on a program that runs',
+          'add, publish and marketplace, tried on one Mac',
+          'tools, for several versions side by side, tried with copies of one compiler',
         ]}
         planned={[
           'A release. The installer is written, but you build the command from the repository',

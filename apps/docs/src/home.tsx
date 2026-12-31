@@ -159,7 +159,7 @@ function ConnectPicture() {
 function Ecosystem() {
   const parts: Array<[name: ProductName, text: string, note: string]> = [
     ['Auris Drivers', 'Buttons, lights and sensors. Your program uses them by name.', 'No real parts yet'],
-    ['Auris Packages', 'Drivers, libraries and app parts to build on.', 'Planned'],
+    ['Auris Packages', 'Drivers, libraries and app parts to build on.', 'In development'],
     ['Auris Marketplace', 'One place to find them, and to bring them to your devices.', 'Coming soon'],
   ];
   return (

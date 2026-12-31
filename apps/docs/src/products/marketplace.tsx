@@ -35,7 +35,7 @@ export default function Marketplace() {
       name="Auris Marketplace"
       text="One place to find what others have built for Auris, and to bring it to your devices."
       links={[
-        ['How packages are planned', '/packages'],
+        ['How packages work', '/packages'],
         ['See the drivers', '/micro-os/drivers'],
       ]}
       before={<Card title="Marketplace" items={packages} />}
