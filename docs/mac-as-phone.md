@@ -2,7 +2,7 @@
 
 There is no app for Auris Connect yet. So a program on a Mac plays the phone, and talks over Bluetooth with a real ESP32 that runs the example `connect`. It is a **test tool**. It is no app, and no part of a product.
 
-**No run over Bluetooth has passed yet.** The last try ended when the Mac first asked for an encrypted connection, with "Encryption is insufficient". What was tested, and how, is [below](#what-was-tested-without-bluetooth).
+**A run over Bluetooth passed on 31 December 2026**, with all seven parts, on an ESP32 of revision 3.1. It was one Mac and one board. An earlier try had ended with "Encryption is insufficient". What the test does without Bluetooth is [below](#what-was-tested-without-bluetooth).
 
 **No outside expert has reviewed the pairing or the sealing.** A run that passes shows that both sides understand each other. It does not show that somebody else cannot break in.
 
