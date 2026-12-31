@@ -262,8 +262,8 @@ PRD section 11 also lists these for M1. Each needs something that is not there y
 
 | Command | Why it waits |
 |---|---|
-| `test` | A project's program is for the chip and has no tests that run on a computer. Tests on the board need an agreed way to say which test runs and how it ended. Until then, `cargo test` works for logic in a package of its own, and `monitor --until` lets a script wait for a text of a test program |
-| `bench` | The measurements are in `examples/esp32/benchmark` and measure the kernel, not a project. `scripts/benchmark.sh` runs them, stores them with the build ID, and takes the lock of the test board, which `auris` does not know |
+| `test` | A project's program is for the chip and has no tests that run on a computer. Tests on the board need an agreed way to say which test runs and how it ended. Until then, `cargo test` works for logic in a package of its own, and `monitor --until` lets a script wait for a text of a test program. [Proposal](test-and-bench.md) |
+| `bench` | The measurements are in `examples/esp32/benchmark` and measure the kernel, not a project. `scripts/benchmark.sh` runs them, stores them with the build ID, and takes the lock of the test board, which `auris` does not know. [Proposal](test-and-bench.md) |
 | `inspect tasks` | A running program does not say which threads it has, how deep their stacks went or how much time they took. The kernel would have to count that, and send it over the serial port, which belongs to the diagnostics of M4. `inspect memory` shows the stacks as they are planned |
 
 ## Order of work
