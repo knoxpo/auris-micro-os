@@ -161,7 +161,7 @@ impl Terminal {
         let none = std::ptr::null_mut();
         // SAFETY: the call opens both files, and both are owned from here on.
         let (ours, theirs) = unsafe {
-            let result = libc::openpty(&mut ours, &mut theirs, none, none.cast(), &mut size);
+            let result = libc::openpty(&mut ours, &mut theirs, none, none.cast(), &raw mut size);
             assert_eq!(result, 0);
             for file in [ours, theirs] {
                 libc::fcntl(file, libc::F_SETFD, libc::FD_CLOEXEC);
