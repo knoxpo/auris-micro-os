@@ -207,7 +207,7 @@ fn compile(
     // registry a package of somebody else.
     let manifest = fs::read_to_string(project.folder.join("Cargo.toml")).unwrap_or_default();
     device_crate::check_one_copy(&metadata, &project.folder, &manifest)?;
-    sources::check(here, project, &toolchain, &metadata, &mut arguments, json)?;
+    sources::check(project, &toolchain, &metadata, &mut arguments, json)?;
     let system = packages.system()?;
     let root = packages.root()?;
     let name = root["name"].as_str().unwrap_or_default();

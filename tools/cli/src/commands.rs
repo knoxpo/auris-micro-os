@@ -2,8 +2,9 @@
 //! from this one table.
 
 use crate::{
-    IS_RELEASE, add, build, clock, completion, crashes, doctor, explain, flash, inspect, monitor,
-    new, ota, output::Failure, publish, recover, setup, shell, start_key, tools, wiring,
+    IS_RELEASE, add, build, clock, completion, crashes, doctor, explain, flash, inspect,
+    marketplace, monitor, new, ota, output::Failure, publish, recover, setup, shell, start_key,
+    tools, wiring,
 };
 
 pub struct Command {
@@ -70,11 +71,15 @@ const LOG_TEXTS: Flag = flag(
 );
 
 /// The first word of the commands that have two, and what they are about.
-pub const GROUPS: [(&str, &str); 5] = [
+pub const GROUPS: [(&str, &str); 6] = [
     ("board", "Check a board file, or start a new one"),
     (
         "inspect",
         "Show the pins, the memory, the crashes or the sleep of a project",
+    ),
+    (
+        "marketplace",
+        "Add, list or remove the package repositories of other people or your own",
     ),
     ("ota", "Sign an update and send it, or recover a device"),
     (
@@ -492,8 +497,9 @@ Looks at a package in a copy of the project first: where it and every other new 
 whether they fit the project, and which of them run code on this computer when they are built.
 Then it asks. Before a yes, nothing of them runs and the project does not change. <package> is a
 name, or a name with a version, such as acme-pressure@1.2. Without a terminal it does not ask, and
-adds only packages that run no code, unless --allow-build-scripts is there. The settings for Cargo
-decide where a package is taken from. --checkout only names the list of names to compare with.",
+adds only packages that run no code, unless --allow-build-scripts is there, and that bring no new
+address into the project, unless --allow-addresses is there. A name with the prefix of a marketplace
+is taken from there, and any other one from crates.io.",
         options: &[
             flag("--registry", "<NAME>", publish::REGISTRY_HELP),
             flag(
@@ -515,23 +521,72 @@ decide where a package is taken from. --checkout only names the list of names to
                 "",
                 "add it without asking, even if packages run code on this computer",
             ),
-            flag("--checkout", "<DIR>", publish::CHECKOUT_HELP),
+            flag(
+                "--allow-addresses",
+                "",
+                "add it without asking, even from a new address",
+            ),
         ],
         example: "auris add acme-pressure",
         run: add::run,
     },
     Command {
         name: "publish",
-        about: "Put a package into a private registry",
+        about: "Put a package into a marketplace of yours",
         word: "",
         details: "\
 Checks the package in the current folder, packs it with Cargo, which also builds the packed copy,
-and adds it to the checkout of a private registry on this computer, in one commit there. It pulls
-the checkout first. It never pushes, but shows the command for it. A version is never replaced. If
-something fails, the package is not added, and only what was pulled stays.",
-        options: &[flag("--checkout", "<DIR>", publish::CHECKOUT_HELP)],
+and adds it to the clone of a marketplace on this computer, in one commit there. publish in its
+Cargo.toml names the marketplace. It pulls the clone first. It never pushes, but shows the command
+for it. A version is never replaced. If something fails, the package is not added, and only what was
+pulled stays.",
+        options: &[],
         example: "auris publish",
         run: publish::run,
+    },
+    Command {
+        name: "marketplace add",
+        about: "Add a package repository of GitHub",
+        word: "<owner/repo>",
+        details: "\
+Clones the repository with your own git, checks what marketplace.toml says, shows it, and asks.
+From then on, names with its prefix are taken from there. It runs nothing of its packages. For a
+private one, it writes two [source] tables into the settings of Cargo, so that Cargo reads the
+clone.",
+        options: &[
+            flag("--yes", "", "add it without asking"),
+            flag(
+                "--allow-other-address",
+                "",
+                "also if its address is outside the repository",
+            ),
+        ],
+        example: "auris marketplace add acme/auris-packages",
+        run: marketplace::add,
+    },
+    Command {
+        name: "marketplace list",
+        about: "Show the marketplaces on this computer",
+        word: "",
+        details: "Shows every marketplace, with its prefix and address. The official one is built in.",
+        options: &[],
+        example: "auris marketplace list",
+        run: marketplace::list,
+    },
+    Command {
+        name: "marketplace remove",
+        about: "Take a marketplace out",
+        word: "<owner/repo>",
+        details: "\
+Deletes what Auris knows of an added marketplace: its entry, its clone, and for a private one the
+two tables in the settings of Cargo. Projects and their Cargo.lock stay as they are.",
+        options: &[flag(
+            "--discard",
+            "",
+            "also if the clone has commits or changes that are not pushed, which are lost",
+        )],
+        example: "auris marketplace remove acme/auris-packages",
+        run: marketplace::remove,
     },
     Command {
         name: "setup",

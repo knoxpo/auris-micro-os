@@ -12,7 +12,7 @@ repository = "https://github.com/knoxpo/auris-micro-os"
 readme = "README.md"
 # Only what is named here is packed. Cargo adds Cargo.lock and its own files.
 include = ["/src/**/*.rs", "/README.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
-publish = ["auris-private"]
+publish = ["auris"]
 
 [package.metadata.auris]
 schema = 1

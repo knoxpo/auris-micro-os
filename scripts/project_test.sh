@@ -21,9 +21,9 @@ fail() { echo "FAILED: $*"; exit 1; }
 # `auris build` has to find the linker itself, so take away what env.sh has set.
 plain_path=$(tr : '\n' <<<"$PATH" | grep -v xtensa-esp-elf | paste -sd : -)
 if PATH=$plain_path command -v xtensa-esp32-elf-gcc; then fail "the linker is still in PATH"; fi
-# In a home folder of its own, so that it does not find a private registry of this computer.
+# In a home folder of its own, so that it does not find the marketplaces of this computer.
 auris() {
-  env -u LIBCLANG_PATH -u AURIS_CHECKOUT PATH="${fake:-}$plain_path" HOME="$work/home" \
+  env -u LIBCLANG_PATH PATH="${fake:-}$plain_path" HOME="$work/home" \
     CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" \
     "$repo/target/host/debug/auris" "$@"
 }

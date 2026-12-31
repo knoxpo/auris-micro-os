@@ -81,15 +81,16 @@ These stop the build with exit code 1, before anything is compiled and before a 
 
 | Refused | Why |
 |---|---|
-| A package from crates.io, or from another registry, whose name has the prefix of your [private registry](publish.md) or is in it | It is somebody else's package. Perhaps `registry = "auris-private"` is missing in `Cargo.toml` |
+| A package whose name has the prefix of a [marketplace](marketplace.md), from anywhere else, crates.io included. What Auris itself brings is left out | It is somebody else's package. Perhaps `registry-index` is missing in `Cargo.toml` |
+| One crate name from two places, if one is a registry other than crates.io or has data for Auris | A board file names a driver by its crate name alone |
 | A package from a registry with the name of one of Auris, such as `auris-kernel` | Except `auris-device`, Auris is in no registry |
 | An entry for `auris-device` in `[patch]` with another tag, address or folder than `auris`, or than the `auris` that `[patch]` puts in its place | The program would have two copies of it. The message names the line to change |
 | A second copy of `auris-device`, such as a driver from the registry without that entry | The message has the lines to add. If the entry is there, the driver needs a newer Auris |
-| A package from Git with a name of your registry or of Auris, if the project does not name its address | Another package from Git has brought it, from a place that you did not choose. If the address is right, name it in `Cargo.toml` too, under `[dependencies]` or `[patch]` |
+| A package from Git with a name of a marketplace or of Auris, if the project does not name its address | Another package from Git has brought it, from a place that you did not choose. If the address is right, name it in `Cargo.toml` too, under `[dependencies]` or `[patch]` |
 | A package with a build script or macros, if the project does not want any | Both run on your computer, with all that you may do there |
 | A package whose metadata does not fit the project | It is for another chip or profile, for example |
 
-For the first one, `auris` needs the checkout of your registry in `~/auris-packages`. If it is somewhere else, name its folder in the variable `AURIS_CHECKOUT`. Without a checkout, it cannot compare names. It says so if the project uses another registry than crates.io.
+For the first one, `auris` needs only its list of marketplaces, and no clone and no network. If the program takes packages from a registry that is no marketplace of yours, it says so. So a marketplace with a prefix such as `serde-` refuses every project that uses `serde_derive` from crates.io.
 
 The check for build scripts and macros is off until you write this line into `auris.toml`, above `[app]`:
 
@@ -103,18 +104,18 @@ The project itself may still have a build script, and so may what Auris brings. 
 A package that this build does not compile does not stop it: one that is only for tests, only for programs on your computer, or only for another tool in the same workspace. Its build script does not run in `auris build`, but it does in `cargo test`, `cargo build` or an editor that builds it.
 
 ```text
-error: auris.toml: build_scripts is "refuse", but acme-sensor 1.0.0 from auris-private has a build script, which would run on this computer. It is used by device. Use another package, or take this setting out. Nothing was compiled, and no build script ran
+error: auris.toml: build_scripts is "refuse", but acme-sensor 1.0.0 from acme/auris-packages has a build script, which would run on this computer. It is used by device. Use another package, or take this setting out. Nothing was compiled, and no build script ran
 ```
 
 **`cargo build`, `cargo test` and editors do not have these checks.** They run a build script without asking. The settings for Cargo in somebody else's project can also start a program while `auris build` only reads it. So look at such a project, and at its `.cargo/config.toml`, before you open or build it.
 
-**A project can also replace the source behind your registry and keep its address.** The setting for that is `[source.auris-private]` in its `.cargo/config.toml`. `auris build` compares only the address, so a package of somebody else then passes as one of yours. Only the checksums in a `Cargo.lock` that you already trust tell.
+**A project can also replace the source behind a marketplace and keep its address.** The setting for that is a `[source]` table in its `.cargo/config.toml`. [`auris add`](add.md) refuses such a project. `auris build` compares only the address, so a package of somebody else then passes. Only the checksums in a `Cargo.lock` that you already trust tell.
 
-With a checkout on your computer, `auris build` uses only the `Cargo.lock` of the project. If the settings for Cargo name another file, Cargo can stop with a message about `--locked`. Take `lockfile-path` out of the settings then.
+`auris build` uses only the `Cargo.lock` of the project. If the settings for Cargo name another file, Cargo can stop with a message about `--locked`. Take `lockfile-path` out of the settings then.
 
-If a package in your registry was changed after you used it, Cargo refuses it by the checksum in `Cargo.lock`. So keep that file in Git. A new project has none yet, and a computer that has unpacked the package before does not look again.
+If a package in a marketplace was changed after you used it, Cargo refuses it by the checksum in `Cargo.lock`. So keep that file in Git. A new project has none yet, and a computer that has unpacked the package before does not look again.
 
-These checks were tested on one Mac, with registries that the tests make themselves.
+These checks were tested on one Mac, with marketplaces that the tests make themselves.
 
 ## If the program is too big
 

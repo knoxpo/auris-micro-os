@@ -7,7 +7,7 @@ What every light sensor, light and other kind of device has in common, for progr
 - **A driver** depends on it, and on `embedded-hal`. It names no chip and no pin.
 
 ```toml
-auris-device = { version = "0.1", registry = "auris-private" }
+auris-device = { version = "0.1", registry-index = "sparse+https://pkg.auris.knoxpo.com/index/" }
 ```
 
 There must be one copy of it in a program. `auris new` and `auris add` write the entry in `Cargo.toml` that

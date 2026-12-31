@@ -1,11 +1,13 @@
 #!/bin/bash
-# The whole way of a package through a private registry, which this script makes itself: publishes a
-# driver with `auris publish`, adds it with `auris add` to a new project outside this repository,
-# builds that for the ESP32 with `auris build`, and runs it in Espressif's emulator with a simulated
-# sensor. Then it updates and yanks a version, and changes a package, which has to be refused.
-# Last, it publishes `auris-device` and both drivers of the light sensors into a second registry, builds
-# one program with one sensor and then with the other, and checks what is refused so that there is only
-# one copy of `auris-device`. The emulator has no light sensor.
+# The whole way of a package through marketplaces, which this script makes itself, with a folder in the
+# place of GitHub: adds one with `auris marketplace add`, publishes a driver with `auris publish`, adds
+# it with `auris add` to a new project outside this repository, builds that for the ESP32 with
+# `auris build`, and runs it in Espressif's emulator with a simulated sensor. Then it updates and yanks
+# a version, and changes a package, which has to be refused. Then a second marketplace, a private one:
+# a package of it needs one of the first, a clash of prefixes is refused, and a name of it from
+# crates.io is refused. Last, it publishes `auris-device` and both drivers of the light sensors into the
+# official marketplace, builds one program with one sensor and then with the other, and checks what is
+# refused so that there is only one copy of `auris-device`. The emulator has no light sensor.
 # Uses no network, no settings of Cargo or Git and no registry of this computer, and no board.
 # Without the emulator, which `setup.sh emulator` gets, it says SKIPPED and does the rest.
 set -euo pipefail
@@ -18,7 +20,9 @@ work=${work%/}/auris-registry-$(cksum <<<"$repo" | cut -d' ' -f1)
 export CARGO_TARGET_DIR=$repo/target/registry
 export AURIS_HOME=$work/auris-home
 auris=$repo/target/host/debug/auris
-packages=$work/packages
+# The clone of the first marketplace, and its address.
+packages=$AURIS_HOME/marketplaces/acme/auris-packages
+address=sparse+https://raw.githubusercontent.com/acme/auris-packages/main/index/
 index=$packages/index/ac/me/acme-distance
 result=$CARGO_TARGET_DIR/auris
 qemu=$QEMU_FOLDER/qemu/bin/qemu-system-xtensa
@@ -31,24 +35,17 @@ layout=micro
 flash_size=$(of_layout size)
 program=$CARGO_TARGET_DIR/xtensa-esp32-none-elf/release/device
 rm -rf "$work" "$program" "$result/flash.bin"
-mkdir -p "$work/home" "$work/cargo/registry" "$packages/index" "$work/distance/src" "$work/script/src"
+mkdir -p "$work/home" "$work/cargo/registry" "$work/distance/src" "$work/script/src"
 # A copy, because Cargo unpacks the packages of the registry beside the others.
 for part in cache index; do
   cp -R "${CARGO_HOME:-$HOME/.cargo}/registry/$part" "$work/cargo/registry/$part"
 done
 export RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}
 export HOME=$work/home CARGO_HOME=$work/cargo CARGO_NET_OFFLINE=true
-cat >"$CARGO_HOME/config.toml" <<END
-[registries.auris-private]
-index = "sparse+https://packages.example.com/index/"
-[source.auris-private]
-registry = "sparse+https://packages.example.com/index/"
-replace-with = "checkout"
-[source.checkout]
-local-registry = "$packages"
-END
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=$work/gitconfig
-printf '[user]\nname = Test\nemail = test@example.com\n[init]\ndefaultBranch = main\n' >"$GIT_CONFIG_GLOBAL"
+# GitHub is a folder here.
+printf '[user]\nname = Test\nemail = test@example.com\n[init]\ndefaultBranch = main\n[url "file://%s/github/"]\ninsteadOf = https://github.com/\n' \
+  "$work" >"$GIT_CONFIG_GLOBAL"
 commit() { (cd "$1" && git init -q && git add -A && git commit -q -m Start); }
 # Others can only make the same package again with its Cargo.lock.
 commit_package() { (cd "$1" && rustup run "$ESP" cargo generate-lockfile -q) && commit "$1"; }
@@ -66,17 +63,31 @@ locked() { sed -n '/^name = "acme-distance"$/{n;s/^version = "\(.*\)"$/\1/p;}' "
 # As on a computer that never had the driver. One that has unpacked it does not look again.
 forget() { rm -rf "$CARGO_HOME"/registry/src/*/acme-distance-*; }
 
-echo acme >"$packages/prefix"
-echo '{"dl":"https://packages.example.com/{crate}-{version}.crate"}' >"$packages/index/config.json"
-commit "$packages"
-# For every `auris` from here on.
-export AURIS_CHECKOUT=$packages
+# Puts a repository on that GitHub. Usage: repository <owner/repo> <prefix> <address> <private>
+repository() {
+  local folder=$work/github/$1
+  mkdir -p "$folder/index"
+  printf 'prefix = "%s"\naddress = "%s"\nprivate = %s\n' "$2" "$3" "$4" >"$folder/marketplace.toml"
+  echo '{"dl":"https://packages.example.com/{crate}-{version}.crate"}' >"$folder/index/config.json"
+  echo '* -text' >"$folder/.gitattributes"
+  commit "$folder"
+}
+# Makes Cargo read an address from a clone, which stands for what the address serves.
+# Usage: serves <name> <address> <clone>
+serves() {
+  printf '[source.%s]\nregistry = "%s"\nreplace-with = "%s-clone"\n[source.%s-clone]\nlocal-registry = "%s"\n' \
+    "$1" "$2" "$1" "$1" "$3" >>"$CARGO_HOME/config.toml"
+}
+touch "$CARGO_HOME/config.toml"
+repository acme/auris-packages acme- "$address" false
+"$auris" marketplace add acme/auris-packages --yes
+serves first "$address" "$packages"
 
 # The driver for a distance sensor, as a package of somebody else.
 cp drivers/vl53l0x/src/lib.rs "$work/distance/src"
 {
   printf '[package]\nname = "acme-distance"\nversion = "1.0.0"\nedition = "2024"\nlicense = "MIT"\n'
-  printf 'description = "A driver"\npublish = ["auris-private"]\n\n'
+  printf 'description = "A driver"\npublish = ["acme"]\n\n'
   sed -n '/^\[package\.metadata\.auris\]/,/^\[lib\]/p' drivers/vl53l0x/Cargo.toml
   printf 'doctest = false\n[dependencies]\nembedded-hal = "1"\n'
 } >"$work/distance/Cargo.toml"
@@ -85,7 +96,7 @@ commit_package "$work/distance"
 publish "$work/distance"
 
 # One whose build script leaves a file behind.
-printf '[package]\nname = "acme-script"\nversion = "1.0.0"\nedition = "2024"\nlicense = "MIT"\ndescription = "A test"\npublish = ["auris-private"]\n[package.metadata.auris]\nschema = 1\nkind = "library"\n' >"$work/script/Cargo.toml"
+printf '[package]\nname = "acme-script"\nversion = "1.0.0"\nedition = "2024"\nlicense = "MIT"\ndescription = "A test"\npublish = ["acme"]\n[package.metadata.auris]\nschema = 1\nkind = "library"\n' >"$work/script/Cargo.toml"
 echo '#![no_std]' >"$work/script/src/lib.rs"
 echo "fn main() { std::fs::write(\"$work/ran\", \"\").unwrap() }" >"$work/script/build.rs"
 commit_package "$work/script"
@@ -106,9 +117,11 @@ sed -i.bak '/^\[app\]/i\
 build_scripts = "refuse"\
 ' auris.toml
 rm auris.toml.bak
-script='build_scripts is "refuse", but acme-script 1.0.0 from auris-private has a build script'
+script='build_scripts is "refuse", but acme-script 1.0.0 from acme/auris-packages has a build script'
 refuses 1 "$script" add acme-script --allow-build-scripts
-rustup run "$ESP" cargo add --quiet acme-script --registry auris-private
+sed -i.bak "s|^\[dependencies\]|&\\
+acme-script = { version = \"1.0.0\", registry-index = \"$address\" }|" Cargo.toml
+rm Cargo.toml.bak
 refuses 1 "$script" build
 [ ! -e "$work/ran" ] || fail "the build script ran"
 [ ! -e "$program" ] || fail "something was compiled"
@@ -133,7 +146,7 @@ echo "$out"
 grep -qF "driver, needs an I2C bus, fits esp32 and micro" <<<"$out" || fail "the driver was not described"
 # The packages of Auris itself have no part in it, and the settings of the project stay.
 diff "$work/before/Cargo.toml" Cargo.toml | grep '^[<>]' >"$work/diff" || true
-[ "$(cat "$work/diff")" = '> acme-distance = { version = "1.0.0", registry = "auris-private" }' ] ||
+[ "$(cat "$work/diff")" = "> acme-distance = { version = \"1.0.0\", registry-index = \"$address\" }" ] ||
   { cat "$work/diff"; fail "Cargo.toml has other changes"; }
 
 # A project whose Auris is from before auris-device: a version 1 driver is added, and no entry is written.
@@ -213,32 +226,54 @@ else
   echo "SKIPPED: the emulator is not installed, so the image with the driver was built and not run"
 fi
 
-# A package of crates.io whose name the registry has as well.
-mkdir -p "$packages/index/em/be"
-touch "$packages/index/em/be/embedded-hal"
-refuses 1 "embedded-hal comes from crates.io, but its name belongs to auris-private" build --locked
-[ ! -e "$result/flash.bin" ] || fail "an old flash.bin is still there"
-rm -r "$packages/index/em"
+# A second marketplace, a private one. Auris writes the settings for Cargo itself.
+second=$AURIS_HOME/marketplaces/other/serde-packages
+other=sparse+https://raw.githubusercontent.com/other/serde-packages/main/index/
+repository other/clash acme-x- sparse+https://raw.githubusercontent.com/other/clash/main/index/ false
+refuses 1 "would own the same names" marketplace add other/clash --yes
+repository other/serde-packages serde- "$other" true
+cp "$CARGO_HOME/config.toml" "$work/before/cargo.toml"
+"$auris" marketplace add other/serde-packages --yes
+mkdir -p "$work/meter/src"
+printf '[package]\nname = "serde-meter"\nversion = "1.0.0"\nedition = "2024"\nlicense = "MIT"\ndescription = "A test"\npublish = ["serde"]\n[package.metadata.auris]\nschema = 1\nkind = "library"\n[dependencies]\nacme-distance = { version = "1", registry = "acme" }\n' >"$work/meter/Cargo.toml"
+echo '#![no_std]' >"$work/meter/src/lib.rs"
+echo target >"$work/meter/.gitignore"
+(cd "$work/meter" && CARGO_REGISTRIES_ACME_INDEX=$address rustup run "$ESP" cargo generate-lockfile -q)
+commit "$work/meter"
+publish "$work/meter"
+grep -qF "\"registry\":\"$address\"" "$second/index/se/rd/serde-meter" || fail "the index does not name the first marketplace"
+(cd "$work" && "$auris" new two --profile micro --target esp32-wroom-32 --os-path "$repo")
+(
+  cd "$work/two"
+  refuses 2 "from an address that it does not have yet" add serde-meter
+  "$auris" add serde-meter --allow-addresses
+  grep -qF "serde-meter = { version = \"1.0.0\", registry-index = \"$other\" }" Cargo.toml || { cat Cargo.toml; fail "no address in Cargo.toml"; }
+  "$auris" build --locked
+)
 
-# One that only the build script uses, while an old Cargo.lock without it stands beside the project.
-mkdir -p "$work/right" "$packages/index/it/oa" other
+# A package of crates.io with a name of a marketplace, which only the build script uses, while an old
+# Cargo.lock without it stands beside the project.
+mkdir -p "$work/right" other
 cp Cargo.toml Cargo.lock auris.toml "$work/right"
-touch "$packages/index/it/oa/itoa"
 sed -i.bak '/^build_scripts/d' auris.toml
 rm auris.toml.bak
-printf '\n[target."cfg(unix)".build-dependencies]\nitoa = "1"\n' >>Cargo.toml
-refuses 1 "itoa comes from crates.io, but its name belongs to auris-private" build
+printf '\n[target."cfg(unix)".build-dependencies]\nserde_json = "1"\n' >>Cargo.toml
+wrong="serde_json comes from crates.io, but its name belongs to other/serde-packages"
+refuses 1 "$wrong" build
+[ ! -e "$result/flash.bin" ] || fail "an old flash.bin is still there"
 mv Cargo.lock other
 cp "$work/right/Cargo.lock" .
 printf '\n[resolver]\nlockfile-path = "%s/other/Cargo.lock"\n' "$device" >>.cargo/config.toml
 refuses 1 "because --locked was passed" build
 cmp Cargo.lock "$work/right/Cargo.lock"
-rm -r "$packages/index/it" other
+rm -r other
 cp "$work/before/config.toml" .cargo
+"$auris" marketplace remove other/serde-packages --discard
+cmp "$CARGO_HOME/config.toml" "$work/before/cargo.toml" || fail "the settings of Cargo are not as before"
 
 # A package with a build script that only programs for this computer need does not stop the build.
 cp "$work/right/Cargo.toml" "$work/right/Cargo.lock" "$work/right/auris.toml" .
-printf '\n[target."cfg(unix)".dependencies]\nacme-script = { version = "1", registry = "auris-private" }\n' >>Cargo.toml
+printf '\n[target."cfg(unix)".dependencies]\nacme-script = { version = "1", registry-index = "%s" }\n' "$address" >>Cargo.toml
 "$auris" build
 [ ! -e "$work/ran" ] || fail "the build script ran"
 cp "$work/right/Cargo.toml" "$work/right/Cargo.lock" .
@@ -279,24 +314,21 @@ sed -i.bak "s/$right/$(sha256 "$crate")/" "$index"
 rm "$index.bak"
 forget
 cp Cargo.lock "$work/before"
-refuses 1 "(registry \`auris-private\`)\` changed between lock files" build --locked
-refuses 1 "(registry \`auris-private\`)\` changed between lock files" build
+refuses 1 "(registry \`$address\`)\` changed between lock files" build --locked
+refuses 1 "(registry \`$address\`)\` changed between lock files" build
 cmp Cargo.lock "$work/before/Cargo.lock"
 git -C "$packages" checkout -q .
 forget
 "$auris" build --locked
 cmp "$result/flash.bin" "$work/flash.bin" || fail "the first version gave another image"
 
-# The light sensors, in a registry whose names start with auris-, as those of Auris do.
-packages=$work/auris-packages
-address=sparse+https://packages.example.com/index/
-mkdir -p "$packages/index" "$work/auris/crates" "$work/sensors"
-echo auris >"$packages/prefix"
-cp "$work/packages/index/config.json" "$packages/index"
-commit "$packages"
-sed -i.bak "s|^local-registry = .*|local-registry = \"$packages\"|" "$CARGO_HOME/config.toml"
-rm "$CARGO_HOME/config.toml.bak"
-export AURIS_CHECKOUT=$packages
+# The light sensors, in the official marketplace, whose names start with auris-.
+packages=$AURIS_HOME/marketplaces/knoxpo/auris-packages
+address=sparse+https://pkg.auris.knoxpo.com/index/
+mkdir -p "$work/auris/crates" "$work/sensors"
+repository knoxpo/auris-packages auris- "$address" false
+"$auris" marketplace add knoxpo/auris-packages --yes
+serves official "$address" "$packages"
 # A copy of what Auris publishes itself, so that this also works before a change is committed.
 sed -e 's|^members = .*|members = ["crates/device"]|' -e '/^exclude = /d' -e '/^default-members = /d' \
   "$repo/Cargo.toml" >"$work/auris/Cargo.toml"
@@ -307,8 +339,7 @@ for name in bh1750 veml7700; do
   from=$repo/examples/packages/$name to=$work/sensors/$name
   mkdir "$to"
   cp -R "$from/src" "$from/README.md" "$from/LICENSE-MIT" "$from/LICENSE-APACHE" "$from/Cargo.lock" "$to"
-  sed -e "s|\.\./\.\./\.\./crates/device|$work/auris/crates/device|g" \
-    -e "s|sparse+https://pkg.auris.knoxpo.com/index/|$address|" "$from/Cargo.toml" >"$to/Cargo.toml"
+  sed -e "s|\.\./\.\./\.\./crates/device|$work/auris/crates/device|g" "$from/Cargo.toml" >"$to/Cargo.toml"
   echo target >"$to/.gitignore"
   commit "$to"
 done
@@ -320,7 +351,7 @@ unpublished() {
   [ "$code" -ne 0 ] && grep -qF -- "$2" <<<"$out" || { echo "$out"; fail "publish did not say: $2"; }
   [ -z "$(git -C "$packages" status --porcelain)" ] || fail "the registry was changed"
 }
-unpublished "$work/sensors/bh1750" "auris-device is not in auris-private yet. Publish it first"
+unpublished "$work/sensors/bh1750" "auris-device is not in knoxpo/auris-packages yet. Publish it first"
 publish "$work/auris/crates/device"
 # A driver whose Cargo.toml does not say what its code has.
 cp -R "$work/sensors/bh1750" "$work/sensors/wrong"
@@ -337,7 +368,7 @@ publish "$work/sensors/veml7700"
 # `auris publish` compiles the board module with the versions that the author has, and takes no newer one.
 helper=$work/helper
 mkdir -p "$helper/src"
-printf '[package]\nname = "auris-helper"\nversion = "1.0.0"\nedition = "2024"\nlicense = "MIT"\ndescription = "A test"\npublish = ["auris-private"]\n[package.metadata.auris]\nschema = 1\nkind = "library"\n' >"$helper/Cargo.toml"
+printf '[package]\nname = "auris-helper"\nversion = "1.0.0"\nedition = "2024"\nlicense = "MIT"\ndescription = "A test"\npublish = ["auris"]\n[package.metadata.auris]\nschema = 1\nkind = "library"\n' >"$helper/Cargo.toml"
 echo '#![no_std]' >"$helper/src/lib.rs"
 echo target >"$helper/.gitignore"
 commit_package "$helper"
@@ -393,17 +424,18 @@ measures() {
 }
 cp Cargo.toml "$work/before/light.toml"
 "$auris" add auris-bh1750@0.1
-# The driver, and the entry for the address of this registry.
+# A new project has the entry for the official address already, so only the driver comes.
 diff "$work/before/light.toml" Cargo.toml | grep '^>' >"$work/diff" || true
-grep -qF "[patch.\"$address\"]" "$work/diff" && grep -qF "auris-device = { path = \"$repo/crates/device\" }" "$work/diff" &&
-  grep -qF 'auris-bh1750 = ' "$work/diff" || { cat "$work/diff"; fail "auris add did not write the entry"; }
+[ "$(cat "$work/diff")" = "> auris-bh1750 = { version = \"0.1\", registry-index = \"$address\" }" ] ||
+  { cat "$work/diff"; fail "Cargo.toml has other changes"; }
+grep -qF "[patch.\"$address\"]" Cargo.toml || fail "the new project has no entry"
 sensor bh1750
 measures "up to 27306 lx"
 cp "$result/flash.bin" "$work/bh1750.bin"
 
 # Another sensor: the dependency and the board file, and the program stays.
 "$auris" add auris-veml7700@0.1.0
-[ "$(grep -c "^auris-device = " Cargo.toml)" = 2 ] || fail "the entry was written again"
+[ "$(grep -c "^auris-device = " Cargo.toml)" = 1 ] || fail "the entry was written again"
 sed -i.bak '/^auris-bh1750 = /d' Cargo.toml
 rm Cargo.toml.bak
 sensor veml7700

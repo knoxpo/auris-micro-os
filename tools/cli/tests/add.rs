@@ -9,8 +9,7 @@ use std::{fs, os::unix::fs::PermissionsExt, process::Output};
 use common::{
     CTRL_C, DOWN, ENTER, ESC, Terminal, UP,
     registry::{
-        ADDRESS, METADATA, PRIVATE, World, from_crates_io, manifest, plain_manifest, private, run,
-        write,
+        ADDRESS, METADATA, World, from_crates_io, manifest, plain_manifest, private, run, write,
     },
 };
 use serde_json::{Value, json};
@@ -80,17 +79,17 @@ fn a_driver_comes_with_what_it_needs() {
     assert!(output.status.success(), "{err}");
     assert_eq!(
         err,
-        "acme-pressure 1.0.0, from auris-private\n  driver, needs an I2C bus, fits esp32 and micro\n  Also new: small 1.0.0, from crates.io\n  Runs code on this computer when it is built: nothing\n"
+        "acme-pressure 1.0.0, from acme/auris-packages\n  driver, needs an I2C bus, fits esp32 and micro\n  Also new: small 1.0.0, from crates.io\n  Runs code on this computer when it is built: nothing\n"
     );
     assert!(
-        out.starts_with("Added acme-pressure 1.0.0 to device\n  from     auris-private\n"),
+        out.starts_with("Added acme-pressure 1.0.0 to device\n  from     acme/auris-packages\n"),
         "{out}"
     );
     let [manifest, lock] = world.files();
     assert!(manifest.starts_with("# Mine\n"));
     assert!(manifest.contains("tiny = \"1\" # small"), "{manifest}");
     assert!(manifest.contains(&format!(
-        "acme-pressure = {{ version = \"1.0.0\", {PRIVATE} }}"
+        "acme-pressure = {{ version = \"1.0.0\", registry-index = \"{ADDRESS}\" }}"
     )));
     assert!(lock.contains(&format!("source = \"{ADDRESS}\"")), "{lock}");
     world.build();
@@ -206,7 +205,7 @@ fn code_behind_the_added_package_is_shown_too() {
         "    acme-behind 1.0.0, with a build script\n",
         "    deep 1.0.0, with a build script\n",
         "    macros 1.0.0, with macros\n",
-        "    acme-behind 1.0.0, from auris-private\n",
+        "    acme-behind 1.0.0, from acme/auris-packages\n",
         "    macros 1.0.0, from crates.io\n",
     ] {
         assert!(said.contains(line), "{line:?} is not in {said}");
@@ -230,7 +229,7 @@ fn a_name_of_the_registry_is_refused_from_crates_io() {
     world.on_crates_io("brings", &brings, &from_crates_io("acme-x"));
     world.on_crates_io("acme-typo", &plain_manifest("acme-typo"), &json!([]));
     world.on_crates_io("auris-kernel", &plain_manifest("auris-kernel"), &json!([]));
-    let from = "comes from crates.io, but its name belongs to auris-private";
+    let from = "comes from crates.io, but its name belongs to acme";
     let allow = "--allow-build-scripts";
     for (name, messages) in [
         ("acme-x", ["the package acme-x", from]),
@@ -251,44 +250,46 @@ fn a_name_of_the_registry_is_refused_from_crates_io() {
     );
     // Without the option, it is the one of the registry.
     let shown = world.adds(&["acme-x"]);
-    assert_eq!(shown["from"], "auris-private");
+    assert_eq!(shown["from"], "acme/auris-packages");
     assert_eq!(shown["runs_code"], json!([]));
     world.build();
     assert!(!world.ran());
 }
 
 #[test]
-fn a_project_cannot_give_the_registry_another_address() {
+fn a_project_cannot_put_something_else_behind_the_address() {
     let world = World::with_project("add-address");
     world.package("x", &manifest("acme-x", METADATA));
     world.publishes("x");
-    let settings = |address: &str| {
-        write(
-            world.0.join("device/.cargo/config.toml"),
-            &format!("[registries.auris-private]\nindex = \"{address}\"\n"),
-        );
-    };
-    settings("sparse+https://other.example.com/index/");
+    let settings = world.0.join("device/.cargo/config.toml");
+    // Cargo.lock would still show the address of the marketplace.
+    let served = world.0.join("auris/marketplaces/acme/auris-packages");
+    write(
+        settings.clone(),
+        &format!(
+            "[source.mine]\nregistry = \"{ADDRESS}\"\nreplace-with = \"theirs\"\n[source.theirs]\nlocal-registry = \"{}\"\n",
+            served.display()
+        ),
+    );
+    let before = world.files();
     world.add_fails(
         &["acme-x"],
         1,
-        &["the address sparse+https://other.example.com/index/, but yours is"],
+        &["puts another source in the place of the address of acme/auris-packages"],
     );
-    settings(ADDRESS);
-    let own = world.0.join("cargo/config.toml");
-    let text = fs::read_to_string(&own).unwrap();
-    // A new computer without an address of its own. Then nobody knows whether this one is right.
-    let line = format!("[registries.auris-private]\nindex = \"{ADDRESS}\"\n");
-    fs::write(&own, text.replace(&line, "")).unwrap();
-    for args in [&["acme-x"][..], &["tiny@=1.0.0", "--registry", "crates-io"]] {
-        world.add_fails(
-            args,
-            1,
-            &["Only this project names one, sparse+https://pack"],
-        );
-    }
-    fs::write(&own, text).unwrap();
+    assert_eq!(world.files(), before);
+    // What the project says about the name has no say, and the address goes into Cargo.toml.
+    write(
+        settings,
+        "[registries.acme]\nindex = \"sparse+https://other.example.com/index/\"\n",
+    );
     assert_eq!(world.adds(&["acme-x"])["added"], true);
+    let [manifest, lock] = world.files();
+    assert!(
+        manifest.contains(&format!("registry-index = \"{ADDRESS}\"")),
+        "{manifest}"
+    );
+    assert!(lock.contains(&format!("source = \"{ADDRESS}\"")), "{lock}");
 }
 
 #[test]
@@ -459,44 +460,12 @@ fn a_project_that_refuses_build_scripts_gets_none() {
     world.package("y", &manifest("acme-y", METADATA));
     world.publishes("y");
     world.refuse_build_scripts();
-    let message = "auris.toml: build_scripts is \"refuse\", but acme-x 1.0.0 from auris-private has a build script";
+    let message = "auris.toml: build_scripts is \"refuse\", but acme-x 1.0.0 from acme/auris-packages has a build script";
     world.add_fails(&["acme-x"], 1, &[message]);
     // The option allows it for one time, and the setting refuses it for the project.
     world.add_fails(&["acme-x", "--allow-build-scripts"], 1, &[message]);
     assert!(!world.ran());
     world.adds(&["acme-y"]);
-}
-
-#[test]
-fn a_checkout_in_the_variable_has_to_be_there() {
-    let world = World::with_project("add-variable");
-    world.package("y", &manifest("acme-y", METADATA));
-    world.publishes("y");
-    let add = |folder: &str| {
-        let mut command = world.auris("device", &["add", "tiny", "--registry", "crates-io"]);
-        command
-            .env("AURIS_CHECKOUT", world.0.join(folder))
-            .output()
-            .unwrap()
-    };
-    let output = add("no-such");
-    let said = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(1), "{said}");
-    assert!(
-        said.contains("there is no checkout of auris-private in"),
-        "{said}"
-    );
-    fs::rename(
-        world.0.join("home/auris-packages"),
-        world.0.join("elsewhere"),
-    )
-    .unwrap();
-    let output = add("elsewhere");
-    let said = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        output.status.success() && !said.contains("no checkout"),
-        "{said}"
-    );
 }
 
 #[test]
@@ -507,8 +476,17 @@ fn wrong_usage_and_missing_parts() {
         (&["./x"], 2, "is no package name"),
         (&["x", "--path", ".", "--git", "y"], 2, "do not go together"),
         (&["x", "--tag", "v1"], 2, "--tag needs --git as well"),
-        (&["nothere"], 1, "add --registry crates-io"),
-        (&["x", "--checkout", "nowhere"], 1, "there is no checkout"),
+        (
+            &["acme-nothere"],
+            1,
+            "It was looked for in acme/auris-packages",
+        ),
+        (
+            &["x", "--checkout", "nowhere"],
+            2,
+            "does not take --checkout",
+        ),
+        (&["x", "--registry", "acme"], 2, "does not"),
     ] {
         world.add_fails(args, code, &[message]);
     }
@@ -516,36 +494,16 @@ fn wrong_usage_and_missing_parts() {
     assert_eq!(output.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&output.stderr).contains("there is no auris.toml"));
 
-    // Without a private registry on this computer, the rest works.
+    // A clone that is gone. Without any marketplace, the rest works.
     world.on_crates_io("small", &plain_manifest("small"), &json!([]));
-    fs::rename(
-        world.0.join("home/auris-packages"),
-        world.0.join("elsewhere"),
-    )
-    .unwrap();
-    world.add_fails(&["acme-x"], 1, &["there is no checkout of auris-private"]);
-    let settings = world.0.join("cargo/config.toml");
-    let text = fs::read_to_string(&settings).unwrap();
-    let start = text.find("[source.crates-io]").unwrap();
-    fs::write(
-        &settings,
-        format!("[net]\noffline = true\n{}", &text[start..]),
-    )
-    .unwrap();
-    let output = world.add(&["small", "--registry", "crates-io"]);
+    let clone = world.0.join("auris/marketplaces/acme/auris-packages");
+    fs::rename(clone, world.0.join("elsewhere")).unwrap();
+    world.add_fails(&["acme-x"], 1, &["there is no clone of a marketplace in"]);
+    fs::remove_file(world.0.join("auris/marketplaces.toml")).unwrap();
+    let output = world.add(&["small"]);
     let said = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{said}");
-    assert!(said.contains("so no name was compared"), "{said}");
     assert!(said.contains("no metadata for Auris"), "{said}");
-
-    // With the checkout, but without the address.
-    fs::rename(
-        world.0.join("elsewhere"),
-        world.0.join("home/auris-packages"),
-    )
-    .unwrap();
-    let message = "Cargo does not know the address of auris-private";
-    world.add_fails(&["acme-x"], 1, &[message]);
 }
 
 #[test]
@@ -605,7 +563,7 @@ fn packages_only_for_other_systems_are_shown_and_checked() {
     world.add_fails(
         &[&add("front")[..], &["--allow-build-scripts"]].concat(),
         1,
-        &["the package acme-evil comes from crates.io, but its name belongs to auris-private"],
+        &["the package acme-evil comes from crates.io, but its name belongs to acme"],
     );
     world.add_fails(
         &add("runs"),
@@ -707,22 +665,29 @@ fn a_package_from_git_brings_none_of_auris_from_a_third_place() {
 }
 
 #[test]
-fn the_checkout_has_to_be_the_one_that_cargo_reads() {
-    let world = World::with_project("add-other-checkout");
-    world.git("", &["clone", "-q", "home/auris-packages", "other"]);
+fn the_clone_has_to_have_what_cargo_takes_from_the_address() {
+    let world = World::with_project("add-other-clone");
     world.package("x", &manifest("acme-x", METADATA));
     world.publishes("x");
-    let other = ["acme-x", "--checkout", "../other"];
+    // The address answers with something that the repository does not have.
+    let clone = "auris/marketplaces/acme/auris-packages";
+    world.git("", &["clone", "-q", clone, "served"]);
+    let settings = world.0.join("cargo/config.toml");
+    let text = fs::read_to_string(&settings).unwrap();
+    let served = world.0.join("served").display().to_string();
+    let text = text.replace(&world.0.join(clone).display().to_string(), &served);
+    fs::write(&settings, &text).unwrap();
+    world.git(clone, &["reset", "-q", "--hard", "HEAD~"]);
+    let before = world.files();
     world.add_fails(
-        &other,
+        &["acme-x"],
         1,
         &[
-            "acme-x 1.0.0 comes from auris-private, but the checkout in",
-            "does not have it",
+            "acme-x 1.0.0 comes from acme/auris-packages, but the clone in",
+            "does not have this package",
         ],
     );
-    world.git("other", &["pull", "-q"]);
-    assert_eq!(world.adds(&other)["added"], true);
+    assert_eq!(world.files(), before);
 }
 
 #[test]

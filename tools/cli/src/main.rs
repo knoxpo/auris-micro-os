@@ -19,6 +19,7 @@ mod full_screen;
 mod inspect;
 mod links;
 mod log;
+mod marketplace;
 mod menu;
 mod monitor;
 mod new;

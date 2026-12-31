@@ -1,7 +1,9 @@
 # Proposal: marketplaces
 
 Status: proposed on 31 December 2026. The owner agreed with all eight recommendations the same day.
-Nothing is built. It builds on the
+Steps 3 to 6 are built and were tried with folders on one Mac, without a network. Of step 1, only
+the new word in `publish` of `auris-device` and the two drivers is done: the official address has no
+valid certificate yet, and `auris-packages` has no `marketplace.toml`. Step 2 is not done. It builds on the
 [private registry](private-registry.md), whose `auris add`, `auris publish` and checks are built.
 
 ## Recommendation

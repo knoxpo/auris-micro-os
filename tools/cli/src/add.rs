@@ -11,17 +11,18 @@ use std::{
 
 use auris_board::{Kind, Part};
 use serde_json::{Value, json};
-use toml_edit::{DocumentMut, Item, Table, TableLike, value};
+use toml_edit::{Document, DocumentMut, Item, Table, TableLike, value};
 
 use crate::{
     build,
     commands::Options,
     device_crate,
+    marketplace::{self, Market, Markets},
     output::{Failure, array, object, print_error, string},
     packages::Packages,
     project::{self, Project},
     prompt,
-    publish::{self, Checkout, Owner, REGISTRY, list, plain, text, visible},
+    publish::{self, Checkout, list, plain, text, visible},
     sources, toolchain, ui,
 };
 
@@ -29,6 +30,7 @@ pub const CRATES_IO: &str = "registry+https://github.com/rust-lang/crates.io-ind
 pub const MANIFEST: &str = "Cargo.toml";
 pub const LOCKFILE: &str = "Cargo.lock";
 const ALLOW: &str = "--allow-build-scripts";
+const ALLOW_ADDRESSES: &str = "--allow-addresses";
 /// These go on to Cargo as they are.
 const FOR_CARGO: [&str; 4] = ["--git", "--tag", "--rev", "--features"];
 
@@ -43,33 +45,23 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
             "{name} comes with auris. A program uses it as auris::device"
         )));
     }
+    let markets = Markets::load()?;
+    let market = market_of(name, options, &markets)?;
     let here = project::here()?;
     let request = Request {
         name,
-        args: cargo_arguments(word, options, &here)?,
-        private: is_private(options),
+        args: cargo_arguments(word, market, options, &here)?,
+        market,
     };
     let project = project::find_to_add(&here)?;
     check_place(&here, &project.folder)?;
-    let checkout = publish::checkout_folder(options, &here)?;
-    // Without a checkout, packages from elsewhere can still be added.
-    let is_named = options.has("--checkout") || publish::checkout_in_variable(&here).is_some();
-    let needs_checkout = request.private || is_named;
-    let registry = match Checkout::find(checkout) {
-        Ok(checkout) => Some((checkout.owner()?, checkout)),
-        Err(failure) if needs_checkout => return Err(failure),
-        Err(_) => {
-            if !json {
-                print_error(&format!(
-                    "There is no checkout of {REGISTRY}, so no name was compared with it."
-                ));
-            }
-            None
-        }
-    };
+    markets.check_project_settings(&project.folder)?;
+    if let Some(market) = market.filter(|market| market.added) {
+        market.pull()?;
+    }
     toolchain::check_compiler()?;
     let work = publish::work_folder("add")?;
-    let done = add(&project, &request, registry.as_ref(), options, json, &work);
+    let done = add(&project, &request, &markets, options, json, &work);
     let _ = fs::remove_dir_all(&work);
     done
 }
@@ -80,7 +72,30 @@ struct Request<'a> {
     name: &'a str,
     /// For `cargo add`.
     args: Vec<String>,
-    private: bool,
+    /// The marketplace that it comes from.
+    market: Option<&'a Market>,
+}
+
+/// The marketplace to take this name from: the named one, or the one that owns the name.
+fn market_of<'a>(
+    name: &str,
+    options: &Options,
+    markets: &'a Markets,
+) -> Result<Option<&'a Market>, Failure> {
+    if ["--git", "--path"].iter().any(|name| options.has(name)) {
+        return Ok(None);
+    }
+    let Some(registry) = options.value("--registry") else {
+        return Ok(markets.owner_of(name));
+    };
+    let market = markets.named(registry);
+    if let Some(market) = market.filter(|m| !plain(name).starts_with(&m.prefix)) {
+        return Err(Failure::usage(format!(
+            "{} owns only the names that start with {}, and {name} does not",
+            market.id, market.prefix
+        )));
+    }
+    Ok(market)
 }
 
 /// Cargo would add to the package that the person stands in, and this command to the project.
@@ -108,15 +123,12 @@ fn check_word(word: &str) -> Result<&str, Failure> {
     Ok(name)
 }
 
-fn is_private(options: &Options) -> bool {
-    let elsewhere = ["--git", "--path"].iter().any(|name| options.has(name));
-    !elsewhere
-        && options
-            .value("--registry")
-            .is_none_or(|name| name == REGISTRY)
-}
-
-fn cargo_arguments(word: &str, options: &Options, here: &Path) -> Result<Vec<String>, Failure> {
+fn cargo_arguments(
+    word: &str,
+    market: Option<&Market>,
+    options: &Options,
+    here: &Path,
+) -> Result<Vec<String>, Failure> {
     let places = ["--registry", "--git", "--path"];
     let given: Vec<_> = places.into_iter().filter(|p| options.has(p)).collect();
     if let [first, second, ..] = given[..] {
@@ -131,11 +143,10 @@ fn cargo_arguments(word: &str, options: &Options, here: &Path) -> Result<Vec<Str
     }
     let mut args = vec![word.to_owned()];
     let mut add = |name: &str, value: &str| args.extend([name.to_owned(), value.to_owned()]);
-    if given.is_empty() {
-        add("--registry", REGISTRY);
-    }
-    if let Some(name) = options.value("--registry") {
-        add("--registry", name);
+    match (market, options.value("--registry")) {
+        (Some(market), _) => add("--registry", market.name()),
+        (None, Some(name)) => add("--registry", name),
+        (None, None) => {}
     }
     if let Some(folder) = options.value("--path") {
         // The copy of the project is in another folder. Cargo itself writes a short path.
@@ -161,32 +172,12 @@ fn cargo_arguments(word: &str, options: &Options, here: &Path) -> Result<Vec<Str
 fn add(
     project: &Project,
     request: &Request,
-    registry: Option<&(Owner, Checkout)>,
+    markets: &Markets,
     options: &Options,
     json: bool,
     work: &Path,
 ) -> Result<String, Failure> {
     let folder = &project.folder;
-    // Otherwise a project of somebody else could show its own packages under this name.
-    let address = match (
-        publish::address(work, folder)?,
-        publish::address(work, work)?,
-    ) {
-        (Ok(address), Ok(own)) if address != own => {
-            return Err(Failure::failed(format!(
-                "the settings for Cargo in this project give {REGISTRY} the address {}, but yours is {own}. Nothing was added. Look at .cargo/config.toml in the project",
-                visible(&address)
-            )));
-        }
-        (Ok(address), Err(failure)) => {
-            return Err(failure.with_hint(&format!(
-                "Only this project names one, {}, and it can be from anybody. Nothing was added",
-                visible(&address)
-            )));
-        }
-        (Err(failure), _) if request.private => return Err(failure),
-        (address, _) => address.ok(),
-    };
     let before = Files::read(folder)?;
     let copy = Copy::new(folder, &before, work)?;
 
@@ -194,35 +185,53 @@ fn add(
     let mut known = metadata(folder, &copy.manifest, Systems::Used)?;
     // An Auris from before device classes has no auris-device, and Cargo refuses an entry for it.
     let has_device = list(&known, "packages").any(|p| text(p, "name") == device_crate::NAME);
-    let added = address
-        .as_deref()
-        .filter(|_| has_device)
-        .and_then(|address| device_crate::with_entry(&before.manifest, address));
+    // A driver from the official marketplace needs the entry, and Cargo asks an address that has one.
+    // So it goes in at once only there.
+    let address = request
+        .market
+        .filter(|m| has_device && m.id == marketplace::OFFICIAL)
+        .map(|m| m.address.as_str());
+    let added = address.and_then(|address| device_crate::with_entry(&before.manifest, address));
     if let Some(added) = added {
         copy.write(folder, &added)?;
         known = metadata(folder, &copy.manifest, Systems::Used)?;
     }
-    let known_lock = copy.locked()?;
-    let manifest = read(&copy.manifest)?;
+    let mut known_lock = copy.locked()?;
+    let mut manifest = read(&copy.manifest)?;
     let cannot = format!("Cargo cannot add {}", request.name);
-    cargo_add(folder, &copy.manifest, request, &cannot).map_err(|failure| {
-        failure.with_hint(&if request.private {
-            format!(
-                "It was looked for in {REGISTRY}. If it is new there, pull the checkout first. For one from crates.io, add --registry crates-io. The project was not changed"
-            )
-        } else {
-            "The project was not changed".into()
+    let hint = |failure: Failure| {
+        failure.with_hint(&match request.market {
+            Some(market) => format!(
+                "It was looked for in {}. A new version can take some minutes to show there. For one from crates.io, add --registry crates-io. The project was not changed",
+                market.id
+            ),
+            None => "The project was not changed".into(),
         })
-    })?;
-    let all = metadata(folder, &copy.manifest, Systems::Used)?;
+    };
+    cargo_add(folder, &copy.manifest, request, &cannot).map_err(hint)?;
+    let mut all = metadata(folder, &copy.manifest, Systems::Used)?;
+    // Only a driver that asks a marketplace for auris-device needs an entry. It goes in only then.
+    let entry = with_entries(&before.manifest, &all, markets);
+    if let Some(entry) = &entry
+        && has_device
+        && device_crate::check_one_copy(&all, folder, &read(&copy.manifest)?).is_err()
+    {
+        // A driver from another marketplace brought the second copy. Once more, with the entry.
+        if let Some(lock) = &before.lock {
+            let file = copy.manifest.with_file_name(LOCKFILE);
+            fs::write(&file, lock)
+                .map_err(|e| Failure::failed(format!("cannot write {}: {e}", file.display())))?;
+        }
+        copy.write(folder, entry)?;
+        known = metadata(folder, &copy.manifest, Systems::Used)?;
+        known_lock = copy.locked()?;
+        manifest = read(&copy.manifest)?;
+        cargo_add(folder, &copy.manifest, request, &cannot).map_err(hint)?;
+        all = metadata(folder, &copy.manifest, Systems::Used)?;
+    }
     device_crate::check_one_copy(&all, folder, &read(&copy.manifest)?)?;
-    // Only a driver from the registry needs the entry. It goes in only then.
-    let entry = address
-        .as_deref()
-        .filter(|address| device_crate::needs_entry(&all, address))
-        .and_then(|address| device_crate::with_entry(&before.manifest, address));
     let elsewhere = elsewhere(folder, &copy, &all, &known_lock)?;
-    let found = Found::new(&all, &known, &elsewhere, request.name, address)?;
+    let mut found = Found::new(&all, &known, &elsewhere, request.name, markets)?;
     if entry.is_none() && read(&copy.manifest)? == manifest {
         let text = format!(
             "{} is in {MANIFEST} already, just like this. Nothing was changed",
@@ -234,11 +243,13 @@ fn add(
             text
         });
     }
+    found.addresses = new_addresses(&found, request.market, &before.manifest, entry.as_deref());
     let fields = || found.fields(false).split_off(1);
     let manifest_of_project = folder.join(MANIFEST).display().to_string();
-    let mut problems = check_names(&found, registry.map(|(owner, _)| owner));
-    if let Some((_, checkout)) = registry {
-        problems.extend(check_checkout(&found, checkout)?);
+    let mut problems = check_names(&found);
+    problems.extend(sources::two_places(&all));
+    if problems.is_empty() {
+        problems.extend(check_clones(&found, &copy.locked()?, request.market)?);
     }
     publish::refuse(
         problems
@@ -251,23 +262,29 @@ fn add(
         const ELSEWHERE: &str =
             ". No such package is added, also if only a test or another system needs it";
         let code = sources::with_code(&all, found.all());
-        let problem =
-            |(p, what)| sources::code_problem(p, what, found.address.as_deref(), ELSEWHERE);
+        let problem = |(p, what)| sources::code_problem(p, what, markets, ELSEWHERE);
         publish::refuse(code.map(problem).collect())?;
     }
 
     if !json {
         print_error(&found.text(project)?);
     }
-    if !options.has(ALLOW) {
-        if prompt::allowed() {
+    let new_address = !found.addresses.is_empty() && !options.has(ALLOW_ADDRESSES);
+    if prompt::allowed() {
+        if !options.has(ALLOW) || new_address {
             ask(&found)?;
-        } else if found.has_code() {
-            let message = format!(
-                "nothing was added, because packages run code on this computer when they are built. Look at them first. {ALLOW} adds them without a question"
-            );
-            return Err(Failure::usage(message).with_fields(fields()));
         }
+    } else if found.has_code() && !options.has(ALLOW) {
+        let message = format!(
+            "nothing was added, because packages run code on this computer when they are built. Look at them first. {ALLOW} adds them without a question"
+        );
+        return Err(Failure::usage(message).with_fields(fields()));
+    } else if new_address {
+        let message = format!(
+            "nothing was added, because the project would take packages from an address that it does not have yet: {}. {ALLOW_ADDRESSES} adds it without a question",
+            found.addresses.join(", ")
+        );
+        return Err(Failure::usage(message).with_fields(fields()));
     }
 
     ui::step(2, 2, "the project");
@@ -330,7 +347,8 @@ fn ask(found: &Found) -> Result<(), Failure> {
         (true, "Yes".into(), yes.into()),
         (false, "No".into(), "change nothing".into()),
     ];
-    if prompt::select("Add it?", &answers, Some(!runs_code))? {
+    let careful = runs_code || !found.addresses.is_empty();
+    if prompt::select("Add it?", &answers, Some(!careful))? {
         return Ok(());
     }
     Err(Failure::failed("nothing was added"))
@@ -563,14 +581,72 @@ fn cargo_add(
     let mut cargo = toolchain::cargo_to_look()?;
     cargo.current_dir(project).args(["add", "--quiet"]);
     cargo.arg("--manifest-path").arg(manifest);
+    if let Some(market) = request.market {
+        cargo.env(market.variable(), &market.address);
+    }
+    // `cargo add` would put `registry` beside the `registry-index` of an earlier time, and Cargo
+    // takes only one of the two. So the name is there while it works.
+    let by_name = request.market.map(|market| {
+        (
+            ("registry", market.name()),
+            ("registry-index", market.address.as_str()),
+        )
+    });
+    if let Some((named, address)) = by_name
+        && let Some(text) = respell(&read(manifest)?, request.name, address, named)
+    {
+        write(manifest, &text)?;
+    }
     let status = cargo
         .args(&request.args)
         .status()
         .map_err(|e| toolchain::no_start("rustup", &e))?;
-    if status.success() {
-        return Ok(());
+    if !status.success() {
+        return Err(Failure::failed(format!("{problem}. Its message is above")));
     }
-    Err(Failure::failed(format!("{problem}. Its message is above")))
+    // `cargo add` writes the name of a registry, which only computers with that setting know. The
+    // address takes its place, so that the project builds everywhere with plain `cargo`.
+    if let Some((named, address)) = by_name
+        && let Some(text) = respell(&read(manifest)?, request.name, named, address)
+    {
+        write(manifest, &text)?;
+    }
+    Ok(())
+}
+
+fn write(manifest: &Path, text: &str) -> Result<(), Failure> {
+    fs::write(manifest, text).map_err(|e| Failure::failed(format!("cannot write {MANIFEST}: {e}")))
+}
+
+/// The manifest with `to` in the place of `from` in the dependency on `name`: the key and its value.
+/// Nothing else changes, not even the quotes of the key. None if it has no such line.
+fn respell(manifest: &str, name: &str, from: (&str, &str), to: (&str, &str)) -> Option<String> {
+    let parsed: Document<String> = manifest.parse().ok()?;
+    let dependencies = parsed.get("dependencies")?.as_table_like()?;
+    let places = dependencies.iter().filter_map(|(key, dependency)| {
+        let package = dependency.get("package").and_then(Item::as_str);
+        if plain(package.unwrap_or(key)) != plain(name) {
+            return None;
+        }
+        let (key, value) = dependency.as_table_like()?.get_key_value(from.0)?;
+        let place = key.span()?.start..value.span()?.end;
+        (value.as_str() == Some(from.1)).then_some(place)
+    });
+    let mut places: Vec<_> = places.collect();
+    if places.is_empty() {
+        return None;
+    }
+    places.sort_by_key(|place| place.start);
+    let mut changed = manifest.to_owned();
+    for place in places.into_iter().rev() {
+        let key = if manifest[place.clone()].starts_with('"') {
+            string(to.0)
+        } else {
+            to.0.into()
+        };
+        changed.replace_range(place, &format!("{key} = {}", string(to.1)));
+    }
+    Some(changed)
 }
 
 enum Systems {
@@ -662,37 +738,26 @@ pub fn git_address(package: &Value) -> Option<&str> {
     address.split(['?', '#']).next()
 }
 
-/// Where a package comes from, for people. `address` is that of the private registry.
-pub fn origin(package: &Value, address: Option<&str>) -> String {
+/// Where a package comes from, for people.
+pub fn origin(package: &Value, markets: &Markets) -> String {
     visible(&match package["source"].as_str() {
         None => {
             let folder = Path::new(text(package, "manifest_path")).parent();
             format!("the folder {}", folder.unwrap_or(Path::new("")).display())
         }
         Some(CRATES_IO) => "crates.io".into(),
-        Some(source) if is_from(source, address) => REGISTRY.into(),
-        Some(source) => match source.strip_prefix("git+") {
-            Some(address) => format!("Git, {address}"),
-            None => source.into(),
+        Some(source) => match (markets.of_source(source), source.strip_prefix("git+")) {
+            (Some(market), _) => market.id.clone(),
+            (None, Some(address)) => format!("Git, {address}"),
+            (None, None) => source.into(),
         },
     })
 }
 
-/// Cargo writes `registry+` before the address of a registry with a Git index.
-fn is_from(source: &str, address: Option<&str>) -> bool {
-    address.is_some_and(|address| {
-        source == address || source.strip_prefix("registry+") == Some(address)
-    })
-}
-
 /// Why a package with this name must not come from there. A folder is always right.
-pub fn name_problem(
-    package: &Value,
-    owner: Option<&Owner>,
-    address: Option<&str>,
-) -> Option<String> {
+pub fn name_problem(package: &Value, markets: &Markets) -> Option<String> {
     let source = package["source"].as_str()?;
-    let (name, origin) = (text(package, "name"), origin(package, address));
+    let (name, origin) = (text(package, "name"), origin(package, markets));
     if publish::is_auris(name) {
         let why = if source.starts_with("git+") {
             "The project does not have Auris from there"
@@ -703,11 +768,19 @@ pub fn name_problem(
             "the package {name} from {origin} has the name of a package of Auris itself. {why}"
         ));
     }
-    let is_owned = owner.is_some_and(|owner| owner.owns(name));
-    (is_owned && !is_from(source, address)).then(|| {
+    if let Some(owner) = markets.owner_of(name).filter(|m| !m.is_source(source)) {
+        return Some(format!(
+            "the package {} comes from {origin}, but its name belongs to {}. Somebody else can have made it",
+            visible(name),
+            owner.id
+        ));
+    }
+    let market = markets.of_source(source)?;
+    (!plain(name).starts_with(&market.prefix)).then(|| {
         format!(
-            "the package {} comes from {origin}, but its name belongs to {REGISTRY}. Somebody else can have made it",
-            visible(name)
+            "the package {} comes from {origin}, which owns only the names that start with {}",
+            visible(name),
+            market.prefix
         )
     })
 }
@@ -734,8 +807,9 @@ struct Found<'a> {
     elsewhere: &'a [Value],
     /// What the project has already.
     known: Vec<&'a Value>,
-    /// Of the private registry, if Cargo knows it.
-    address: Option<String>,
+    markets: &'a Markets,
+    /// Where packages come from that the project has not taken anything from yet.
+    addresses: Vec<String>,
 }
 
 impl<'a> Found<'a> {
@@ -744,7 +818,7 @@ impl<'a> Found<'a> {
         known: &'a Value,
         elsewhere: &'a [Value],
         name: &str,
-        address: Option<String>,
+        markets: &'a Markets,
     ) -> Result<Self, Failure> {
         let known: Vec<_> = list(known, "packages").collect();
         let ids: HashSet<_> = known.iter().map(|p| text(p, "id")).collect();
@@ -774,7 +848,8 @@ impl<'a> Found<'a> {
             others: others.collect(),
             elsewhere,
             known,
-            address,
+            markets,
+            addresses: Vec::new(),
         })
     }
 
@@ -798,11 +873,7 @@ impl<'a> Found<'a> {
     }
 
     fn origin(&self, package: &Value) -> String {
-        origin(package, self.address.as_deref())
-    }
-
-    fn is_private(&self, source: &str) -> bool {
-        is_from(source, self.address.as_deref())
+        origin(package, self.markets)
     }
 
     fn text(&self, project: &Project) -> Result<String, Failure> {
@@ -815,6 +886,14 @@ impl<'a> Found<'a> {
             .iter()
             .map(|p| format!("{}, from {}", label(p), self.origin(p)));
         lines.push(titled("Also new", others));
+        if !self.addresses.is_empty() {
+            let rows = self.addresses.iter().map(|address| {
+                let market = self.markets.of_source(address);
+                let who = market.map_or("a marketplace that you have not added", |m| &m.id);
+                visible(&format!("{address}, {who}"))
+            });
+            lines.push(titled("New address for the project", rows));
+        }
         let code = self
             .runs_code()
             .map(|(p, what)| format!("{}, with {what}", label(p)));
@@ -865,6 +944,10 @@ impl<'a> Found<'a> {
             (
                 "also_new",
                 array(self.others.iter().map(|p| object(&row(p)))),
+            ),
+            (
+                "new_addresses",
+                array(self.addresses.iter().map(|a| string(a))),
             ),
             ("runs_code", array(code)),
             ("other_systems", array(elsewhere)),
@@ -935,10 +1018,10 @@ fn describe(package: &Value, project: &Project) -> Result<String, Failure> {
 
 /// What must not come from somebody else. The project's own packages are not new, so the ones of
 /// Auris that it has from Git or a folder are no fault.
-fn check_names(found: &Found, owner: Option<&Owner>) -> Vec<String> {
-    let is_owned = |name: &str| owner.is_some_and(|owner| owner.owns(name));
+fn check_names(found: &Found) -> Vec<String> {
+    let is_owned = |name: &str| found.markets.owner_of(name).is_some();
     // The person has chosen the place of the package that was asked for, and earlier that of Auris
-    // and of the owner's packages in the project.
+    // and of the owners' packages in the project.
     let known = found.known.iter().copied();
     let known = known.filter(|p| publish::is_auris(text(p, "name")) || is_owned(text(p, "name")));
     let chosen: Vec<_> = known
@@ -948,24 +1031,94 @@ fn check_names(found: &Found, owner: Option<&Owner>) -> Vec<String> {
     let is_chosen = |p: &&Value| git_address(p).is_some_and(|address| chosen.contains(&address));
     let packages = found.all().filter(|p| !is_chosen(p));
     packages
-        .filter_map(|p| name_problem(p, owner, found.address.as_deref()))
+        .filter_map(|p| name_problem(p, found.markets))
         .collect()
 }
 
-/// Cargo takes a package from the place in its own settings. If that is not the checkout, the names
-/// were compared with the wrong list.
-fn check_checkout(found: &Found, checkout: &Checkout) -> Result<Vec<String>, Failure> {
+/// Cargo takes a package from the address, or from what the person's settings put in its place. The
+/// clone of an added marketplace has to have the same package.
+fn check_clones(
+    found: &Found,
+    lock: &HashSet<Locked>,
+    pulled: Option<&Market>,
+) -> Result<Vec<String>, Failure> {
     let mut problems = Vec::new();
-    for package in found.all().filter(|p| found.is_private(text(p, "source"))) {
-        if !checkout.lists(text(package, "name"), text(package, "version"))? {
+    let mut done: HashSet<&str> = pulled.iter().map(|m| m.id.as_str()).collect();
+    for package in found.all() {
+        let market = found.markets.of_source(text(package, "source"));
+        let Some(market) = market.filter(|market| market.added) else {
+            continue;
+        };
+        if done.insert(&market.id) {
+            market.pull()?;
+        }
+        let (name, version) = (text(package, "name"), text(package, "version"));
+        let checksum = lock
+            .iter()
+            .find(|[n, v, source, _]| n == name && v == version && market.is_source(source))
+            .map(|[.., checksum]| checksum.as_str());
+        let checkout = Checkout::find(market.folder()?)?;
+        if !checkout.lists(name, version, checksum.unwrap_or_default())? {
             problems.push(format!(
-                "{} comes from {REGISTRY}, but the checkout in {} does not have it. The settings for Cargo decide where it takes the package from, and that is another place. Name the checkout there with --checkout, or pull this one",
+                "{} comes from {}, but the clone in {} does not have this package. The address answers with something else than the repository has",
                 label(package),
+                market.id,
                 checkout.folder().display()
             ));
         }
     }
     Ok(problems)
+}
+
+/// The addresses of registries from which the project would newly take something, without the one
+/// that was asked for.
+fn new_addresses(
+    found: &Found,
+    asked: Option<&Market>,
+    manifest: &str,
+    entry: Option<&str>,
+) -> Vec<String> {
+    let address = |source: &str| {
+        source
+            .strip_prefix("registry+")
+            .unwrap_or(source)
+            .to_owned()
+    };
+    let is_registry = |source: &str| {
+        source != CRATES_IO && (source.starts_with("sparse+") || source.starts_with("registry+"))
+    };
+    let sources = found.all().map(|p| text(p, "source"));
+    let mut all: Vec<_> = sources.filter(|s| is_registry(s)).map(address).collect();
+    // An entry of [patch] makes Cargo ask its address too.
+    if let Some(entry) = entry {
+        let markets = found.markets.0.iter();
+        let entries = markets.filter(|m| entry.contains(m.address.as_str()));
+        all.extend(entries.map(|m| m.address.clone()));
+    }
+    let has = |wanted: &str| {
+        manifest.contains(wanted)
+            || found
+                .known
+                .iter()
+                .any(|p| address(text(p, "source")) == wanted)
+    };
+    all.retain(|a| asked.is_none_or(|m| m.address != *a) && !has(a));
+    all.sort();
+    all.dedup();
+    all
+}
+
+/// This Cargo.toml with an entry for every marketplace that a package asks for auris-device. None if it
+/// needs none.
+fn with_entries(manifest: &str, all: &Value, markets: &Markets) -> Option<String> {
+    let mut with = None;
+    for market in &markets.0 {
+        if device_crate::needs_entry(all, &market.address) {
+            let text = with.as_deref().unwrap_or(manifest);
+            with = device_crate::with_entry(text, &market.address).or(with);
+        }
+    }
+    with
 }
 
 /// The same checks as in `auris build`. A message about the project itself names its real file.
@@ -1127,22 +1280,30 @@ patch = { crates-io = { tiny = { path = "/p/tiny" } } }
         })
     }
 
+    const ADDRESS: &str = "sparse+https://packages.example.com/index/";
+
+    fn markets() -> Markets {
+        Markets(vec![Market {
+            id: "acme/p".into(),
+            prefix: "acme-".into(),
+            address: ADDRESS.into(),
+            private: false,
+            added: true,
+        }])
+    }
+
     #[test]
     fn a_name_of_the_owner_or_of_auris_never_comes_from_elsewhere() {
-        let address = "sparse+https://packages.example.com/index/";
-        let owner = Owner {
-            prefix: "acme-".into(),
-            names: vec!["odd-one".into()],
-        };
         let other = Some("registry+https://example.com/index");
+        let markets = markets();
         for (name, source, message) in [
-            ("acme-x", Some(address), ""),
-            ("acme-x", Some(CRATES_IO), "belongs to auris-private"),
-            ("Acme_x", other, "belongs to auris-private"),
-            ("odd_one", Some(CRATES_IO), "belongs to auris-private"),
+            ("acme-x", Some(ADDRESS), ""),
+            ("acme-x", Some(CRATES_IO), "belongs to acme/p"),
+            ("Acme_x", other, "belongs to acme/p"),
+            ("odd", Some(ADDRESS), "owns only the names"),
             ("embedded-hal", Some(CRATES_IO), ""),
             ("auris-kernel", Some(CRATES_IO), "a package of Auris itself"),
-            ("auris-kernel", Some(address), "a package of Auris itself"),
+            ("auris-kernel", Some(ADDRESS), "a package of Auris itself"),
             // Somebody has written down the place by hand, as for Auris itself.
             ("auris-kernel", None, ""),
             ("auris-kernel", Some("git+https://example.com/x#1"), ""),
@@ -1155,22 +1316,30 @@ patch = { crates-io = { tiny = { path = "/p/tiny" } } }
                 others: vec![&package],
                 elsewhere: &elsewhere,
                 known: Vec::new(),
-                address: Some(address.into()),
+                markets: &markets,
+                addresses: Vec::new(),
             };
-            let problems = check_names(&found, Some(&owner));
+            let problems = check_names(&found);
             let count = if message.is_empty() { 0 } else { 3 };
             assert_eq!(problems.len(), count, "{name} {source:?}");
             assert!(problems.iter().all(|p| p.contains(message)), "{problems:?}");
-            assert!(check_names(&found, None).len() <= problems.len());
         }
     }
 
     #[test]
+    fn the_name_of_a_registry_becomes_its_address_and_back() {
+        let before = "[dependencies]\n# kept\nacme-x = { version = \"1.0.0\", registry = \"acme\" }\nother = { version = \"1\", registry = \"acme\" }\n";
+        let (named, address) = (("registry", "acme"), ("registry-index", ADDRESS));
+        let after = respell(before, "acme_x", named, address).unwrap();
+        let line = format!("registry-index = \"{ADDRESS}\"");
+        assert_eq!(after, before.replacen("registry = \"acme\"", &line, 1));
+        assert_eq!(respell(&after, "acme-x", named, address), None);
+        assert_eq!(respell(&after, "acme-x", address, named).unwrap(), before);
+    }
+
+    #[test]
     fn a_package_from_git_brings_such_names_only_from_a_place_that_was_chosen() {
-        let owner = Owner {
-            prefix: "acme-".into(),
-            names: Vec::new(),
-        };
+        let markets = markets();
         let git = |place: &str| format!("git+https://example.com/{place}");
         let wanted = package("front", Some(&git("front?tag=v1#1")), &[]);
         let auris = package("auris", Some(&git("auris?tag=v1#2")), &[]);
@@ -1192,9 +1361,10 @@ patch = { crates-io = { tiny = { path = "/p/tiny" } } }
                 others: vec![&other],
                 elsewhere: &[],
                 known: vec![&auris, &tiny],
-                address: None,
+                markets: &markets,
+                addresses: Vec::new(),
             };
-            let problems = check_names(&found, Some(&owner));
+            let problems = check_names(&found);
             assert_eq!(problems.is_empty(), right, "{name} {place}: {problems:?}");
         }
     }
