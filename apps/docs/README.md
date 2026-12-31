@@ -210,5 +210,7 @@ glyph changes, run `bun scripts/icons.ts` on a Mac and commit the result.
 bun run publish-site   # checks, builds, and pushes the site to the branch gh-pages
 ```
 
-GitHub Pages shows that branch at <https://auris.knoxpo.com/>. No workflow does this:
-the site changes only when somebody runs the command. It needs all changes to be committed.
+GitHub Pages shows that branch at <https://auris.knoxpo.com/>. The workflow
+[Publish site](../../.github/workflows/publish-site.yml) runs the command after each change on
+`main`. If a check fails, the site stays as it was. By hand, the command needs all changes to be
+committed, and publishes the commit that is checked out.
