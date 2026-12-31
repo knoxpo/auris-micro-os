@@ -40,7 +40,7 @@ jobs:
         run: |
           rustup toolchain install
           rustup target add ${{ matrix.target }}
-      - run: cargo test --locked -p auris-cli -p auris-board -p auris-pack
+      - run: cargo test --locked --no-fail-fast -p auris-cli -p auris-board -p auris-pack
       - run: ${{ matrix.python }} -I scripts/release.py build --target ${{ matrix.target }}
       - name: Install it here, with the script and with the npm launcher
         run: |
