@@ -142,10 +142,6 @@ fn test(cx: ThreadCx) -> ! {
         !level(23) && level(25) && !level(26),
         "a panic switches light, pump and fan off",
     );
-    board.pump.set(true);
-    drop(board.pump);
-    settle();
-    check(level(25), "a pump that nobody has is off");
 
     let start = |on| pin(32).set_pull(if on { Pull::Down } else { Pull::Up });
     check(

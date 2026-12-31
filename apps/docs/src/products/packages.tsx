@@ -147,7 +147,7 @@ export default function Packages() {
       <Today
         works={[
           'One package, auris, with all that a program needs',
-          'Six drivers that come with it',
+          'Five drivers that come with it',
           'Rust libraries through Cargo',
           'Packages that describe themselves, which the build checks',
           'Drivers written in C',

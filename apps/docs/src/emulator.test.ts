@@ -10,7 +10,7 @@ const names = (input: string, shell = home) => candidates(input, shell).map(({ n
 // The expected texts were printed by the real command, at the commit in cli-data.json.
 test('says what the real command says', () => {
   expect(text('auris biuld')).toBe(
-    'error: there is no command biuld. Did you mean build? The commands are new, build, flash, monitor, test, bench, shell, board check, board init, inspect pins, inspect memory, inspect crashes, inspect tasks, inspect power, ota key, ota sign, ota install, ota recover, start-key, time set, time zone, explain, add, publish, marketplace add, marketplace list, marketplace remove, setup, doctor, tools list, tools use, tools remove, completion, help. See auris --help',
+    'error: there is no command biuld. Did you mean build? The commands are new, build, flash, monitor, test, bench, shell, board check, board init, driver new, driver test, inspect pins, inspect memory, inspect crashes, inspect tasks, inspect power, ota key, ota sign, ota install, ota recover, start-key, time set, time zone, explain, add, publish, marketplace add, marketplace list, marketplace remove, setup, doctor, tools list, tools use, tools remove, completion, help. See auris --help',
   );
   expect(text('auris flash --mointor', inside)).toBe(
     'error: `flash` does not take --mointor. Did you mean --monitor? See auris flash --help',
@@ -46,7 +46,7 @@ test('asks for what is missing in auris new', () => {
   expect(again && said(again)).toContain('is planned and does not work yet');
   expect(again?.question?.title).toBe(flash?.title);
   const board = flash?.answer('micro').question;
-  expect(board?.items?.map((item) => item.name)).toEqual(['esp32-devkit-v1', 'esp32-bench', 'esp32-wroom-32']);
+  expect(board?.items?.map((item) => item.name)).toEqual(['esp32-devkit-v1', 'esp32-wroom-32']);
   const done = board?.answer('esp32-devkit-v1');
   expect(done && said(done)).toContain('board    boards/esp32-devkit-v1.toml');
   expect(done?.shell.project).toBe('device');
@@ -54,7 +54,7 @@ test('asks for what is missing in auris new', () => {
 });
 
 test('opens a list when auris is alone', () => {
-  expect(run('auris', home).question?.items).toHaveLength(4);
+  expect(run('auris', home).question?.items).toHaveLength(5);
   const menu = run('auris', inside).question;
   expect(menu?.items).toHaveLength(8);
   expect(menu?.answer('flash --monitor').board).toBe('restart and show');
@@ -67,7 +67,7 @@ test('completes as the real command does', () => {
   expect(names('auris --')).toBe('--version --help');
   expect(names('auris new device --profile ')).toBe('nano lite micro');
   expect(names('auris new --profile=m')).toBe('--profile=micro');
-  expect(names('auris new --board ')).toBe('esp32-devkit-v1 esp32-bench');
+  expect(names('auris new --board ')).toBe('esp32-devkit-v1');
   expect(names('auris new --board=esp32-devkit-v1 --b')).toBe('');
   expect(names('auris new --target e')).toBe('esp32-wroom-32');
   expect(names('auris ota s')).toBe('sign');

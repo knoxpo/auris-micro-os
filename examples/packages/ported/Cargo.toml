@@ -1,0 +1,31 @@
+[package]
+name = "acme-lumen"
+version = "0.1.0"
+description = "A pretended driver from elsewhere, made to fit a board file"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[package.metadata.auris]
+schema = 1
+kind = "driver"
+adi = 2
+device = "Lumen"
+provides = ["sensor.light.v1"]
+stack_bytes = 256
+heap = false
+
+[package.metadata.auris.bind.bus]
+type = "i2c"
+addresses = [0x29]
+
+[lib]
+doctest = false
+
+[dependencies]
+auris-device = { path = "../../../crates/device" }
+embedded-hal = "1.0.0"
+embedded-hal-async = "1.0.0"
+
+[dev-dependencies]
+auris-device = { path = "../../../crates/device", features = ["simulated"] }

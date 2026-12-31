@@ -1,5 +1,6 @@
 import { createHighlighterCore } from '@shikijs/core';
 import { createJavaScriptRegexEngine } from '@shikijs/engine-javascript';
+import c from '@shikijs/langs/c';
 import json from '@shikijs/langs/json';
 import rust from '@shikijs/langs/rust';
 import toml from '@shikijs/langs/toml';
@@ -89,7 +90,7 @@ const colours = {
 };
 
 const shiki = await createHighlighterCore({
-  langs: [command, json, toml, rust, output],
+  langs: [c, command, json, toml, rust, output],
   themes: [theme('light', colours.light), theme('dark', colours.dark)],
   engine: createJavaScriptRegexEngine(),
 });

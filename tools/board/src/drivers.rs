@@ -128,14 +128,6 @@ pub const DRIVERS: &[Driver] = &[
         provides: &["light.v1"],
     },
     Driver {
-        name: "auris-mock-indicator",
-        chips: ESP32,
-        kind: "Indicator",
-        bind: &[("output", Bind::Output)],
-        settings: &[(ACTIVE_LOW, Setting::Flag)],
-        provides: &["light.v1"],
-    },
-    Driver {
         name: "auris-vl53l0x",
         chips: ESP32,
         kind: "DistanceSensor",

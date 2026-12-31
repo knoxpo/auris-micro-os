@@ -1,0 +1,31 @@
+# {name}
+
+{about}
+
+**This is a start, and not a finished driver.** `auris driver new` wrote it for a part that does not exist. Look for
+`CHANGE` in `src`, and put in what the datasheet of your part says. Then write here which part it is for, and what you
+tried with a real one.
+
+## Test it on your computer
+
+```bash
+auris driver test
+```
+
+## Use it in a project
+
+In the folder of the project:
+
+```bash
+auris add {name} --path <this folder>
+```
+
+In its board file:
+
+```toml
+{wiring}```
+
+In its program:
+
+```rust
+{usage}```

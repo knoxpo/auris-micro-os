@@ -7,8 +7,9 @@ cd "$(dirname "$0")/.."
 . scripts/env.sh
 target=xtensa-esp32-none-elf
 nm=$ESP_GCC/xtensa-esp32-elf-nm
-# Everything else is refused, so a new package has to be added here on purpose.
-packages_ok='auris(-[a-z0-9-]+)?|example-esp32-[a-z0-9-]+|embedded-hal(-async)?|embedded-io|sha2|digest|block-buffer|crypto-common|hybrid-array|typenum|cfg-if'
+# Everything else is refused, so a new package has to be added here on purpose. The two with acme- are the
+# example drivers of the documentation, in examples/packages.
+packages_ok='auris(-[a-z0-9-]+)?|acme-(lumen|opt3001)|example-esp32-[a-z0-9-]+|embedded-hal(-async)?|embedded-io|sha2|digest|block-buffer|crypto-common|hybrid-array|typenum|cfg-if'
 espressif='esp_(hal|println|backtrace|bootloader|rom|sync|config|metadata|radio|rtos|phy|wifi|alloc|storage)|xtensa_lx|(^|[^_a-z])esp32::|[^0-9]5esp32'
 # What only a program that checks signatures may hold: the cryptography of RustCrypto.
 signature=auris-signature

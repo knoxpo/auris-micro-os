@@ -36,7 +36,7 @@ auris::app!(PUMP);
 ::api crates/auris/src/lib.rs board
 - board= Makes the module `board` from the board file of the project. Use it once, at the top of the program. `board::Board` then has one field for each bus and device in the file, so the program names a device and never a pin. A device that the board does not have does not compile. A wrong board file does not compile either, and the message says the file, the line and the reason.
 
-[The board module](../board-module.md) shows how to take the board, and [Devices in detail](../../drivers/reference/devices.md) has the types of its fields.
+[The board module](../board-module.md) shows how to take the board, and [Devices in detail](../../drivers/reference/devices/index.md) has the types of its fields.
 
 ::api crates/auris/src/lib.rs MAX_APP_THREADS
 - MAX_APP_THREADS: That makes 30.
@@ -45,8 +45,8 @@ auris::app!(PUMP);
 
 | Module | What is in it |
 |---|---|
-| `auris::wiring` | The types of [devices and buses](../../drivers/reference/devices.md) |
-| `auris::device` | [One interface for each kind of device](../../drivers/reference/device-classes.md) of the package `auris-device` |
+| `auris::wiring` | The types of [devices and buses](../../drivers/reference/devices/index.md) |
+| `auris::device` | [One interface for each kind of device](../../drivers/reference/device-classes/index.md) of the package `auris-device` |
 | `auris::embedded_hal` | The common traits for pins and buses of the package `embedded-hal` 1.0. A driver that you bring takes these |
 | `auris::embedded_io` | The common traits for [serial lines](../../drivers/serial-lines.md#with-other-packages) of the package `embedded-io` 0.7 |
 | `auris::log` | [Log messages](log.md) whose texts stay on the computer |

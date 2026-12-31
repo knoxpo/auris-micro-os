@@ -35,7 +35,6 @@ Each device comes with the driver that the board file names. A serial line and a
 |---|---|
 | `Button` | Reports when it is pressed, held for long, and let go |
 | `Light` | On or off |
-| `Indicator` | A light that stands for a pump or a valve on a test bench |
 | `DistanceSensor` | Measures how far away something is |
 | `VoltageInput` | Measures a voltage |
 | `I2cDevice` | Any other device on an I2C bus, with a driver from your program |

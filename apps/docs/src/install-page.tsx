@@ -1,8 +1,8 @@
-import { Check, Copy, Download } from 'lucide-react';
+import { Download } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { downloads, fromSource, release, ways } from './install';
-import { Command, Points, Section, SiteLayout, Traces, useCopy } from './product';
+import { downloads, release, ways } from './install';
+import { Command, Points, Section, SiteLayout, Traces } from './product';
 import { installPage, repository } from './products';
 
 /** The way for the computer that the reader has. */
@@ -43,26 +43,6 @@ function Ways() {
   );
 }
 
-function Lines({ title, text, lines }: (typeof fromSource)[number]) {
-  const [copied, copy] = useCopy(lines.join('\n'));
-  return (
-    <div className="au-dark au-lines">
-      <p className="au-dark-title">
-        <span>{title}</span>
-        <button type="button" onClick={copy} aria-label={`Copy the commands for ${title}`}>
-          {copied ? <Check /> : <Copy />}
-        </button>
-      </p>
-      <pre tabIndex={0}>
-        {lines.map((line) => (
-          <code key={line}>{line}</code>
-        ))}
-      </pre>
-      <p className="faint">{text}</p>
-    </div>
-  );
-}
-
 export default function Install() {
   return (
     <SiteLayout title={installPage.title}>
@@ -74,12 +54,12 @@ export default function Install() {
             <p>
               One line will bring the auris command to your computer.
               {!release.published &&
-                ' The first preview is prepared, but not out yet. Until then, you can build it from the repository.'}
+                ' The first preview is prepared, but not out yet.'}
             </p>
             <div className="flex flex-wrap gap-3">
-              <a href="#source" className="au-button" data-primary={!release.published || undefined}>
-                Build it today
-              </a>
+              <Link to="/docs/installation" className="au-button" data-primary>
+                Read the guide
+              </Link>
               <a href={`${repository}/releases`} className="au-button">
                 Releases on GitHub
               </a>
@@ -89,23 +69,6 @@ export default function Install() {
         </div>
       </section>
       <div className="au-wide au-sections">
-        <Section
-          id="source"
-          title="From the repository"
-          text={
-            <>
-              This works today. The command is then <code>target/debug/auris</code>.{' '}
-              <Link to="/docs/installation">Read the whole guide</Link>
-            </>
-          }
-        >
-          <div className="au-sources-lines">
-            {fromSource.map((way) => (
-              <Lines key={way.title} {...way} />
-            ))}
-          </div>
-        </Section>
-
         <Section
           id="downloads"
           chip={release.published ? undefined : 'Coming soon'}

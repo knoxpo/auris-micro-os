@@ -1,0 +1,24 @@
+[package]
+name = "{name}"
+version = "0.1.0"
+description = "Driver for a part on I2C"
+edition = "2024"
+
+# Keeps this package on its own, also inside the folder of another Cargo workspace.
+[workspace]
+
+[package.metadata.auris]
+schema = 1
+kind = "driver"
+adi = 1
+stack_bytes = 128               # CHANGE: the most stack that your functions take
+heap = false
+
+[package.metadata.auris.bind.bus]
+type = "i2c"
+
+[lib]
+doctest = false
+
+[dependencies]
+embedded-hal = "1.0.0"

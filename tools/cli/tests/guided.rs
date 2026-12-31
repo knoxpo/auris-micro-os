@@ -108,7 +108,7 @@ fn the_menu_fits_the_folder() {
     );
     // The choice is shown as a command, and runs.
     outside.press(UP);
-    for _ in 0..3 {
+    for _ in 0..4 {
         outside.press(DOWN);
     }
     outside.press(ENTER);

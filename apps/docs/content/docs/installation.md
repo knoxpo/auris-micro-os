@@ -1,74 +1,73 @@
 ---
-description: Install the pinned compilers and tools on an Apple silicon Mac, and check that they work.
+description: Install the auris command with one line, and let it get the compiler for your board.
 branch: main
-code: [scripts/setup.sh, scripts/check.sh, scripts/env.sh]
+code: [scripts/install.sh, scripts/install.ps1, tools/cli/src/setup.rs, docs/install.md]
 ---
 
 # Installation
 
-## What you need
+You need no copy of the repository. One line installs the `auris` command, and the command gets everything else.
 
-- A Mac with Apple silicon. `scripts/setup.sh` stops on every other computer.
-- Apple's command line tools. If they are missing, run `xcode-select --install`.
-- To run programs on hardware: a board with an ESP32 of revision 3.0 or newer and 4 MB of flash, and a USB cable that carries data.
+**The first preview is not out yet, so the lines of step 1 do not work today.** They will when it is on the [releases page](https://github.com/knoxpo/auris-micro-os/releases). Until then, [build the command yourself](contributing/setup.md).
 
-## Install the tools
+## 1. Install the command
 
-```bash
-git clone https://github.com/knoxpo/auris-micro-os.git
-cd auris-micro-os
-scripts/setup.sh
-```
-
-The script needs no Homebrew and no password, and is safe to run again. It downloads fixed versions, and checks the SHA-256 of each file that it fetches itself.
-
-| Tool | Version | For |
-|---|---|---|
-| rustup | 1.29.4, only if you have none | Installs Rust |
-| Rust | 1.100.1 | Tests and tools on your computer, and builds for RISC-V |
-| Espressif's Rust compiler, with GCC 16.1.0_20260609 | 1.100.0.0 | Programs for the ESP32 |
-| espup | 0.19.0 | Installs that compiler |
-| espflash | 4.7.0 | Writes to the board |
-
-On a clean Mac, this took 2 minutes in [the setup test](https://github.com/knoxpo/auris-micro-os/actions/runs/52058916533).
-
-The tools go to `~/.cargo/bin`. If your shell does not find `cargo` afterwards, add that folder to its path:
+On a Mac with Apple silicon, and on Linux:
 
 ```bash
-export PATH="$HOME/.cargo/bin:$PATH"
+curl -fsSL https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.1/install.sh | sh
 ```
 
-## Check the result
+On Windows x64, in PowerShell:
+
+```powershell
+irm https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.1/install.ps1 | iex
+```
+
+Or with npm, on the same systems:
 
 ```bash
-scripts/check.sh
+npm install -g @auris-os/auris@preview
 ```
 
-This runs the tests on your computer, builds for RISC-V and the ESP32, creates and builds a project outside the repository, compiles the `auris` command for Linux and Windows, and tests the install scripts. It never touches a board. It ends with one line for each part:
-
-```text
-ok    host
-ok    riscv
-ok    esp32
-ok    project
-ok    hosts
-ok    installers
-```
-
-## Linux and Windows
-
-`scripts/setup.sh` is only for the Mac. On Linux and on Windows x64, install Rust, build the [`auris` command](cli/index.md#build-it), and let [`auris setup`](cli/setup.md) install the rest. This works on GitHub's computers, but nobody has used a board there yet.
-
-## The emulator, if you want it
-
-Espressif's emulator can run the test programs without a board:
+The script needs no administrator rights. It compares the checksum of what it loads, and asks before it adds `auris` to the path of your shell. Then open a new terminal, and check:
 
 ```bash
-scripts/setup.sh emulator
+auris --version
 ```
 
-It needs some libraries from Homebrew, and the script names those that are missing. A result from the emulator [never counts](contributing/scripts.md#in-the-emulator) as a result of the hardware.
+## 2. Get the tools for the ESP32
+
+```bash
+auris setup
+```
+
+This installs Rust if you have none, Espressif's compiler, and the program that writes to the board. It shows first what is missing, how big it is and where it comes from, and asks. [`auris setup`](cli/setup.md) has the details.
+
+## 3. Check it
+
+```bash
+auris doctor
+```
+
+[`auris doctor`](cli/doctor.md) names what is still wrong, and how to fix it.
+
+## The board
+
+To run programs on hardware, you need a board with an ESP32 of revision 3.0 or newer and 4 MB of flash, such as the [ESP32 DevKit V1](boards/espressif/esp32-devkit-v1/index.md), and a USB cable that carries data.
+
+## What works where
+
+| Computer | |
+|---|---|
+| Mac with Apple silicon | Everything was tried here |
+| Linux on x64 and arm64, Windows on x64 | Creating and building a project works on GitHub's computers. Nobody has used a board there yet |
+| Mac with an Intel processor | Does not work, because Espressif has no compiler for it in this version |
+
+## Update and uninstall
+
+To update, run the line of the new version. [Installing the command](https://github.com/knoxpo/auris-micro-os/blob/main/docs/install.md) says how to uninstall it, which files it writes, and which options the script has.
 
 ## Next
 
-Go on with the [quick start](quick-start.md). If something does not work later, [`auris doctor`](cli/doctor.md) says what is wrong and how to fix it.
+Go on with the [quick start](quick-start.md).

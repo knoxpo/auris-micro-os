@@ -109,6 +109,9 @@ const appIcons = [
 await mkdir(join(output, 'icons'));
 for (const name of [...appIcons.map(([name]) => name), 'apple-touch-180.png'])
   await copyFile(join(docsDir, 'icons', name), join(output, 'icons', name));
+// Vite does not serve the brand folder at the addresses that index.html would need while developing.
+for (const name of ['auris-favicon-16.png', 'auris-color.svg'])
+  await copyFile(join(docsDir, '../../brand/icons', name), join(output, 'icons', name));
 await writeFile(
   join(output, 'manifest.webmanifest'),
   JSON.stringify({

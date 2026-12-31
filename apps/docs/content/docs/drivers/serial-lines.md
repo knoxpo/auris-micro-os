@@ -111,4 +111,4 @@ The traits are those of `embedded-io` 0.7.
 
 A program whose board file names no serial line holds none of this code. The buffer takes 0.7 KiB of RAM for each port that the board file names, and the code that has to be in RAM takes a few KiB more. Each port takes one of the three interrupt lines of level 2.
 
-[Devices in detail](reference/devices.md) has every call.
+[Devices in detail](reference/devices/index.md) has every call.

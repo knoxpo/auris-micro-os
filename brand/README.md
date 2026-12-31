@@ -14,6 +14,8 @@ The SVGs are manually reconstructed vectors based on the selected concept, not a
 - Names: Auris Nano, Auris Lite, Auris Micro, Auris Micro Plus, Auris Edge.
 - Stable profile IDs: nano, lite, micro, micro-plus, edge.
 - Do not replace the shared glyph, rotate it, outline it, or recolor the wordmark for editions.
+- One exception, for motion: in the header of the website, the logo may move, tilt and stretch while a pointer or the keyboard is on it. It always comes back to the exact mark, and stays still for readers who ask for less motion.
+- A second exception, for the opening of the website: the glyph may draw itself, its top right corner may break off and become the core, and the glyph may then turn into the processor. In between, it stands as the exact mark. It is always flat, and does not play for readers who ask for less motion.
 - Use an edition's accent on its glyph; use the supplied accessible text accent for text/links.
 - Use mono-dark on light surfaces and mono-light on dark surfaces.
 - Clear space: at least 0.25× glyph width on every side. Full lockup at least 160 CSS px wide; icon at least 24 px; use the dedicated 16 px favicon.

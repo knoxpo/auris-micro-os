@@ -51,7 +51,7 @@ fn bash_completes() {
         ("~/my\\ bin/auris fl", ""),
         ("auris nothing ", ""),
         ("auris board ", "check init"),
-        ("auris board init x --board esp32-b", "esp32-bench"),
+        ("auris board init x --board esp32-d", "esp32-devkit-v1"),
         (
             "auris explain HW-00",
             "HW-001 HW-002 HW-003 HW-004 HW-005 HW-006 HW-007 HW-008 HW-009",

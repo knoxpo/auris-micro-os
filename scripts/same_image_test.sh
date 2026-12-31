@@ -61,7 +61,7 @@ build() (
   for name in hello bench c-driver-test bluetooth; do
     example=$root/auris/examples/esp32/$name
     cp "$example"/src/*.rs src
-    if [ $name = bench ]; then cp "$root/auris/boards/esp32-bench/board.toml" boards/device.toml; fi
+    if [ $name = bench ]; then cp "$root/auris/examples/esp32/bench/boards/bench.toml" boards/device.toml; fi
     cp "$root/plain.toml" Cargo.toml
     add_packages "$root/auris" "$example/Cargo.toml"
     if grep -q '^auris = .*"async"' "$example/Cargo.toml"; then

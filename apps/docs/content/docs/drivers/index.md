@@ -1,10 +1,9 @@
 ---
-description: What a driver is in Auris, the seven that come with it, and how far each was tested.
+description: What a driver is in Auris, and those that come with it.
 branch: main
 code:
   - drivers/gpio-button/src/lib.rs
   - drivers/gpio-led/src/lib.rs
-  - drivers/mock-indicator/src/lib.rs
   - drivers/pwm-led/src/lib.rs
   - drivers/vl53l0x/src/lib.rs
   - drivers/adc-voltage/src/lib.rs
@@ -14,6 +13,15 @@ code:
 ---
 
 # Drivers
+
+| You want to | Read |
+|---|---|
+| Install and configure a driver that exists | [All drivers](catalog/index.md) |
+| Know which way fits your part | [Use a driver](use-a-driver.md) |
+| Write a driver for a part that has none | [Create a driver](create.md), with `auris driver new` |
+| Bring a crate or C code that exists | [Port a Rust driver](port-rust.md), [Port a C driver](port-c.md) |
+| Test without the real part | [Testing](testing/index.md) |
+| Look up a call, a setting or an error | [Reference](reference/index.md) |
 
 A driver knows one kind of part: a button, a light, a sensor. It does not know which pin the part is on, which chip runs it, or that there is a kernel.
 
@@ -31,17 +39,16 @@ The [board module](../sdk/board-module.md) puts them together. So the wiring can
 
 | Package | For | Reaches the part through |
 |---|---|---|
-| `auris-gpio-button` | A button | A pin |
-| `auris-gpio-led` | A light, on or off | A pin |
-| `auris-mock-indicator` | A light that stands for a pump or a valve on a test bench | A pin |
-| `auris-pwm-led` | A [light with a brightness](device-classes.md#a-light-with-a-brightness). The project has to add this package | A PWM output |
-| `auris-vl53l0x` | The distance sensor VL53L0X | I2C |
-| `auris-adc-voltage` | A voltage, also behind two resistors | Readings of the ADC |
-| `auris-ds18b20` | The temperature sensor DS18B20 | 1-Wire |
+| [`auris-gpio-button`](catalog/gpio-button.md) | A button | A pin |
+| [`auris-gpio-led`](catalog/gpio-led.md) | A light, on or off | A pin |
+| [`auris-pwm-led`](catalog/pwm-led.md) | A [light with a brightness](device-classes.md#a-light-with-a-brightness). The project has to add this package | A PWM output |
+| [`auris-vl53l0x`](catalog/vl53l0x.md) | The distance sensor VL53L0X | I2C |
+| [`auris-adc-voltage`](catalog/adc-voltage.md) | A voltage, also behind two resistors | Readings of the ADC |
+| [`auris-ds18b20`](catalog/ds18b20.md) | The temperature sensor DS18B20 | 1-Wire |
 
-Two drivers for [light sensors](device-classes.md#a-light-sensor), `auris-bh1750` and `auris-veml7700`, are beside them in `examples/packages`. They are made for a registry, and are not published yet. A project has to add one.
+Two drivers for [light sensors](device-classes.md#a-light-sensor), [`auris-bh1750`](catalog/bh1750.md) and [`auris-veml7700`](catalog/veml7700.md), are beside them in `examples/packages`. They are made for a registry, and are not published yet. A project has to add one.
 
-**No driver has been tried with a real part yet.** All of them pass tests on the computer with simulated parts, and `board-test` passes on the ESP32 with nothing connected. The one for the DS18B20 reads pretended sensors on the ESP32.
+**No driver has been tried with a real part yet.** [Testing](testing/index.md) says what was tested.
 
 [PWM](../sdk/devices.md#pwm) and [pulse inputs](../sdk/devices.md#pulses) are pins with a setting, so they are part of the system and no packages.
 
@@ -58,4 +65,4 @@ A program can also use [a 1-Wire bus](../sdk/devices.md#a-temperature) itself. A
 
 There is no such way for other pins yet: `auris` gives a program [no pins by their number](../sdk/board-module.md#no-pins-by-number).
 
-[How a driver is made](inside.md) has the rules for a driver of your own. A package can also bring a [driver in C](c-drivers.md). What a package says about itself in its `Cargo.toml` is in [Packages](../../../../../docs/packages.md).
+[Create a driver](create.md) makes one of your own, step by step. A package can also bring a [driver in C](c-drivers.md). What a package says about itself in its `Cargo.toml` is in [Packages](../../../../../docs/packages.md).

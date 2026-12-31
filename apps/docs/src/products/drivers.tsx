@@ -80,47 +80,47 @@ export default function Drivers() {
             {
               title: 'Button',
               text: 'Pressed, held for long, or let go. A contact that bounces counts once.',
-              url: '/docs/sdk/devices#buttons',
+              url: '/docs/drivers/catalog/gpio-button',
             },
             {
-              title: 'Light, and a stand-in',
-              text: 'On or off, and off from the start. The second driver is a light that stands for a pump or a valve on a test bench.',
-              url: '/docs/sdk/devices#lights',
+              title: 'Light',
+              text: 'On or off, and off from the start. A panic switches it off.',
+              url: '/docs/drivers/catalog/gpio-led',
             },
             {
               title: 'Distance',
               text: 'The sensor VL53L0X on an I2C bus. You get a distance or a reason, never a number that stands for nothing.',
-              url: '/docs/sdk/devices#a-distance',
+              url: '/docs/drivers/catalog/vl53l0x',
             },
             {
               title: 'Voltage',
               text: 'Also behind two resistors, and with a calibration for your own board if you want one.',
-              url: '/docs/sdk/devices#a-voltage',
+              url: '/docs/drivers/catalog/adc-voltage',
             },
             {
               title: 'Temperature',
               text: 'The sensor DS18B20 on a 1-Wire bus, alone or one of several.',
-              url: '/docs/sdk/devices#a-temperature',
+              url: '/docs/drivers/catalog/ds18b20',
             },
             {
               title: 'PWM',
               text: 'A pin that is on for a part of the time, for a fan, a servo or the brightness of a light.',
-              url: '/docs/sdk/devices#pwm',
+              url: '/docs/drivers/catalog/pwm',
             },
             {
               title: 'Pulses',
               text: 'How long a pin is high and low, measured by the hardware. Lost pulses are an error.',
-              url: '/docs/sdk/devices#pulses',
+              url: '/docs/drivers/catalog/pulse-input',
             },
             {
               title: 'Any other I2C device',
               text: 'Your program gets the bus and the address, for a driver that takes the I2C trait of embedded-hal 1.0.',
-              url: '/docs/sdk/devices#any-other-device-on-a-bus',
+              url: '/docs/drivers/catalog/i2c-device',
             },
             {
               title: 'One of your own',
-              text: 'The rules that each driver keeps to, shown with the smallest one.',
-              url: '/docs/drivers/inside',
+              text: 'A driver from an empty folder to a device in a board file, step by step.',
+              url: '/docs/drivers/create',
             },
           ]}
         />
@@ -172,7 +172,7 @@ export default function Drivers() {
       <Today
         works={[
           'Devices by their name, from a board file that the build checks',
-          'Drivers for a button, a light, a stand-in for a pump, a distance, a temperature and a voltage, with simulated parts',
+          'Drivers for a button, a light, a distance, a temperature and a voltage, with simulated parts',
           'Several devices on one I2C bus, also from different threads',
           'A program links only the drivers that its board file names',
           'A driver from a package that the project has added, also one written in C. Tried with simulated parts',

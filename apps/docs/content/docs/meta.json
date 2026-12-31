@@ -142,27 +142,89 @@
           ]
         },
         {
-          "title": "In a program",
+          "title": "All drivers",
           "pages": [
+            "drivers/catalog/index",
+            "drivers/catalog/gpio-button",
+            "drivers/catalog/gpio-led",
+            "drivers/catalog/pwm-led",
+            "drivers/catalog/vl53l0x",
+            "drivers/catalog/adc-voltage",
+            "drivers/catalog/ds18b20",
+            "drivers/catalog/bh1750",
+            "drivers/catalog/veml7700",
+            "drivers/catalog/sht3x",
+            "drivers/catalog/pwm",
+            "drivers/catalog/pulse-input",
+            "drivers/catalog/i2c-device",
+            "drivers/catalog/spi-device"
+          ]
+        },
+        {
+          "title": "Use a driver",
+          "pages": [
+            "drivers/use-a-driver",
             "sdk/devices",
             "drivers/serial-lines",
-            "drivers/device-classes",
+            "drivers/device-classes"
+          ]
+        },
+        {
+          "title": "Make a driver",
+          "pages": [
+            "drivers/create",
+            "drivers/inside"
+          ]
+        },
+        {
+          "title": "Port a driver",
+          "pages": [
+            "drivers/port-rust",
+            "drivers/port-c",
             "drivers/c-drivers"
           ]
         },
         {
-          "title": "Inside",
-          "pages": [
-            "drivers/inside"
-          ]
+          "title": "Testing",
+          "pages": ["drivers/testing/index", "drivers/testing/simulated", "drivers/testing/checks"]
         },
         {
           "title": "Reference",
           "pages": [
             "drivers/reference/index",
-            "drivers/reference/devices",
-            "drivers/reference/device-classes",
-            "drivers/reference/packages"
+            {
+              "title": "Devices",
+              "folder": "drivers/reference/devices",
+              "closed": true,
+              "pages": [
+                "drivers/reference/devices/index",
+                "drivers/reference/devices/button",
+                "drivers/reference/devices/light",
+                "drivers/reference/devices/distance",
+                "drivers/reference/devices/voltage",
+                "drivers/reference/devices/temperature",
+                "drivers/reference/devices/pwm",
+                "drivers/reference/devices/pulse",
+                "drivers/reference/devices/uart",
+                "drivers/reference/devices/i2c",
+                "drivers/reference/devices/spi",
+                "drivers/reference/devices/one-wire",
+                "drivers/reference/devices/pins"
+              ]
+            },
+            {
+              "title": "Kinds of devices",
+              "folder": "drivers/reference/device-classes",
+              "closed": true,
+              "pages": [
+                "drivers/reference/device-classes/index",
+                "drivers/reference/device-classes/light",
+                "drivers/reference/device-classes/light-sensor",
+                "drivers/reference/device-classes/for-drivers"
+              ]
+            },
+            "drivers/reference/packages",
+            "drivers/reference/manifest"
           ]
         }
       ]
@@ -184,6 +246,7 @@
             "cli/setup",
             "cli/tools",
             "cli/new",
+            "cli/driver",
             "cli/build",
             "cli/flash",
             "cli/monitor",
@@ -264,7 +327,8 @@
         {
           "title": "Getting started",
           "pages": [
-            "contributing/index"
+            "contributing/index",
+            "contributing/setup"
           ]
         },
         {

@@ -40,8 +40,9 @@ interface Source {
   section: string;
 }
 
-/** A page, or a folder that opens and closes in the sidebar. A folder holds the pages below its path. */
-type Entry = string | { title: string; folder: string; pages: Entry[] };
+/** A page, or a folder that opens and closes in the sidebar. A folder holds the pages below its path.
+ * One that is `closed` opens by itself only for its own pages. */
+type Entry = string | { title: string; folder: string; closed?: boolean; pages: Entry[] };
 
 interface Section {
   title: string;
@@ -66,9 +67,9 @@ const foldersIn = (entries: Entry[], module: string): GuideFile[] =>
       if (!path.startsWith(`${entry.folder}/`)) throw new Error(`${path} is not in ${entry.folder}`);
       return path.slice(entry.folder.length + 1);
     });
-    const { title, folder } = entry;
+    const { title, folder, closed } = entry;
     return [
-      { type: 'meta', path: `${module}/${folder}/meta.json`, data: { title, pages, defaultOpen: true } },
+      { type: 'meta', path: `${module}/${folder}/meta.json`, data: { title, pages, defaultOpen: !closed } },
       ...foldersIn(entry.pages, module),
     ];
   });

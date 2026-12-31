@@ -8,7 +8,6 @@ code:
   - crates/auris/src/wiring/one_wire.rs
   - drivers/gpio-button/src/lib.rs
   - drivers/gpio-led/src/lib.rs
-  - drivers/mock-indicator/src/lib.rs
   - drivers/vl53l0x/src/lib.rs
   - drivers/adc-voltage/src/lib.rs
   - ports/esp32/chip/src/spi.rs
@@ -18,7 +17,7 @@ code:
 
 # Devices
 
-The [board file](../boards/board-files.md) names the driver of each device, and the [board module](board-module.md) hands the device to your program. [Devices in detail](../drivers/reference/devices.md) has every call, result and error.
+The [board file](../boards/board-files.md) names the driver of each device, and the [board module](board-module.md) hands the device to your program. [Devices in detail](../drivers/reference/devices/index.md) has every call, result and error.
 
 **No driver has been tried with a real part yet.** They pass tests on the computer with simulated parts, and `board-test` passes on the ESP32 with nothing connected. How exact a distance or a voltage is, nobody has measured. PWM, pulses, 1-Wire and SPI pass their own tests on the ESP32, alone and all at once, also with nothing connected.
 
@@ -46,7 +45,7 @@ if board.bell.next(&cx, Deadline::NEVER) == Ok(ButtonEvent::Pressed) {
 
 A program that should work with any light uses [`in_thread`](../drivers/device-classes.md) instead.
 
-`Indicator` works the same and stands for a pump or a valve on a test bench. **It is only for a light.** Nothing here makes it safe to connect a real pump, valve or motor.
+It is only for a light. Nothing here makes it safe to connect a pump, a valve or a motor.
 
 | When | What keeps a light off |
 |---|---|

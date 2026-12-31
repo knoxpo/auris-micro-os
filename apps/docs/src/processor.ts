@@ -27,7 +27,8 @@ import type { Outlet, Outlets } from './lanes';
  * The processor on the home page: silicon in its package, on a board with its flash. The parts
  * stand still, and light runs along the paths that `circuit.ts` draws.
  *
- * It is not the logo. The brand guide does not allow the glyph to be turned or made 3D.
+ * It is not the logo. The brand guide does not allow the glyph to be turned or made 3D. In the
+ * opening, the flat glyph of intro-mark.ts lies exactly on the rim and the silicon until they come.
  */
 
 export interface Scene {
@@ -254,6 +255,8 @@ function frame(inner: number, width: number, height: number) {
 export interface Intro {
   /** Returns false if the page did not wait. */
   begin(): boolean;
+  /** Where the rim is on the canvas, in the pixels of the page, for the glyph that becomes it. */
+  mark(time: number, middle: [x: number, y: number], half: number): void;
   /** The text can come. */
   arrive(): void;
   /** The processor is in its place. */
@@ -493,18 +496,22 @@ export function createProcessor(
   const tilt = ({ x, y }: THREE.Vector2, move: number) => {
     model.rotation.set(-y * 0.035 * move, (0.62 + x * 0.06) * move, 0);
     model.updateMatrixWorld();
+    // The shadows are drawn once, but have to turn with the model and its light.
+    key.shadow.updateMatrices(key);
   };
   const rest = eased.clone();
   const place = new THREE.Vector3();
-  /** Where the lanes that leave the board are on the canvas, in the pixels of the page. */
+  /** A point of the model on the canvas, in the pixels of the page. */
+  const onCanvas = (x: number, y: number, z: number): [x: number, y: number] => {
+    place.set(x, y, z).applyMatrix4(model.matrixWorld).project(camera);
+    return [((place.x + 1) / 2) * canvas.clientWidth, ((1 - place.y) / 2) * canvas.clientHeight];
+  };
+  /** Where the lanes that leave the board are on the canvas. */
   const findOutlets = () =>
     layouts[layout].exits.map(({ side, index }) =>
-      [PACKAGE + 0.2, PACKAGE + 1.2].map((out) => {
-        if (side === 'left') place.set(-out, 0.01, leadAt(index));
-        else place.set(leadAt(index), 0.01, out);
-        place.applyMatrix4(model.matrixWorld).project(camera);
-        return [((place.x + 1) / 2) * canvas.clientWidth, ((1 - place.y) / 2) * canvas.clientHeight];
-      }) as Outlet,
+      [PACKAGE + 0.2, PACKAGE + 1.2].map((out) =>
+        side === 'left' ? onCanvas(-out, 0.01, leadAt(index)) : onCanvas(leadAt(index), 0.01, out),
+      ) as Outlet,
     );
 
   function draw(step: number) {
@@ -538,6 +545,10 @@ export function createProcessor(
       lamp.position.copy(model.worldToLocal(hit.clone().setY(2.6)));
     }
     glow.uniforms.pointer.value.set(eased.x / 2 + 0.5, eased.y / 2 + 0.5);
+    if (opening < END) {
+      const [x, y] = onCanvas(0, TOP + 0.23, 0);
+      intro?.mark(opening, [x, y], onCanvas(PACKAGE - 0.13, TOP + 0.23, 0)[0] - x);
+    }
     renderer.clear();
     renderer.render(backdrop, camera);
     renderer.render(scene, camera);

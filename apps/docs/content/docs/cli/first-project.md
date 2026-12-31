@@ -13,7 +13,7 @@ auris new
 In a terminal, this asks for the name, the profile and the board. The same without questions:
 
 ```bash
-auris new device --profile micro --target esp32-wroom-32 --os-path <the repository>
+auris new device --profile micro --target esp32-wroom-32
 ```
 
 ```text

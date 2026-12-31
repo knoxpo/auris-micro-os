@@ -242,7 +242,7 @@ export default function MicroOs() {
       hero={<Scheduler />}
       closing={{
         title: 'Start with one thread.',
-        text: 'Three steps take you from the repository to a program on your board.',
+        text: 'Install the command, create a project, and run it on your board.',
       }}
     >
       <Section
@@ -377,7 +377,7 @@ export default function MicroOs() {
         ]}
         tested={['Settings that last. The store works on the board, but the auris package does not offer it yet']}
         planned={[
-          'A release. Projects use a local copy of the repository',
+          'A release. The first preview is prepared, but not out yet',
           'The 24-hour stress run. The longest so far took 30 minutes and found no fault',
           'Drivers with real parts. Buttons, lights, a distance and a voltage are tested with simulated ones',
           'The second core, ports for other chips, Micro Plus and Edge',

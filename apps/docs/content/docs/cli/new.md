@@ -13,7 +13,7 @@ auris new
 Creates a project in a new folder. In a terminal, it asks for whatever is missing: the name, the profile and the board. At the end, it shows the same command without questions, such as:
 
 ```bash
-auris new device --profile micro --board esp32-devkit-v1 --os-path <the repository>
+auris new device --profile micro --board esp32-devkit-v1
 ```
 
 It checks everything first, so a command that fails writes nothing. The [files](first-project.md) are described on their own page.
@@ -24,10 +24,12 @@ It checks everything first, so a command that fails writes nothing. The [files](
 | `--flash-size <SIZE>` | For `lite`: `1MB` or `512KB`. Without it, the largest that the target has. The others have one size |
 | `--target <ID>` | The chip or module, such as `esp32-wroom-32` |
 | `--board <ID>` | A [known board](../boards/index.md#boards), such as `esp32-devkit-v1`. Selects the target as well |
-| `--os-path <DIR>` | The copy of the repository that this command was built from. Only for a command that is not a release, which needs it |
+| `--os-path <DIR>` | Not for an installed command. One that you [built yourself](../contributing/setup.md#build-the-command) needs it in scripts |
 | `--json` | Prints the result as JSON, and never asks |
 
-In a script, nothing is asked. A missing name, profile or target then ends with exit code 2, and so does a missing `--os-path`.
+For a driver of your own, there is [`auris driver new`](driver.md).
+
+In a script, nothing is asked. A missing name, profile or target then ends with exit code 2.
 
 `Cargo.toml` has `auris`, and an entry in `[patch]` for [`auris-device`](add.md#one-copy-of-auris-device), so that drivers from a registry use the copy of Auris. A project without such a driver does not notice it.
 

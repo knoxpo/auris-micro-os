@@ -56,7 +56,6 @@ const layers: Layer[] = [
     parts: [
       ['Button', 'simulated'],
       ['Light', 'simulated'],
-      ['Indicator', 'simulated'],
       ['Distance sensor', 'simulated'],
       ['Voltage', 'simulated'],
     ],

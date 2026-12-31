@@ -1,38 +1,20 @@
 ---
-description: From the repository to a program of your own that prints a line every second on the ESP32.
+description: From an empty folder to a program of your own that prints a line every second on the ESP32.
 branch: main
 code: [README.md, tools/cli/src/new.rs, tools/cli/src/flash.rs, examples/esp32/hello/src/main.rs]
 ---
 
 # Quick start
 
-This page assumes that the [tools are installed](installation.md), and that your shell finds `cargo`.
+This page assumes that `auris` and its tools [are installed](installation.md).
 
-## 1. Build the command
-
-In the folder of the repository:
+## 1. Create a project
 
 ```bash
-cargo build -p auris-cli
+auris new device --profile micro --board esp32-devkit-v1
 ```
 
-This makes `target/debug/auris`. Below, `$AURIS` stands for the folder of the repository:
-
-```bash
-export AURIS=$PWD
-```
-
-After an update of the repository, build the command again.
-
-## 2. Create a project
-
-In a folder outside the repository:
-
-```bash
-$AURIS/target/debug/auris new device --profile micro --target esp32-wroom-32 --os-path $AURIS
-```
-
-With `new` alone, it asks for the name, the profile and the board.
+With `auris new` alone, it asks for the name, the profile and the board.
 
 The [new project](cli/new.md) holds this program:
 
@@ -53,13 +35,13 @@ fn main(cx: ThreadCx) -> ! {
 }
 ```
 
-## 3. Run it on the board
+## 2. Run it on the board
 
 Connect the board, then:
 
 ```bash
 cd device
-$AURIS/target/debug/auris flash --monitor
+auris flash --monitor
 ```
 
 This builds the program and the bootloader, writes both, restarts the board and shows its output until you press Ctrl-C.
@@ -69,7 +51,7 @@ This builds the program and the bootloader, writes both, restarts the board and 
 ## If it does not work
 
 ```bash
-$AURIS/target/debug/auris doctor
+auris doctor
 ```
 
 [`auris doctor`](cli/doctor.md) checks the tools and the project, and says how to fix each problem.

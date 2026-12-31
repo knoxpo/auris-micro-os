@@ -40,11 +40,11 @@ driver = "auris-gpio-led"
 bind = { output = 23 }
 
 [devices.pump]
-driver = "auris-mock-indicator"
+driver = "auris-gpio-led"
 bind = { output = 19 }
 
 [devices.valve]
-driver = "auris-mock-indicator"
+driver = "auris-gpio-led"
 bind = { output = 18 }
 
 [devices.liquid_sensor]

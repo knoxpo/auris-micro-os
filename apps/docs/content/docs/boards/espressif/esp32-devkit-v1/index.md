@@ -17,7 +17,7 @@ This is the board that Auris is developed and tested on.
 ## Use it
 
 ```bash
-auris new device --profile micro --board esp32-devkit-v1 --os-path <the repository>
+auris new device --profile micro --board esp32-devkit-v1
 ```
 
 `--board` selects the target as well, so `--target` is not needed.
