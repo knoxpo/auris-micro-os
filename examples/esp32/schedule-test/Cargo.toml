@@ -18,6 +18,7 @@ test = false
 bench = false
 
 [dependencies]
-auris = { workspace = true, features = ["esp32", "light-sleep", "schedule", "shell"] }
+auris = { workspace = true, features = ["esp32", "light-sleep", "schedule", "shell", "task-times"] }
 auris-chip-esp32.workspace = true
+auris-kernel = { workspace = true, features = ["times"] }
 auris-start-esp32 = { workspace = true, features = ["light-sleep", "schedule"] }

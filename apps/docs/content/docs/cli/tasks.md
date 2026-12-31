@@ -39,8 +39,8 @@ This example is from the emulator. The thread `text` of that program never sleep
 | `MOST STACK USED` | The most that it has ever used, of its size |
 | `since the start` | The time that they all share. After a restart or deep sleep, it begins again |
 
-**What the time includes.** An interrupt handler counts to the thread that it stopped. The time of the idle thread includes what the chip [slept lightly](../sdk/light-sleep.md). A thread that has ended is not in the list, and its time is in no other line. The rows are not read at one instant, so they can differ by some milliseconds.
+**What the time includes.** An interrupt handler counts to the thread that it stopped. The time of the idle thread includes what the chip [slept lightly](../sdk/light-sleep.md) by itself while all threads waited. The light sleep after the unused time or by a schedule is in no thread's time. A thread that has ended is not in the list, and its time is in no other line. The rows are not read at one instant, so they can differ by some milliseconds.
 
 ## Cost and how it was checked
 
-In the program `shell-test` on the ESP32: about 850 bytes of flash, 532 of instruction memory and 512 of data memory, and a little time at each switch, which is not measured. It ran in the emulator and on the ESP32, with `scripts/shell_test.sh emulator tasks` and `board tasks`. Light sleep with it was not tried.
+In the program `shell-test` on the ESP32: about 850 bytes of flash, 532 of instruction memory and 512 of data memory, and a little time at each switch, which is not measured. It ran in the emulator and on the ESP32, with `scripts/shell_test.sh emulator tasks` and `board tasks`. With light sleep, `scripts/schedule_test.sh emulator` checks that a long sleep counts to no thread, with pretended sleep. That was not tried on a board.

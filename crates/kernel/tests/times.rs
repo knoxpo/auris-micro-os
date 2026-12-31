@@ -43,5 +43,13 @@ fn each_thread_has_its_own_time() {
         assert_eq!(processor_time(next), 0);
         cx.sleep(Duration::from_millis(10));
         assert_eq!(processor_time(next), 100);
+        // A sleep of the chip that a thread asks for is not its time, neither now nor after the next switch.
+        let before = processor_time(test);
+        sim::busy(60_000);
+        slept(60_000);
+        assert_eq!(processor_time(test), before);
+        sim::busy(200);
+        cx.sleep(Duration::from_millis(10));
+        assert_eq!(processor_time(test), before + 200);
     });
 }

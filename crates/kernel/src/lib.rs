@@ -23,7 +23,7 @@ pub use thread::{
 };
 pub use time::{Deadline, Duration, Instant, TimedOut};
 #[cfg(feature = "times")]
-pub use times::processor_time;
+pub use times::{processor_time, slept};
 pub use window::{FlashWindow, flash_window, longest_flash_window, on_flash_window};
 
 pub const NAME: &str = "Auris Micro OS";

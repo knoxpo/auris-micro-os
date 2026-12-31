@@ -42,6 +42,17 @@ pub(crate) fn switched(leaving: Option<ThreadId>) {
     times.since = now;
 }
 
+/// The chip slept for `us` microseconds on behalf of the running thread, and the clock was moved on by as much.
+/// That time counts to no thread.
+///
+/// Call it before the next switch, with interrupts masked since the clock was moved.
+pub fn slept(us: u64) {
+    with(|_| {
+        // SAFETY: in a critical section, and nothing else holds a reference.
+        unsafe { (*TIMES.0.get()).since += us }
+    });
+}
+
 /// The processor time of the thread in slot `index` so far, in microseconds. 0 for a free slot.
 pub fn processor_time(index: usize) -> u64 {
     with(|core| {

@@ -22,6 +22,7 @@ use auris_chip_esp32::{
     pin::{Pin, Pull},
     sleep as chip, timer,
 };
+use auris_kernel::{MAX_THREADS, info, processor_time};
 use auris_start_esp32::light::{asleep, long_sleeps};
 
 auris::board!();
@@ -196,6 +197,15 @@ impl Test<'_> {
         println!("     {by_ticks} ms by the slow clock, if it has 150 kHz");
         let slept = (asleep().slept - slept) / 1000;
         self.check(slept > 30_000, "that was a long sleep");
+        // The thread of the system that asked for it did nothing meanwhile.
+        let ran = (0..MAX_THREADS)
+            .find(|&i| info(i).is_some_and(|thread| thread.name == "auris sleep"))
+            .map(processor_time);
+        println!("     {ran:?} us of processor time for the thread that sleeps");
+        self.check(
+            ran.is_some_and(|us| us < 1_000_000),
+            "a long sleep is not its processor time",
+        );
         let before = BEFORE.get(self.cx);
         self.check(
             before.is_some_and(|before| before.times == 1),
