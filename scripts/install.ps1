@@ -92,7 +92,8 @@
         # the mark of Auris in it. A name counts if it is a link into this folder, or if this folder lists it
         # and it leads where Auris makes links. Another AURIS_HOME and everybody else keep theirs.
         $rustup = if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { Join-Path $env:USERPROFILE '.rustup' }
-        $names = Join-Path $rustup 'toolchains'
+        # Links hold the full path, and RUSTUP_HOME may have a short one, such as C:\Users\RUNNER~1.
+        $names = [IO.Path]::GetFullPath((Join-Path $rustup 'toolchains'))
         $compilers = Join-Path $auris 'toolchains'
         # AURIS_HOME can be a link, and a name can lead to the real folder.
         $real = $compilers

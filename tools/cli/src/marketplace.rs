@@ -1227,7 +1227,7 @@ mod tests {
         for target in [&[][..], &["--target", "xtensa-esp32-none-elf"]] {
             let output = Command::new(env!("CARGO"))
                 .current_dir(&root)
-                .args(["tree", "--locked", "--offline", "--all-features"])
+                .args(["tree", "--locked", "--all-features"])
                 .args(["--edges", "normal,build", "--prefix", "none"])
                 .args(&names)
                 .args(target)
@@ -1236,7 +1236,8 @@ mod tests {
             assert!(output.status.success(), "{output:?}");
             let tree = String::from_utf8(output.stdout).unwrap();
             // Those from a folder have it in brackets.
-            for line in tree.lines().filter(|l| !l.contains(" (/") && !l.is_empty()) {
+            let is_folder = |l: &str| l.contains(" (/") || l.contains(":\\");
+            for line in tree.lines().filter(|l| !is_folder(l) && !l.is_empty()) {
                 let name = plain(line.split(' ').next().unwrap());
                 assert!(BROUGHT.contains(&name.as_str()), "{name} is missing");
             }

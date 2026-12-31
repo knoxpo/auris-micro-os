@@ -568,6 +568,9 @@ mod tests {
         }
     }
 
+    /// A path from the root of the disk, as this system writes one.
+    const FROM_ROOT: &str = if cfg!(windows) { "C:/x/y z" } else { "/x/y z" };
+
     #[test]
     fn a_choice_is_a_version_a_path_or_a_name() {
         let compiler = |text: &str| Wanted::parse(Tool::Compiler, text);
@@ -583,7 +586,7 @@ mod tests {
         assert_eq!(compiler(&own.text()), Ok(own));
         assert_eq!(compiler("1.99.0.0"), Ok(versions("1.99.0.0", None)));
         assert_eq!(compiler("esp"), Ok(Wanted::Named("esp".into())));
-        assert_eq!(compiler("/x/y z"), Ok(Wanted::Path("/x/y z".into())));
+        assert_eq!(compiler(FROM_ROOT), Ok(Wanted::Path(FROM_ROOT.into())));
         let espflash = |text: &str| Wanted::parse(Tool::Espflash, text);
         assert_eq!(espflash("4.8.0"), Ok(versions("4.8.0", None)));
         for wrong in [
@@ -612,7 +615,7 @@ mod tests {
         let project = Path::new("/no such/\"lamp\"");
         let tools = computer.scope(Some(project));
         tools.set(Tool::Compiler, Some(versions("1.99.0.0", None)));
-        tools.set(Tool::Espflash, Some(Wanted::Path("/opt/espflash".into())));
+        tools.set(Tool::Espflash, Some(Wanted::Path(FROM_ROOT.into())));
         computer.note_override(project, Some("auris-esp32-1.99.0.0-gcc-15".into()));
         let again = Computer::parse(computer.text()).unwrap();
         assert_eq!(again, computer);
