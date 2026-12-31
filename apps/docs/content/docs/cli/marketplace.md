@@ -1,6 +1,6 @@
 ---
 description: Add package repositories of other people or your own, list them and remove them.
-branch: phase/5-packages-and-power
+branch: main
 code: [tools/cli/src/marketplace.rs, tools/cli/tests/marketplace.rs, scripts/registry_test.sh, proposals/marketplace.md]
 ---
 

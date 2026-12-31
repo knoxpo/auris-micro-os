@@ -1,6 +1,6 @@
 ---
 description: Write a program to the board, see what is replaced, and what stays.
-branch: phase/5-packages-and-power
+branch: main
 code: [tools/cli/src/flash.rs, tools/cli/src/board.rs, tools/pack/src/lib.rs]
 ---
 

@@ -1,6 +1,6 @@
 ---
 description: How much flash and memory a program takes, what is in it and why, as text and as JSON.
-branch: phase/5-packages-and-power
+branch: main
 code: [docs/build-report.md, tools/cli/src/report.rs, tools/cli/src/program.rs]
 ---
 

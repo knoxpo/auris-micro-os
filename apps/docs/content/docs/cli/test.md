@@ -1,6 +1,6 @@
 ---
 description: Run the tests and measurements of a project on the board, or the tests in the emulator.
-branch: phase/5-packages-and-power
+branch: main
 code: [tools/cli/src/testing.rs, tools/cli/src/lock.rs, tools/cli/src/emulator.rs, crates/auris/src/test.rs, crates/auris/src/bench.rs]
 ---
 

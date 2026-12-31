@@ -1,6 +1,6 @@
 ---
 description: Every call for sleep, schedules and wake locks, the reasons to wake and to stay awake, and data that is kept.
-branch: phase/5-packages-and-power
+branch: main
 code: [crates/auris/src/sleep/mod.rs, crates/auris/src/sleep/device.rs, crates/sleep/src/place.rs, crates/sleep/src/unused.rs, ports/esp32/start/src/sleep.rs]
 ---
 

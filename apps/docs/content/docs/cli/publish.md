@@ -1,6 +1,6 @@
 ---
 description: Put a package of your own into a marketplace, where other projects can use it.
-branch: phase/5-packages-and-power
+branch: main
 code: [tools/cli/src/publish.rs, tools/cli/tests/publish.rs, proposals/marketplace.md, proposals/private-registry.md]
 ---
 
@@ -32,7 +32,7 @@ schema = 1
 kind = "library"
 ```
 
-[Packages](https://github.com/knoxpo/auris-micro-os/blob/phase/5-packages-and-power/docs/packages.md) describes the last table. Commit everything first, also `Cargo.lock`. Then others can make the same package again and compare it. Without that file in Git, the package is refused.
+[Packages](../../../../../docs/packages.md) describes the last table. Commit everything first, also `Cargo.lock`. Then others can make the same package again and compare it. Without that file in Git, the package is refused.
 
 A new version changes two files. After you raise `version`, run this and commit both:
 

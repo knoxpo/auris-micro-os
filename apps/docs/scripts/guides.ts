@@ -135,24 +135,25 @@ const urlOf = (page: string) =>
     .replace(/\.md$/, '')
     .replace(/(^|\/)index$/, '')}`.replace(/\/$/, '');
 
-function git(...args: string[]) {
-  return Bun.spawnSync(['git', ...args], { cwd: root, stdout: 'ignore', stderr: 'ignore' })
+function git(cwd: string, ...args: string[]) {
+  return Bun.spawnSync(['git', ...args], { cwd, stdout: 'ignore', stderr: 'ignore' })
     .exitCode === 0;
 }
 
 /**
- * Whether the code that a page describes is still there. A branch that this clone does not have
- * cannot be checked.
+ * Whether a file is on a branch, as this clone has it or as fetched from `origin`. Either of the two
+ * may be old. A branch that this clone does not have cannot be checked, so the answer is yes.
  */
+export function isOnBranch(branch: string, file: string, cwd = root) {
+  if (branch === 'main') return existsSync(join(cwd, file));
+  const refs = [`origin/${branch}`, branch].filter((ref) => git(cwd, 'rev-parse', '--verify', '--quiet', ref));
+  return !refs.length || refs.some((ref) => git(cwd, 'cat-file', '-e', `${ref}:${file}`));
+}
+
+/** Whether the code that a page describes is still there. */
 function checkCode({ branch, code }: FrontMatter, path: string) {
-  const ref =
-    branch === 'main'
-      ? undefined
-      : [branch, `origin/${branch}`].find((name) => git('rev-parse', '--verify', '--quiet', name));
-  if (branch !== 'main' && !ref) return;
   for (const file of code)
-    if (ref ? !git('cat-file', '-e', `${ref}:${file}`) : !existsSync(join(root, file)))
-      throw new Error(`${path} describes ${file}, which is not on ${branch}`);
+    if (!isOnBranch(branch, file)) throw new Error(`${path} describes ${file}, which is not on ${branch}`);
 }
 
 function frontMatter(text: string, path: string) {

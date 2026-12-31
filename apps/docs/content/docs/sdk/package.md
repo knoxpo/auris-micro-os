@@ -1,6 +1,6 @@
 ---
 description: The one package that a program needs, what is in it, and what it does for you.
-branch: phase/5-packages-and-power
+branch: main
 code: [crates/auris/src/lib.rs, ports/esp32/start/src/lib.rs]
 ---
 
@@ -31,6 +31,10 @@ auris = { path = "<the repository>/crates/auris", features = ["esp32"] }
 | `shell` | [Commands on the running device](shell.md), in a release only for the owner of a key, with the feature `shell` |
 | `sleep`, `#[auris::kept]` | [Light sleep](light-sleep.md) and wake locks, [deep sleep](sleep.md), [sleep by itself](sleep-schedules.md), and data that survives it, with `[services.sleep]` in `auris.toml` |
 | `clock` | [The time of day](clock.md), set by whatever connects, and time zones, with `[services.clock]` in `auris.toml` |
+| `power`, `board.power` | [The supply](power.md), with `[services.power]` in `auris.toml` |
+| `log` | [Log messages](log.md) whose texts stay on the computer, with the feature `log` |
+| `#[auris::command]` | [A command of your own](shell.md#a-command-of-your-own) for the shell, with the feature `shell` |
+| `test`, `bench` | [Tests and measurements](reference/test.md) that `auris test` and `auris bench` run |
 | `println!` | Prints a line on the serial port |
 | `Thread`, `Stack`, `Priority`, `ThreadCx`, `ThreadId` | [Threads](../kernel/threads.md) |
 | `Instant`, `Duration`, `Deadline`, `TimedOut` | [Time](../kernel/time.md) |
@@ -42,6 +46,22 @@ auris = { path = "<the repository>/crates/auris", features = ["esp32"] }
 | `info`, `ThreadInfo` | What a thread is doing, and how much stack it has used |
 | `spawn_raw`, `IsrCx`, `MAX_THREADS`, `MAX_APP_THREADS`, `SLICE` | For special cases |
 | `Full`, `NoRoom`, `MutexGuard` | What some calls return |
+
+## Features
+
+A project names these in `Cargo.toml`, beside the chip:
+
+| Feature | Brings |
+|---|---|
+| `panic-handler` | On by default. Without it, the program brings its own panic handler |
+| `update` | [Signed updates over the cable](../ota/cable.md) |
+| `shell` | [The shell](shell.md) |
+| `task-times` | The shell, and the [processor time of each thread](../cli/tasks.md) |
+| `log` | [Log messages](log.md) |
+| `async` | [Async tasks](../kernel/async-tasks.md) |
+| `simulated` | [Pretended devices](../drivers/device-classes.md), for tests on the computer only |
+
+The clock, sleep and the flash layouts of Lite and Nano are features too. `auris build` turns them on from `auris.toml`, so a project does not name them.
 
 ## Threads
 

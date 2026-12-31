@@ -1,6 +1,6 @@
 ---
 description: The log with every macro, level and call.
-branch: phase/5-packages-and-power
+branch: main
 code: [crates/auris/src/log.rs, crates/log/src/lib.rs, ports/esp32/start/src/log.rs]
 ---
 

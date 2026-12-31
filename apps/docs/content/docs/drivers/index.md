@@ -58,4 +58,4 @@ A program can also use [a 1-Wire bus](../sdk/devices.md#a-temperature) itself. A
 
 There is no such way for other pins yet: `auris` gives a program [no pins by their number](../sdk/board-module.md#no-pins-by-number).
 
-[How a driver is made](inside.md) has the rules for a driver of your own.
+[How a driver is made](inside.md) has the rules for a driver of your own. A package can also bring a [driver in C](c-drivers.md). What a package says about itself in its `Cargo.toml` is in [Packages](../../../../../docs/packages.md).

@@ -1,6 +1,6 @@
 ---
 description: Give a device the time of this computer, and find the line of a time zone.
-branch: phase/5-packages-and-power
+branch: main
 code: [tools/cli/src/clock.rs, tools/cli/src/frames.rs, tools/cli/src/shell.rs, tools/cli/tests/clock.rs, tools/cli/tests/shell.rs]
 ---
 

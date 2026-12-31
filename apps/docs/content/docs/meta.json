@@ -146,7 +146,8 @@
           "pages": [
             "sdk/devices",
             "drivers/serial-lines",
-            "drivers/device-classes"
+            "drivers/device-classes",
+            "drivers/c-drivers"
           ]
         },
         {
