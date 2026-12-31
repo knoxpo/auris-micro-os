@@ -93,6 +93,8 @@ Assert 'and nothing of auris' (-not (Test-Path "$env:AURIS_HOME\tools\*-1") -and
 Assert 'the toolchains of others stay' ((Test-Path "$names\esp\file") -and (Test-Path "$names\auris-esp32-folder"))
 Assert 'and a name of another AURIS_HOME' (Test-Path "$names\auris-esp32-other")
 Assert 'no name in this AURIS_HOME stays' (-not (Test-Path "$names\auris-esp32-1"))
+"names:  $names"
+Get-ChildItem $names | ForEach-Object { "        $($_.Name) $($_.LinkType) $($_.Target)" }
 Assert 'and none that it lists' (-not (Test-Path "$names\auris-esp32-2"))
 Assert 'and no compiler of auris' (-not (Test-Path "$env:AURIS_HOME\toolchains"))
 # Only the link, as an old Remove-Item can also empty the folder behind it.
