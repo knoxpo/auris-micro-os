@@ -1,6 +1,7 @@
 # Proposal: marketplaces
 
-Status: proposed on 31 December 2026. Nothing is built. It builds on the
+Status: proposed on 31 December 2026. The owner agreed with all eight recommendations the same day.
+Nothing is built. It builds on the
 [private registry](private-registry.md), whose `auris add`, `auris publish` and checks are built.
 
 ## Recommendation
@@ -99,7 +100,7 @@ version may show up to 5 minutes late. Three of six Cargo runs against it waited
 more with `transfer too slow`. The cause was not found.
 
 Not tried: downloading a package from a real Git host, redirects over HTTPS, any other Git host, rate
-limits, a renamed repository, Windows, Linux and an editor. `packages.auris.knoxpo.com` does not
+limits, a renamed repository, Windows, Linux and an editor. `pkg.auris.knoxpo.com` does not
 resolve.
 
 ## The address, which is permanent
@@ -110,11 +111,11 @@ is never replaced, so **an address in a published package stays there for good.*
 
 | Marketplace | Address | Price |
 |---|---|---|
-| `auris-`, the official one | `sparse+https://packages.auris.knoxpo.com/index/`, as decided | The domain has to be kept, and has to answer |
+| `auris-`, the official one | `sparse+https://pkg.auris.knoxpo.com/index/`, as decided | The domain has to be kept, and has to answer |
 | Others, the simple way | The raw address of the repository on the Git host | The host, owner, name and branch can never change |
 | Others, with a domain | Their own domain | As for the official one |
 
-**Before the first real publish of `auris-device` and `auris-bh1750`**, `packages.auris.knoxpo.com`
+**Before the first real publish of `auris-device` and `auris-bh1750`**, `pkg.auris.knoxpo.com`
 should answer, by redirects to the raw files or by serving a copy. The repository needs no change for
 redirects, because `config.json` already names that domain. Without it, every computer needs the
 settings and the clone of today, also just to build. Publishing under the raw GitHub address instead
@@ -213,11 +214,13 @@ Signed indexes as in apt, mirrors, a central list or search, `marketplace update
 itself), a command that makes a new marketplace repository, and Git hosts other than GitHub in the short
 form `owner/repo`.
 
-## Decisions for the owner
+## Decisions
 
-| | Question | Recommendation |
+The owner agreed with all eight recommendations on 31 December 2026.
+
+| | Question | Decided |
 |---|---|---|
-| 1 | Make `packages.auris.knoxpo.com` answer before the first publish? | Yes, with redirects to the raw files |
+| 1 | Make `pkg.auris.knoxpo.com` answer before the first publish? | Yes, with redirects to the raw files |
 | 2 | What does `publish = [...]` say for the official one? | `auris` |
 | 3 | What may others use as an address? | The raw address by default, their own domain if they declare one |
 | 4 | `registry-index` in projects, or a name in `.cargo/config.toml` of each project? | `registry-index`. It is one place, and Cargo writes it into packages itself. It is not the usual way to write a dependency, so a test should watch each new Cargo |

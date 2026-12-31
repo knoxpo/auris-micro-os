@@ -76,7 +76,7 @@ local-registry = "/path/to/auris-packages"
 
 The path has to be written out, because Cargo does not know `~`.
 
-The owner's address is `packages.auris.knoxpo.com`, in place of `packages.example.com` here. `auris`
+The owner's address is `pkg.auris.knoxpo.com`, in place of `packages.example.com` here. `auris`
 has no address in its code. It takes the one in these settings.
 
 The address goes into every `Cargo.lock`, so it is fixed from now on, although nothing has to answer
@@ -408,7 +408,7 @@ The owner decided these on 29 December 2026:
 | Decision | Answer |
 |---|---|
 | Where is it hosted? | In a Git repository of its own, read from checkouts. It was private at first, and the owner made it public on 29 December 2026. A package that must stay private needs another one. No web server until somebody needs one |
-| Which address goes into `Cargo.lock`? | `packages.auris.knoxpo.com`. Changing it later changes every `Cargo.lock` |
+| Which address goes into `Cargo.lock`? | `pkg.auris.knoxpo.com`, changed from `packages.auris.knoxpo.com` on 31 December 2026, before anything was published. Changing it later changes every `Cargo.lock` |
 | Which prefix do packages have? | `auris-`. [What this costs](#names) |
 
 These are still open. The code uses the recommendations as working names. The name of the registry and

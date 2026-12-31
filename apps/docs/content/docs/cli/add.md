@@ -73,7 +73,7 @@ A package that is needed only with a compiler flag, such as `--cfg special`, is 
 A driver for a [kind of device](../drivers/device-classes.md) depends on `auris-device`. Auris brings that package itself, so the driver must not take a second copy from the registry. `auris add` writes the entry that sees to it, if the project does not have it, with the address of your registry and the place that `auris` comes from:
 
 ```toml
-[patch."sparse+https://packages.auris.knoxpo.com/index/"]
+[patch."sparse+https://pkg.auris.knoxpo.com/index/"]
 auris-device = { git = "https://github.com/knoxpo/auris-micro-os", tag = "v..." }
 ```
 

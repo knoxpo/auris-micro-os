@@ -308,7 +308,7 @@ for name in bh1750 veml7700; do
   mkdir "$to"
   cp -R "$from/src" "$from/README.md" "$from/LICENSE-MIT" "$from/LICENSE-APACHE" "$from/Cargo.lock" "$to"
   sed -e "s|\.\./\.\./\.\./crates/device|$work/auris/crates/device|g" \
-    -e "s|sparse+https://packages.auris.knoxpo.com/index/|$address|" "$from/Cargo.toml" >"$to/Cargo.toml"
+    -e "s|sparse+https://pkg.auris.knoxpo.com/index/|$address|" "$from/Cargo.toml" >"$to/Cargo.toml"
   echo target >"$to/.gitignore"
   commit "$to"
 done

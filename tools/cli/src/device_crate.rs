@@ -16,7 +16,7 @@ use crate::{
 
 pub const NAME: &str = "auris-device";
 /// The address of the registry, for a new project. `auris add` writes the one that Cargo has.
-pub const INDEX: &str = "sparse+https://packages.auris.knoxpo.com/index/";
+pub const INDEX: &str = "sparse+https://pkg.auris.knoxpo.com/index/";
 
 /// What says where a dependency comes from.
 const PLACE: [&str; 5] = ["path", "git", "tag", "rev", "branch"];

@@ -382,7 +382,7 @@ different crates for Rust. The driver then "does not implement" the trait, altho
 The entry replaces the copy of the registry with the one of Auris:
 
 ```toml
-[patch."sparse+https://packages.auris.knoxpo.com/index/"]
+[patch."sparse+https://pkg.auris.knoxpo.com/index/"]
 auris-device = { git = "https://github.com/knoxpo/auris-micro-os", tag = "..." }
 ```
 
