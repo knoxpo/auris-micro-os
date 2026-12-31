@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 /// The end of a project that passed.
 const PASSED: &str = "the project has to use the auris package";
-const FROM_CRATES_IO: &str = "comes from crates.io, but its name belongs to auris-private";
+const FROM_CRATES_IO: &str = "comes from crates.io, but its name belongs to acme";
 
 impl World {
     fn with_build(test: &str) -> Self {
@@ -164,12 +164,11 @@ fn a_name_of_the_registry_from_crates_io_is_refused() {
     let (said, _) = world.passes();
     assert!(!said.contains("no checkout"), "{said}");
 
-    // Without the checkout, nothing says which names belong to the registry. The name of Auris still
-    // does.
-    let checkout = world.0.join("home/auris-packages");
+    // Without the clone, the prefix still says whose a name is.
+    let checkout = world.0.join("auris/marketplaces/acme/auris-packages");
     fs::rename(&checkout, world.0.join("elsewhere")).unwrap();
     world.uses("acme-typo = \"1\"\n");
-    world.passes();
+    world.build_fails(&[], &["the package acme-typo comes from crates.io"]);
     world.uses("auris-kernel = \"1\"\n");
     world.build_fails(&[], &[message]);
 }
@@ -180,38 +179,21 @@ fn a_registry_of_somebody_else_cannot_have_the_name() {
     world.package("x", &manifest("acme-x", METADATA));
     world.publishes("x");
     world.uses(&private("acme-x"));
-    let (_, calls) = world.passes();
-    assert!(calls.iter().any(|c| c.contains("address")), "{calls:?}");
+    world.passes();
 
     // The project gives the registry another address, where its own packages are.
     let other = "sparse+https://other.example.com/index/";
-    let packages = world.0.join("home/auris-packages");
+    let packages = world.0.join("auris/marketplaces/acme/auris-packages");
     write(
         world.0.join("device/.cargo/config.toml"),
         &format!(
-            "[registries.auris-private]\nindex = \"{other}\"\n[source.other]\nregistry = \"{other}\"\nreplace-with = \"checkout\"\n[source.checkout]\nlocal-registry = \"{}\"\n",
+            "[registries.acme]\nindex = \"{other}\"\n[source.other]\nregistry = \"{other}\"\nreplace-with = \"checkout\"\n[source.checkout]\nlocal-registry = \"{}\"\n",
             packages.display()
         ),
     );
     world.uses(&private("acme-x"));
     let message = format!("the package acme-x comes from {other}, but its name belongs");
     world.build_fails(&[], &[&message]);
-
-    // Only the project names one.
-    let settings = world.0.join("cargo/config.toml");
-    let text = fs::read_to_string(&settings).unwrap();
-    let text = text.replace(
-        "[registries.auris-private]\nindex",
-        "[registries.mine]\nindex",
-    );
-    fs::write(&settings, text).unwrap();
-    world.build_fails(
-        &[],
-        &[
-            "Cargo does not know the address of auris-private",
-            "nothing says whether",
-        ],
-    );
 }
 
 #[test]
@@ -238,7 +220,7 @@ fn a_project_can_refuse_build_scripts() {
     let is = "auris.toml: build_scripts is \"refuse\", but";
     let messages = [
         format!(
-            "{is} acme-x 1.0.0 from auris-private has a build script, which would run on this computer. It is used by device."
+            "{is} acme-x 1.0.0 from acme/auris-packages has a build script, which would run on this computer. It is used by device."
         ),
         format!(
             "{is} deep 1.0.0 from crates.io has a build script, which would run on this computer. It is used by macros."
@@ -332,11 +314,10 @@ fn a_package_from_git_brings_no_name_from_a_third_place() {
     world.uses(&format!("acme-x = \"1\"\n{patch}"));
     world.passes();
 
-    // Without a checkout, only the names of Auris are known.
-    fs::remove_dir_all(world.0.join("home/auris-packages")).unwrap();
+    // The clone is not needed for this.
+    fs::remove_dir_all(world.0.join("auris/marketplaces/acme/auris-packages")).unwrap();
     world.uses(&uses);
-    let (said, _) = world.build_fails(&[], &[&kernel]);
-    assert!(!said.contains(&x), "{said}");
+    world.build_fails(&[], &[&x, &kernel]);
 }
 
 #[test]
@@ -348,18 +329,13 @@ fn a_project_without_a_registry_is_as_quick_as_before() {
         assert!(!said.contains("checkout"), "{said}");
         let cargo: Vec<_> = calls.iter().filter(|c| c.starts_with("cargo")).collect();
         assert_eq!(cargo.len(), 1, "{calls:?}");
-        let _ = fs::remove_dir_all(world.0.join("home/auris-packages"));
+        let _ = fs::remove_dir_all(world.0.join("auris/marketplaces/acme/auris-packages"));
     }
 }
 
 #[test]
-fn a_checkout_that_cannot_be_used_stops_the_build() {
-    let world = World::with_build("build-checkout");
-    let prefix = world.0.join("home/auris-packages/prefix");
-    fs::write(&prefix, "Not one word\n").unwrap();
-    world.build_fails(&[], &["prefix has to hold one word"]);
-    fs::write(&prefix, "acme\n").unwrap();
-
+fn another_lock_file_of_cargo_stops_the_build() {
+    let world = World::with_build("build-lock");
     // Cargo works with another Cargo.lock than the one that is compared.
     let lock = world.0.join("device/Cargo.lock");
     let text = fs::read_to_string(&lock).unwrap();

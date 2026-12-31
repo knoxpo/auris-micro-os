@@ -9,64 +9,58 @@ use std::{
 
 use auris_board::{BUILD_SCRIPTS, Problem, SETTINGS};
 use serde_json::{Value, json};
-use toml_edit::{DocumentMut, Item};
+use toml_edit::{DocumentMut, Item, Table};
 
 use crate::{
     add::{self, CRATES_IO, LOCKFILE, MANIFEST, label},
     build::{self, LOCKED},
+    marketplace::Markets,
     output::{Failure, print_error},
     packages::Packages,
     project::Project,
-    publish::{self, Owner, REGISTRY, list, text, visible},
+    publish::{self, list, plain, text, visible},
     toolchain::{self, Toolchain},
 };
 
-/// Refuses a package of somebody else that has a name of the registry or of Auris itself, and code
+/// Refuses a package of somebody else that has a name of a marketplace or of Auris itself, and code
 /// for this computer if the project does not want any. `metadata` is what Cargo knows about the
 /// program. `arguments` are those for the build. They get more if the build has to use the Cargo.lock
 /// that was looked at.
 pub fn check(
-    here: &Path,
     project: &Project,
     toolchain: &Toolchain,
     metadata: &Value,
     arguments: &mut Vec<String>,
     json: bool,
 ) -> Result<(), Failure> {
-    let checkout = publish::checkout(here)?;
-    let owner = checkout.map(|checkout| checkout.owner()).transpose()?;
-    if owner.is_some() {
-        // The settings for Cargo can name another file. Cargo has just brought its own up to date, so
-        // this stops only a build that would use other packages than the ones in this file.
-        arguments.extend(toolchain::use_lockfile(&lockfile(metadata)));
-        if !arguments.iter().any(|argument| argument == LOCKED) {
-            arguments.push(LOCKED.into());
-        }
+    let markets = Markets::load()?;
+    // The settings for Cargo can name another file, so Cargo gets this one.
+    arguments.extend(toolchain::use_lockfile(&lockfile(metadata)));
+    let (mut problems, complete) = check_names(project, &markets, metadata, json)?;
+    // Cargo has just brought its file up to date, so this stops only a build that would use other
+    // packages than the ones that were compared. A feature of Auris that this build turns on, as for a
+    // signed shell, can need packages that are not in the file yet. Cargo adds those.
+    if complete && !arguments.iter().any(|argument| argument == LOCKED) {
+        arguments.push(LOCKED.into());
     }
-    let mut problems = check_names(project, owner.as_ref(), metadata, json)?;
     if project.files.refuses_build_scripts {
         let program = build::program_of(Packages::new(metadata).root()?)?;
         let units = toolchain.units(&project.folder, program, |cargo| {
             cargo.args(&*arguments);
         })?;
-        problems.extend(check_code(&compiled(&units, metadata)));
+        problems.extend(check_code(&compiled(&units, metadata), &markets));
     }
     build::refuse(problems)
         .map_err(|failure| failure.with_hint("Nothing was compiled, and no build script ran"))
 }
 
-fn check_code(metadata: &Value) -> Vec<Problem> {
+fn check_code(metadata: &Value, markets: &Markets) -> Vec<Problem> {
     let mut code: Vec<_> = with_code(metadata, list(metadata, "packages")).collect();
     code.sort_by_key(|(package, _)| label(package));
-    let is_private = |(p, _): &(&Value, _)| is_other_registry(text(p, "source"));
-    let address = match code.iter().any(is_private) {
-        true => own_address().ok(),
-        false => None,
-    };
     let problem = |(package, what)| {
         let users = users(metadata, text(package, "id")).join(", ");
         let why = format!(", which would run on this computer. It is used by {users}");
-        code_problem(package, what, address.as_deref(), &why)
+        code_problem(package, what, markets, &why)
     };
     code.into_iter().map(problem).collect()
 }
@@ -131,38 +125,38 @@ fn from_id(id: &str) -> Value {
 }
 
 /// Cargo.lock has what every system can use, and a build script too. So nothing has to be asked for.
+/// Also says whether the file has every package of this program.
 fn check_names(
     project: &Project,
-    owner: Option<&Owner>,
+    markets: &Markets,
     metadata: &Value,
     json: bool,
-) -> Result<Vec<Problem>, Failure> {
-    let mut packages: Vec<_> = list(metadata, "packages")
+) -> Result<(Vec<Problem>, bool), Failure> {
+    let packages: Vec<_> = list(metadata, "packages")
         .filter(|p| !p["source"].is_null())
         .map(|p| ["name", "version", "source"].map(|key| text(p, key).to_owned()))
         .collect();
-    if owner.is_some() {
-        packages = locked(metadata, &packages)?;
-    } else if !json
-        && packages
-            .iter()
-            .any(|[.., source]| is_other_registry(source))
-    {
-        print_error(&format!(
-            "There is no checkout of {REGISTRY}, so no name was compared with it."
-        ));
+    let (mut packages, complete) = locked(metadata, &packages)?;
+    if !packages.is_empty() {
+        let brought = brought_in_lock(&add::read(&lockfile(metadata))?);
+        packages.retain(|[name, version, source]| {
+            source != CRATES_IO || !brought.contains(&(name.clone(), version.clone()))
+        });
     }
-    let address = if needs_address(&packages, owner) {
-        let hint = "The program has packages with names of the registry, and nothing says whether they come from yours";
-        Some(own_address().map_err(|failure| failure.with_hint(hint))?)
-    } else {
-        None
-    };
+    if !json {
+        for address in not_added(&packages, markets) {
+            print_error(&format!(
+                "The program takes packages from {}, a marketplace that you have not added, so nothing was compared with it. `auris marketplace add` adds one.",
+                visible(&address)
+            ));
+        }
+    }
+    let manifest = project.folder.join(MANIFEST).display().to_string();
     let mut chosen = None;
     let mut problems = Vec::new();
     for [name, version, source] in &packages {
         let package = json!({"name": name, "version": version, "source": source});
-        let Some(mut problem) = add::name_problem(&package, owner, address.as_deref()) else {
+        let Some(mut problem) = add::name_problem(&package, markets) else {
             continue;
         };
         if let Some(address) = add::git_address(&package) {
@@ -175,12 +169,98 @@ fn check_names(
             }
             problem += &format!(". If this address is right, name it in {MANIFEST} too");
         }
-        problems.push(publish::problem(
-            &project.folder.join(MANIFEST).display().to_string(),
-            problem,
-        ));
+        problems.push(publish::problem(&manifest, problem));
     }
-    Ok(problems)
+    let two = two_places(metadata).into_iter();
+    problems.extend(two.map(|text| publish::problem(&manifest, text)));
+    Ok((problems, complete))
+}
+
+/// The names and versions in Cargo.lock that Auris itself needs. Cargo.lock also has packages that
+/// nothing compiles, such as `serde_core` for a feature that is off, and the program does not list
+/// those. So this follows Cargo.lock and not the program.
+fn brought_in_lock(lock: &str) -> HashSet<(String, String)> {
+    let Ok(lock) = lock.parse::<DocumentMut>() else {
+        return HashSet::new();
+    };
+    let packages = lock.get("package").and_then(Item::as_array_of_tables);
+    let packages: Vec<_> = packages.into_iter().flatten().collect();
+    let value = |package: &Table, key: &str| {
+        let value = package.get(key).and_then(Item::as_str);
+        value.unwrap_or_default().to_owned()
+    };
+    // Auris comes from a folder or from Git.
+    let mut open: Vec<_> = packages
+        .iter()
+        .filter(|p| publish::is_auris(&value(p, "name")) && !is_registry(&value(p, "source")))
+        .copied()
+        .collect();
+    let mut found = HashSet::new();
+    while let Some(package) = open.pop() {
+        let needs = package.get("dependencies").and_then(Item::as_array);
+        for needed in needs
+            .into_iter()
+            .flatten()
+            .filter_map(toml_edit::Value::as_str)
+        {
+            // The name, and the version if there is more than one.
+            let mut words = needed.split(' ');
+            let (name, version) = (words.next().unwrap_or_default(), words.next());
+            for other in &packages {
+                let source = value(other, "source");
+                let from_auris = source == CRATES_IO || publish::is_auris(name);
+                let key = (value(other, "name"), value(other, "version"));
+                if from_auris
+                    && key.0 == name
+                    && version.is_none_or(|v| v == key.1)
+                    && found.insert(key)
+                {
+                    open.push(other);
+                }
+            }
+        }
+    }
+    found
+}
+
+/// The registries other than crates.io and the marketplaces that this computer knows.
+fn not_added(packages: &[[String; 3]], markets: &Markets) -> BTreeSet<String> {
+    packages
+        .iter()
+        .map(|[.., source]| source)
+        .filter(|source| is_other_registry(source) && markets.of_source(source).is_none())
+        .cloned()
+        .collect()
+}
+
+/// A board file names a driver by its crate name alone, so there can be only one crate of a name. This
+/// counts if one of them is a driver or has other data for Auris, or comes from a registry other than
+/// crates.io. Other packages can have the same name, as Cargo allows.
+pub fn two_places(metadata: &Value) -> Vec<String> {
+    let brought = Packages::new(metadata).brought_by_auris();
+    let mut names: BTreeMap<String, (BTreeSet<&str>, bool)> = BTreeMap::new();
+    for package in list(metadata, "packages") {
+        if brought.contains(text(package, "id")) {
+            continue;
+        }
+        let source = package["source"].as_str();
+        let place = source.unwrap_or_else(|| text(package, "manifest_path"));
+        let (places, counts) = names.entry(plain(text(package, "name"))).or_default();
+        places.insert(place);
+        *counts |= !package["metadata"]["auris"].is_null() || source.is_some_and(is_other_registry);
+    }
+    names
+        .into_iter()
+        .filter(|(_, (places, counts))| *counts && places.len() > 1)
+        .map(|(name, (places, _))| {
+            let places: Vec<_> = places.into_iter().map(visible).collect();
+            format!(
+                "the program has {} from two places, {}. A board file names a driver by this name alone, so take one of them out",
+                visible(&name),
+                places.join(" and ")
+            )
+        })
+        .collect()
 }
 
 /// The Git addresses that the project names itself, in its own Cargo.toml or in that of a package in a
@@ -214,42 +294,57 @@ fn plain_address(address: &str) -> &str {
     address.trim_end_matches('/')
 }
 
-/// Whether a name of the owner comes from somewhere else than crates.io. Only then it matters where
-/// the registry is, and to ask Cargo for that takes time.
-fn needs_address(packages: &[[String; 3]], owner: Option<&Owner>) -> bool {
-    let is_owned = |name: &str| owner.is_some_and(|owner| owner.owns(name));
-    packages
-        .iter()
-        .any(|[name, _, source]| is_other_registry(source) && is_owned(name))
-}
-
 fn lockfile(metadata: &Value) -> PathBuf {
     Path::new(text(metadata, "workspace_root")).join(LOCKFILE)
 }
 
 /// Every package in the Cargo.lock of the project that is not from a folder. `known` are those for the
 /// chip.
-fn locked(metadata: &Value, known: &[[String; 3]]) -> Result<Vec<[String; 3]>, Failure> {
+fn locked(metadata: &Value, known: &[[String; 3]]) -> Result<(Vec<[String; 3]>, bool), Failure> {
     let file = lockfile(metadata);
-    let packages = add::locked(&add::read(&file)?)?;
-    let packages: HashSet<_> = packages
+    // A program without a package from a registry needs no file. With `--locked`, Cargo makes none.
+    let nothing = !known.iter().any(|[.., source]| is_registry(source)) && !file.exists();
+    let written = if nothing {
+        String::new()
+    } else {
+        add::read(&file)?
+    };
+    let packages = add::locked(&written)?;
+    let mut packages: HashSet<_> = packages
         .into_iter()
         .map(|[name, version, source, _]| [name, version, source])
         .filter(|[.., source]| !source.is_empty())
         .collect();
     // The settings for Cargo can name another file. What only build scripts need is not in `known`, but
     // the build then uses this file. A Git address can look different in it.
-    let mut known = known.iter().filter(|[.., source]| is_registry(source));
-    if let Some([name, version, _]) = known.find(|package| !packages.contains(*package)) {
+    let missing: Vec<_> = known
+        .iter()
+        .filter(|[.., source]| is_registry(source))
+        .filter(|package| !packages.contains(*package))
+        .collect();
+    let complete = missing.is_empty();
+    let found = Packages::new(metadata);
+    let brought = found.brought_by_auris();
+    let is_brought = |[name, version, source]: &[String; 3]| {
+        list(metadata, "packages").any(|p| {
+            brought.contains(text(p, "id"))
+                && text(p, "name") == name
+                && text(p, "version") == version
+                && text(p, "source") == source
+        })
+    };
+    if let Some([name, version, _]) = missing.iter().find(|package| !is_brought(package)) {
         return Err(Failure::failed(format!(
-            "Cargo uses {}, but {} does not have it. So the names of the packages cannot be compared with {REGISTRY}. Let Cargo use this file",
+            "Cargo uses {}, but {} does not have it. So the names of the packages cannot be compared with those of the marketplaces. Let Cargo use this file",
             visible(&format!("{name} {version}")),
             file.display()
         )));
     }
+    // What Cargo will add is compared too.
+    packages.extend(missing.into_iter().cloned());
     let mut packages: Vec<_> = packages.into_iter().collect();
     packages.sort();
-    Ok(packages)
+    Ok((packages, complete))
 }
 
 fn is_registry(source: &str) -> bool {
@@ -258,15 +353,6 @@ fn is_registry(source: &str) -> bool {
 
 fn is_other_registry(source: &str) -> bool {
     is_registry(source) && source != CRATES_IO
-}
-
-/// The address of the registry in the person's own settings. Those of the project do not count. This is
-/// only the address. A project can keep it and replace the source behind it, which nothing here sees.
-fn own_address() -> Result<String, Failure> {
-    let work = publish::work_folder("build")?;
-    let address = publish::address(&work, &work);
-    let _ = std::fs::remove_dir_all(&work);
-    address?
 }
 
 /// Those of `packages` that run code on this computer when they are built, and what that is. Leaves
@@ -286,13 +372,13 @@ pub fn with_code<'a>(
 }
 
 /// `why` goes on after what the package has.
-pub fn code_problem(package: &Value, what: &str, address: Option<&str>, why: &str) -> Problem {
+pub fn code_problem(package: &Value, what: &str, markets: &Markets, why: &str) -> Problem {
     publish::problem(
         SETTINGS,
         format!(
             "{BUILD_SCRIPTS} is \"refuse\", but {} from {} has {what}{why}. Use another package, or take this setting out",
             label(package),
-            add::origin(package, address)
+            add::origin(package, markets)
         ),
     )
 }
@@ -431,20 +517,65 @@ mod tests {
     }
 
     #[test]
-    fn cargo_is_asked_for_the_address_only_if_it_matters() {
-        let owner = Owner {
-            prefix: "acme-".into(),
-            names: Vec::new(),
+    fn what_auris_needs_is_followed_through_cargo_lock() {
+        let package = |name: &str, more: &str| {
+            format!("[[package]]\nname = \"{name}\"\nversion = \"1.0.0\"\n{more}")
         };
-        let other = "sparse+https://example.com/index/";
-        for (name, source, needed) in [
-            ("acme-x", other, true),
-            ("acme-x", CRATES_IO, false),
-            ("tiny", other, false),
-        ] {
-            let packages = [[name, "1.0.0", source].map(str::to_owned)];
-            assert_eq!(needs_address(&packages, Some(&owner)), needed, "{name}");
-            assert!(!needs_address(&packages, None));
-        }
+        let from = format!("source = \"{CRATES_IO}\"\n");
+        let lock = [
+            package("auris", "dependencies = [\"toml_datetime\"]\n"),
+            package(
+                "toml_datetime",
+                &format!("{from}dependencies = [\"serde_core 1.0.0\"]\n"),
+            ),
+            package("serde_core", &from),
+            package("device", "dependencies = [\"auris\", \"serde-mine\"]\n"),
+            package("serde-mine", &from),
+        ]
+        .concat();
+        let mut found: Vec<_> = brought_in_lock(&lock)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        found.sort();
+        assert_eq!(found, ["serde_core", "toml_datetime"]);
+    }
+
+    #[test]
+    fn one_name_comes_from_one_place_if_a_board_file_could_name_it() {
+        let package = |source: Option<&str>, auris: Value| {
+            let id = source.unwrap_or("folder");
+            json!({
+                "id": id, "name": "x", "source": source, "manifest_path": "/x/Cargo.toml",
+                "metadata": {"auris": auris}, "targets": [],
+            })
+        };
+        let found = |packages: &[Value]| {
+            let metadata =
+                json!({"packages": packages, "resolve": {"root": "device", "nodes": []}});
+            two_places(&metadata).len()
+        };
+        let (crates_io, other) = (Some(CRATES_IO), Some("sparse+https://example.com/index/"));
+        let driver = json!({"schema": 1});
+        // Two versions from one place are what Cargo does.
+        assert_eq!(
+            found(&[
+                package(crates_io, Value::Null),
+                package(crates_io, Value::Null)
+            ]),
+            0
+        );
+        assert_eq!(
+            found(&[package(crates_io, Value::Null), package(None, Value::Null)]),
+            0
+        );
+        assert_eq!(
+            found(&[package(crates_io, Value::Null), package(None, driver)]),
+            1
+        );
+        assert_eq!(
+            found(&[package(crates_io, Value::Null), package(other, Value::Null)]),
+            1
+        );
     }
 }

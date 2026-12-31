@@ -1,5 +1,8 @@
 # Proposal: private registry
 
+Since 31 December 2026, [marketplaces](marketplace.md) take the place of the one private registry: the
+name `auris-private`, `--checkout`, `AURIS_CHECKOUT` and the file `prefix` below are gone.
+
 Status: proposed on 28 December 2026. The owner decided the place, the address and the prefix on
 29 December 2026, see [Decisions](#decisions). Steps 2 to 5 are built: `auris publish`, `auris add`, the
 checks in `auris build`, and a test of the whole way. They were tested on one Mac with registries that

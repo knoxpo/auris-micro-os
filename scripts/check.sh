@@ -1,7 +1,8 @@
 #!/bin/bash
 # Tests on the host, builds for RISC-V and the ESP32, builds a new project, adds a package from a
-# private registry and runs it in the emulator, if that is installed, compiles the `auris` command
+# marketplace and runs it in the emulator, if that is installed, compiles the `auris` command
 # for other systems, and tests the installers with stand-ins, side by side.
+# With names of parts, only those, one after the other: host riscv esp32 project registry hosts installers
 # Never touches a board.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -282,13 +283,8 @@ installers() {
     /usr/bin/python3 -I scripts/release_steps_test.py
 }
 
-host >target/logs/host.log 2>&1 & host_pid=$!
-riscv >target/logs/riscv.log 2>&1 & riscv_pid=$!
-esp32 >target/logs/esp32.log 2>&1 & esp32_pid=$!
-scripts/project_test.sh >target/logs/project.log 2>&1 & project_pid=$!
-scripts/registry_test.sh >target/logs/registry.log 2>&1 & registry_pid=$!
-hosts >target/logs/hosts.log 2>&1 & hosts_pid=$!
-installers >target/logs/installers.log 2>&1 & installers_pid=$!
+project() { scripts/project_test.sh; }
+registry() { scripts/registry_test.sh; }
 
 status=0
 report() {
@@ -299,11 +295,25 @@ report() {
     echo "FAIL  $1"; tail -40 "target/logs/$1.log"; status=1
   fi
 }
-report host "$host_pid"
-report riscv "$riscv_pid"
-report esp32 "$esp32_pid"
-report project "$project_pid"
-report registry "$registry_pid"
-report hosts "$hosts_pid"
-report installers "$installers_pid"
+all="host riscv esp32 project registry hosts installers"
+for part in "$@"; do
+  case " $all " in *" $part "*) ;; *) echo "there is no part $part. They are: $all"; exit 2 ;; esac
+done
+if [ $# -gt 0 ]; then
+  for part in "$@"; do
+    "$part" >"target/logs/$part.log" 2>&1 &
+    report "$part" $!
+  done
+  exit $status
+fi
+pids=
+for part in $all; do
+  "$part" >"target/logs/$part.log" 2>&1 &
+  pids="$pids $!"
+done
+set -- $pids
+for part in $all; do
+  report "$part" "$1"
+  shift
+done
 exit $status

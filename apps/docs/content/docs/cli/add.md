@@ -1,7 +1,7 @@
 ---
 description: Add a package to your project, and see first what it brings and what of it runs on your computer.
 branch: phase/5-packages-and-power
-code: [tools/cli/src/add.rs, tools/cli/tests/add.rs, scripts/registry_test.sh, proposals/private-registry.md]
+code: [tools/cli/src/add.rs, tools/cli/tests/add.rs, scripts/registry_test.sh, proposals/marketplace.md]
 ---
 
 # auris add
@@ -13,7 +13,7 @@ auris add acme-pressure
 Run it in a project. It shows what the package is, every other package that comes along, where each one is from, and which of them run code on your computer. Then it asks. Before you say yes, nothing of the new packages runs and your project does not change.
 
 ```text
-acme-pressure 1.0.0, from auris-private
+acme-pressure 1.0.0, from acme/auris-packages
   driver, needs an I2C bus, fits esp32 and micro
   Also new: small 1.0.0, from crates.io
   Runs code on this computer when it is built: nothing
@@ -24,25 +24,23 @@ Add it?
 
 ## Where packages come from
 
-Without an option, it looks in your private registry. [auris publish](publish.md#once-on-each-computer) says how to set one up. `auris add` does not pull the checkout, so do that first if a package is new:
+A name with the prefix of a [marketplace](marketplace.md) comes from there, such as `acme-pressure` from the one with `acme-`, and an `auris-` name from the official one. Every other name comes from crates.io. For an added marketplace, `auris add` pulls its clone first.
 
-```bash
-git -C ~/auris-packages pull --ff-only
-```
+In `Cargo.toml`, the dependency gets the address of the marketplace as `registry-index`, so that the project builds on every computer with plain `cargo`, without settings.
 
 | Option | Meaning |
 |---|---|
-| `--registry <NAME>` | Another registry. `crates-io` is crates.io |
+| `--registry <NAME>` | A marketplace by its prefix without the `-`, or a registry of your settings for Cargo. `crates-io` is crates.io |
 | `--git <URL>` | A Git repository, with `--tag <TAG>` or `--rev <COMMIT>` to fix the version |
 | `--path <DIR>` | A folder on your computer |
 | `--features <LIST>` | Features to turn on, such as `a,b` |
 | `--no-default-features` | Without the features that are on by default |
 | `--allow-build-scripts` | Adds it without asking, even if packages run code on your computer |
-| `--checkout <DIR>` | The checkout whose names it compares with. Without it, the folder in the variable `AURIS_CHECKOUT`, or `~/auris-packages` |
+| `--allow-addresses` | Adds it without asking, even if the project would take packages from a new address |
 
 A version goes behind the name, such as `acme-pressure@1.2`.
 
-`--checkout` does not change where the package comes from. The settings for Cargo decide that. If they name another folder, and the checkout does not have the package, `auris add` stops.
+A package can depend on one of another marketplace. Then `auris add` shows each address that is new for the project, and the first answer is no. If nobody can answer, the exit code is 2 without `--allow-addresses`.
 
 It always adds to the project, which is the folder with `auris.toml`. In the folder of another package inside the project it stops, because `cargo add` there would mean that package.
 
@@ -70,7 +68,7 @@ A package that is needed only with a compiler flag, such as `--cfg special`, is 
 
 ## One copy of auris-device
 
-A driver for a [kind of device](../drivers/device-classes.md) depends on `auris-device`. Auris brings that package itself, so the driver must not take a second copy from the registry. `auris add` writes the entry that sees to it, if the project does not have it, with the address of your registry and the place that `auris` comes from:
+A driver for a [kind of device](../drivers/device-classes.md) depends on `auris-device`. Auris brings that package itself, so the driver must not take a second copy from the registry. `auris add` writes the entry that sees to it, if the project does not have it, with the address of the marketplace and the place that `auris` comes from:
 
 ```toml
 [patch."sparse+https://pkg.auris.knoxpo.com/index/"]
@@ -87,17 +85,17 @@ These end with exit code 1, and your project stays as it is:
 
 | Refused | Why |
 |---|---|
-| A package from crates.io whose name has the prefix of your registry, or is in it | It is somebody else's package, perhaps after a typing mistake. This counts for packages that come along too, also for those that only other systems need |
+| A package with a name that has the prefix of a marketplace, from anywhere else, crates.io included | It is somebody else's package, perhaps after a typing mistake. This counts for packages that come along too, also for those that only other systems need |
+| A package from a marketplace whose name does not have its prefix | A marketplace owns only those names |
+| One crate name from two places, if one is a registry other than crates.io or has data for Auris | A board file names a driver by its crate name alone |
 | A package from a registry with the name of one of Auris, such as `auris-kernel` | Except `auris-device`, Auris is in no registry |
 | `auris-device` itself, or a driver that needs a newer one than your Auris has | It comes with `auris`, and there can be only one copy |
-| A package from Git that brings one with a name of Auris or of your registry, from another address | You did not choose that address. It is right if you added it yourself, or if the project has such packages from there already |
-| A package from `auris-private` that the checkout does not have | The names were compared with another registry than the one Cargo uses |
+| A package from Git that brings one with a name of Auris or of a marketplace, from another address | You did not choose that address. It is right if you added it yourself, or if the project has such packages from there already |
+| A package from an added marketplace that its clone does not have, with the same checksum | The address answers with something else than the repository has |
 | A package that does not fit the chip or the profile of the project, or has wrong metadata | [`auris build`](build.md) would refuse it too |
 | A package that runs code, if the project says `build_scripts = "refuse"` | The project does not want any. This is stricter than [`auris build`](build.md#packages-that-it-refuses): it counts also for a package that only a test or another system needs. `--allow-build-scripts` does not change that |
-| A project whose own settings give `auris-private` another address than yours | It could show packages of somebody else under that name. So it also stops if only the project names one, and your own settings do not |
+| A project whose own `.cargo` settings, or a file that they include, put another source behind the address of a marketplace, or have a table that starts with `auris-mp-` | `Cargo.lock` would still show the right address |
 | A project that is only one part of a larger Cargo workspace | Its `Cargo.toml` alone does not say everything. Use `cargo add` there |
-
-Without a checkout of the registry, it cannot compare names with it, and says so.
 
 If a registry changes while the question is open, Cargo can choose something that you have not seen. `auris add` then puts `Cargo.toml` and `Cargo.lock` back and tells you.
 
@@ -107,4 +105,4 @@ It makes a copy of your `Cargo.toml` and `Cargo.lock` in a folder below `~/.auri
 
 ## What is tested
 
-On one Mac, with registries that the tests make themselves and without a network: the questions and refusals above, and a driver that was published, added to a project from `auris new` and built into an image for the ESP32. That image ran in the emulator, where the driver measured with a simulated sensor, and not on a board. Not tried: a registry on a real host, a download over the network, an editor that is open meanwhile, Windows and Linux. Ctrl-C at the question changes nothing. In the short moment after it, while Cargo changes the project, it can leave `Cargo.toml` changed.
+On one Mac, with marketplaces that the tests make themselves and without a network: the questions and refusals above, and a driver that was published, added to a project from `auris new` and built into an image for the ESP32. That image ran in the emulator, where the driver measured with a simulated sensor, and not on a board. Not tried: a registry on a real host, a download over the network, an editor that is open meanwhile, Windows and Linux. Ctrl-C at the question changes nothing. In the short moment after it, while Cargo changes the project, it can leave `Cargo.toml` changed.

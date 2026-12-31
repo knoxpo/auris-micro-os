@@ -49,7 +49,6 @@ pub fn auris(folder: &Path) -> Command {
     }
     for name in [
         "AURIS_PORT",
-        "AURIS_CHECKOUT",
         "AURIS_ESP32_COMPILER",
         "AURIS_ESPFLASH",
         "AURIS_NO_INPUT",

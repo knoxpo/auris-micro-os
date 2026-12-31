@@ -14,10 +14,12 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 pub const ADDRESS: &str = "sparse+https://packages.example.com/index/";
+/// The address of the official marketplace.
+pub const OFFICIAL: &str = "sparse+https://pkg.auris.knoxpo.com/index/";
 pub const METADATA: &str = "\n[package.metadata.auris]\nschema = 1\nkind = \"library\"\n";
 
 /// Ends the registry in a Cargo.toml.
-pub const PRIVATE: &str = "registry = \"auris-private\"";
+pub const PRIVATE: &str = "registry = \"acme\"";
 
 /// A folder with everything that a test needs, away from the workspace of this repository. It is
 /// gone at the end.
@@ -42,13 +44,13 @@ pub fn run(command: &mut Command) -> String {
 
 pub fn manifest(name: &str, rest: &str) -> String {
     format!(
-        "[package]\nname = \"{name}\"\nversion = \"1.0.0\"\nedition = \"2024\"\ndescription = \"A test\"\nlicense = \"MIT\"\npublish = [\"auris-private\"]\n{rest}"
+        "[package]\nname = \"{name}\"\nversion = \"1.0.0\"\nedition = \"2024\"\ndescription = \"A test\"\nlicense = \"MIT\"\npublish = [\"acme\"]\n{rest}"
     )
 }
 
 /// Of a package that is not from the owner of the registry.
 pub fn plain_manifest(name: &str) -> String {
-    manifest(name, "").replace("auris-private", "crates-io")
+    manifest(name, "").replace("[\"acme\"]", "[\"crates-io\"]")
 }
 
 pub fn from_crates_io(name: &str) -> Value {
@@ -72,8 +74,8 @@ impl World {
         write(
             at("cargo/config.toml"),
             &format!(
-                "[net]\noffline = true\n[registries.auris-private]\nindex = \"{ADDRESS}\"\n[source.auris-private]\nregistry = \"{ADDRESS}\"\nreplace-with = \"checkout\"\n[source.checkout]\nlocal-registry = \"{}\"\n[source.crates-io]\nreplace-with = \"stand-in\"\n[source.stand-in]\nlocal-registry = \"{}\"\n",
-                at("home/auris-packages").display(),
+                "[net]\noffline = true\n[registries.acme]\nindex = \"{ADDRESS}\"\n[source.acme]\nregistry = \"{ADDRESS}\"\nreplace-with = \"checkout\"\n[source.checkout]\nlocal-registry = \"{}\"\n[source.crates-io]\nreplace-with = \"stand-in\"\n[source.stand-in]\nlocal-registry = \"{}\"\n",
+                at("auris/marketplaces/acme/auris-packages").display(),
                 at("crates").display()
             ),
         );
@@ -96,14 +98,49 @@ impl World {
         write(at("tiny/src/lib.rs"), "pub const TINY: u8 = 7;\n");
         world.on_crates_io("tiny", &plain_manifest("tiny"), &json!([]));
 
-        write(at("home/auris-packages/prefix"), "acme\n");
         write(
-            at("home/auris-packages/index/config.json"),
+            at("auris/marketplaces/acme/auris-packages/marketplace.toml"),
+            &format!("prefix = \"acme-\"\naddress = \"{ADDRESS}\"\n"),
+        );
+        write(
+            at("auris/marketplaces.toml"),
+            &format!(
+                "[[marketplace]]\nname = \"acme/auris-packages\"\nprefix = \"acme-\"\naddress = \"{ADDRESS}\"\nprivate = false\n"
+            ),
+        );
+        write(
+            at("auris/marketplaces/acme/auris-packages/index/config.json"),
             "{\"dl\":\"https://packages.example.com/{crate}-{version}.crate\"}\n",
         );
-        write(at("home/auris-packages/.gitattributes"), "* -text\n");
-        world.commit("home/auris-packages");
+        write(
+            at("auris/marketplaces/acme/auris-packages/.gitattributes"),
+            "* -text\n",
+        );
+        world.commit("auris/marketplaces/acme/auris-packages");
         world
+    }
+
+    /// Makes the one marketplace of this world the official one, as after `marketplace add`.
+    pub fn official(&self) {
+        let clone = "auris/marketplaces/knoxpo/auris-packages";
+        let at = |name: &str| self.0.join(name);
+        fs::create_dir_all(at("auris/marketplaces/knoxpo")).unwrap();
+        fs::rename(at("auris/marketplaces/acme/auris-packages"), at(clone)).unwrap();
+        write(
+            at(clone).join("marketplace.toml"),
+            &format!("prefix = \"auris-\"\naddress = \"{OFFICIAL}\"\n"),
+        );
+        self.commit(clone);
+        write(
+            at("auris/marketplaces.toml"),
+            "[[marketplace]]\nname = \"knoxpo/auris-packages\"\n",
+        );
+        let file = at("cargo/config.toml");
+        let text = fs::read_to_string(&file).unwrap();
+        let text = text
+            .replace(ADDRESS, OFFICIAL)
+            .replace("acme/auris-packages", "knoxpo/auris-packages");
+        fs::write(file, text).unwrap();
     }
 
     /// With a project in `device`. It uses `tiny`, and this computer can build it.
@@ -277,7 +314,11 @@ impl World {
 
     /// Everything in the checkout, its last commit and what Git says about it.
     pub fn state(&self) -> (BTreeMap<PathBuf, Vec<u8>>, [String; 3]) {
-        let checkout = self.0.join("home/auris-packages");
+        let mut clone = "auris/marketplaces/acme/auris-packages";
+        if !self.0.join(clone).exists() {
+            clone = "auris/marketplaces/knoxpo/auris-packages";
+        }
+        let checkout = self.0.join(clone);
         let mut files = BTreeMap::new();
         let mut open = vec![checkout.clone()];
         while let Some(folder) = open.pop() {
@@ -299,7 +340,7 @@ impl World {
             &["status", "--porcelain"],
             &["ls-files", "-s"],
         ]
-        .map(|args| self.git("home/auris-packages", args));
+        .map(|args| self.git(clone, args));
         (files, git)
     }
 
@@ -336,7 +377,10 @@ impl World {
     }
 
     pub fn index(&self, path: &str) -> Vec<Value> {
-        let file = self.0.join("home/auris-packages/index").join(path);
+        let file = self
+            .0
+            .join("auris/marketplaces/acme/auris-packages/index")
+            .join(path);
         let lines = fs::read_to_string(file).unwrap();
         lines
             .lines()

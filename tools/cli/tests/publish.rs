@@ -38,10 +38,10 @@ fn cargo_finds_and_unpacks_what_was_published() {
         String::from_utf8_lossy(&output.stderr),
     );
     assert!(output.status.success(), "{err}");
-    let checkout = world.0.join("home/auris-packages");
+    let checkout = world.0.join("auris/marketplaces/acme/auris-packages");
     let packed = fs::read(checkout.join("acme-bus-1.0.0.crate")).unwrap();
     for text in [
-        "Added acme-bus 1.0.0 to auris-private",
+        "Added acme-bus 1.0.0 to acme",
         "            src/lib.rs",
         &hex(&packed),
         "The checkout has no remote to push to.",
@@ -52,7 +52,7 @@ fn cargo_finds_and_unpacks_what_was_published() {
     assert!(world.git("bus", &["status", "--porcelain"]).is_empty());
 
     let user = format!(
-        "{METADATA}[dependencies]\nacme-bus = {{ path = \"../bus\", version = \"1\", registry = \"auris-private\", features = [\"fast\"] }}\n"
+        "{METADATA}[dependencies]\nacme-bus = {{ path = \"../bus\", version = \"1\", registry = \"acme\", features = [\"fast\"] }}\n"
     );
     world.package("pressure", &manifest("acme-pressure", &user));
     write(
@@ -82,11 +82,14 @@ fn cargo_finds_and_unpacks_what_was_published() {
     // One commit with two files, and nothing else left.
     let shown = ["show", "--format=%s", "--name-only", "HEAD"];
     assert_eq!(
-        world.git("home/auris-packages", &shown),
+        world.git("auris/marketplaces/acme/auris-packages", &shown),
         "Add acme-pressure 1.0.0\n\nacme-pressure-1.0.0.crate\nindex/ac/me/acme-pressure"
     );
     let status = ["status", "--porcelain"];
-    assert_eq!(world.git("home/auris-packages", &status), "");
+    assert_eq!(
+        world.git("auris/marketplaces/acme/auris-packages", &status),
+        ""
+    );
 
     // Cargo itself takes it from here.
     write(
@@ -97,7 +100,7 @@ fn cargo_finds_and_unpacks_what_was_published() {
         world.0.join("device/src/main.rs"),
         "fn main() { println!(\"{}\", acme_pressure::value()) }\n",
     );
-    let add = ["add", "acme-pressure", "--registry", "auris-private"];
+    let add = ["add", "acme-pressure", "--registry", "acme"];
     run(world.cargo("device").args(add));
     assert_eq!(run(world.cargo("device").args(["run", "-q"])), "7\n");
     let lock = fs::read_to_string(world.0.join("device/Cargo.lock")).unwrap();
@@ -116,7 +119,7 @@ fn cargo_finds_and_unpacks_what_was_published() {
     );
 
     // Never the same version again, not even with another content.
-    let already = "acme-bus 1.0.0 is in auris-private already";
+    let already = "acme-bus 1.0.0 is in acme/auris-packages already";
     world.refuses("bus", &[already]);
     let text = fs::read_to_string(world.0.join("bus/Cargo.toml")).unwrap();
     world.package("bus", &text.replace("A test", "Another"));
@@ -140,7 +143,7 @@ fn cargo_finds_and_unpacks_what_was_published() {
 fn what_is_refused_changes_nothing() {
     let world = World::new("refusals");
     let right = manifest("acme-x", METADATA);
-    let publish = "publish = [\"auris-private\"]\n";
+    let publish = "publish = [\"acme\"]\n";
     let with = |table: &str, dependency: &str| format!("{right}[{table}]\n{dependency}\n");
     for (change, message) in [
         (
@@ -151,17 +154,14 @@ fn what_is_refused_changes_nothing() {
             right.replace("library", "tool"),
             "Cargo.toml:11: the kind tool is planned",
         ),
-        (
-            right.replace(publish, ""),
-            "Write publish = [\"auris-private\"]",
-        ),
+        (right.replace(publish, ""), "Write publish = [\"acme\"]"),
         (
             right.replace(publish, "publish = false\n"),
-            "Write publish = [\"auris-private\"]",
+            "Write publish = [\"acme\"]",
         ),
         (
-            right.replace(publish, "publish = [\"auris-private\", \"crates-io\"]\n"),
-            "Write publish = [\"auris-private\"]",
+            right.replace(publish, "publish = [\"acme\", \"crates-io\"]\n"),
+            "Write publish = [\"acme\"]",
         ),
         (
             with("dependencies", &format!("x = {{ {OUTSIDE} }}")),
@@ -201,14 +201,14 @@ fn what_is_refused_changes_nothing() {
         ),
         (
             with("dependencies", "acme-typo = \"1\""),
-            "the dependency acme-typo does not come from auris-private",
+            "the dependency acme-typo does not come from acme/auris-packages",
         ),
         (
             with(
                 "dependencies",
                 "short = { package = \"acme_typo\", version = \"1\" }",
             ),
-            "the dependency acme_typo does not come from auris-private",
+            "the dependency acme_typo does not come from acme/auris-packages",
         ),
         (
             right.replace("acme-x", "pressure"),
@@ -229,9 +229,15 @@ fn what_is_refused_changes_nothing() {
     }
 
     // All at once, and for a script.
-    let several = right.replace(publish, "").replace("acme-x", "x");
+    let several = right.replace(METADATA, "").replace("acme-x", "x");
     world.package("x", &several);
-    world.refuses("x", &["Write publish =", "has to start with acme-"]);
+    world.refuses(
+        "x",
+        &[
+            "there is no [package.metadata.auris]",
+            "has to start with acme-",
+        ],
+    );
     let output = world.publish("x", &["--json"]);
     assert_eq!(output.status.code(), Some(1));
     let shown: Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -243,26 +249,42 @@ fn what_is_refused_changes_nothing() {
 }
 
 #[test]
-fn a_name_that_the_registry_has_is_refused_from_crates_io_without_the_prefix_too() {
+fn a_marketplace_owns_only_the_names_with_its_prefix() {
     let world = World::new("names");
     write(
-        world.0.join("home/auris-packages/index/ti/ny/tiny"),
+        world
+            .0
+            .join("auris/marketplaces/acme/auris-packages/index/ti/ny/tiny"),
         "{\"name\":\"tiny\",\"vers\":\"0.1.0\",\"deps\":[],\"cksum\":\"\",\"features\":{},\"yanked\":false}\n",
     );
-    world.commit("home/auris-packages");
+    world.commit("auris/marketplaces/acme/auris-packages");
     let uses = format!("{METADATA}[dependencies]\ntiny = \"1\"\n");
     world.package("x", &manifest("acme-x", &uses));
+    world.publishes("x");
+}
+
+#[test]
+fn nothing_says_where_a_package_goes() {
+    let world = World::new("target");
+    let text = manifest("pressure", METADATA).replace("publish = [\"acme\"]\n", "");
+    world.package("x", &text);
+    world.refuses("x", &["nothing says which marketplace the package goes to"]);
+    world.package(
+        "x",
+        &manifest("auris-x", METADATA).replace("[\"acme\"]", "[\"auris\"]"),
+    );
     world.refuses(
         "x",
-        &["the dependency tiny does not come from auris-private"],
+        &["Run `auris marketplace add knoxpo/auris-packages` first"],
     );
 }
 
 #[test]
-fn the_prefix_can_be_auris_and_names_of_auris_itself_stay_free() {
+fn the_official_marketplace_takes_no_name_of_auris_itself() {
     let world = World::new("auris");
-    fs::write(world.0.join("home/auris-packages/prefix"), "auris-\n").unwrap();
-    world.commit("home/auris-packages");
+    world.official();
+    let manifest =
+        |name: &str, rest: &str| manifest(name, rest).replace("[\"acme\"]", "[\"auris\"]");
     for name in ["auris-kernel", "auris-example-esp32-hello", "auris-auris"] {
         world.package("x", &manifest(name, METADATA));
         world.refuses("x", &[&format!("the name {name} belongs to Auris itself")]);
@@ -274,7 +296,7 @@ fn the_prefix_can_be_auris_and_names_of_auris_itself_stay_free() {
     for (dependency, message) in [
         (
             "auris-typo",
-            "the dependency auris-typo does not come from auris-private",
+            "the dependency auris-typo does not come from knoxpo/auris-packages",
         ),
         (
             "auris-kernel",
@@ -286,7 +308,12 @@ fn the_prefix_can_be_auris_and_names_of_auris_itself_stay_free() {
     }
     world.package("x", &uses("tiny"));
     world.publishes("x");
-    assert_eq!(world.index("au/ri/auris-pressure")[0]["vers"], "1.0.0");
+    let index = "auris/marketplaces/knoxpo/auris-packages/index/au/ri/auris-pressure";
+    assert!(
+        fs::read_to_string(world.0.join(index))
+            .unwrap()
+            .contains("\"vers\":\"1.0.0\"")
+    );
 }
 
 #[test]
@@ -365,23 +392,37 @@ fn a_package_with_c_code_has_to_say_so() {
     world.publishes("x");
 }
 
+/// `auris publish` as somebody else, whose Auris home is `other-home`.
+fn other(world: &World, folder: &str) -> std::process::Output {
+    let mut command = world.auris(folder, &["publish"]);
+    command.env("AURIS_HOME", world.0.join("other-home"));
+    command.output().unwrap()
+}
+
 #[test]
 fn it_pulls_and_never_pushes() {
     let world = World::new("remote");
-    let mine = "home/auris-packages";
+    let mine = "auris/marketplaces/acme/auris-packages";
     world.git("", &["clone", "-q", "--bare", mine, "remote.git"]);
-    world.git("", &["clone", "-q", "remote.git", "other"]);
+    let theirs_at = "other-home/marketplaces/acme/auris-packages";
+    fs::create_dir_all(world.0.join("other-home/marketplaces/acme")).unwrap();
+    fs::copy(
+        world.0.join("auris/marketplaces.toml"),
+        world.0.join("other-home/marketplaces.toml"),
+    )
+    .unwrap();
+    world.git("", &["clone", "-q", "remote.git", theirs_at]);
     let remote = world.0.join("remote.git").display().to_string();
     world.git(mine, &["remote", "add", "origin", &remote]);
     world.git(mine, &["fetch", "-q"]);
     world.git(mine, &["branch", "-q", "-u", "origin/main"]);
     let head = || world.git("remote.git", &["rev-parse", "main"]);
 
-    // Somebody else publishes, in a checkout with another place.
+    // Somebody else publishes, on a computer with a clone of their own.
     world.package("a", &manifest("acme-a", METADATA));
-    let output = world.publish("a", &["--checkout", "../other"]);
+    let output = other(&world, "a");
     assert!(output.status.success(), "{output:?}");
-    world.git("other", &["push", "-q"]);
+    world.git(theirs_at, &["push", "-q"]);
     let theirs = head();
 
     world.package("b", &manifest("acme-b", METADATA));
@@ -396,13 +437,8 @@ fn it_pulls_and_never_pushes() {
 
     // Not pushed yet, and somebody else was faster.
     world.package("a", &manifest("acme-a2", METADATA));
-    assert!(
-        world
-            .publish("a", &["--checkout", "../other"])
-            .status
-            .success()
-    );
-    world.git("other", &["push", "-q"]);
+    assert!(other(&world, "a").status.success());
+    world.git(theirs_at, &["push", "-q"]);
     world.package("b", &manifest("acme-b2", METADATA));
     let reset = format!(
         "git -C {} reset --hard '@{{upstream}}'",
@@ -430,8 +466,8 @@ fn it_pulls_and_never_pushes() {
     );
     assert_eq!(shown["next"], push);
     world.git(mine, &["push", "-q"]);
-    world.git("other", &["commit", "-q", "--amend", "-m", "Rewritten"]);
-    world.git("other", &["push", "-q", "--force"]);
+    world.git(theirs_at, &["commit", "-q", "--amend", "-m", "Rewritten"]);
+    world.git(theirs_at, &["push", "-q", "--force"]);
     world.package("b", &manifest("acme-b3", METADATA));
     let rewritten = "somebody has rewritten the history of the remote";
     world.refuses("b", &[rewritten]);
@@ -591,12 +627,12 @@ fn only_changes_that_are_not_committed_get_that_advice() {
     // Another package of the owner that was not published yet.
     world.package("bus", &manifest("acme-bus", METADATA));
     let uses = format!(
-        "{METADATA}[dependencies]\nacme-bus = {{ path = \"../bus\", version = \"1\", registry = \"auris-private\" }}\n"
+        "{METADATA}[dependencies]\nacme-bus = {{ path = \"../bus\", version = \"1\", registry = \"acme\" }}\n"
     );
     world.package("y", &manifest("acme-y", &uses));
     world.refuses(
         "y",
-        &["acme-bus is not in auris-private yet. Publish it first"],
+        &["acme-bus is not in acme/auris-packages yet. Publish it first"],
     );
     world.publishes("bus");
     world.publishes("y");
@@ -607,7 +643,9 @@ fn ctrl_c_takes_everything_back() {
     let world = World::new("ctrl-c");
     let begun = world.0.join("begun");
     let slow = format!("echo begun > '{}'; sleep 60", begun.display());
-    let hook = world.0.join("home/auris-packages/.git/hooks/pre-commit");
+    let hook = world
+        .0
+        .join("auris/marketplaces/acme/auris-packages/.git/hooks/pre-commit");
     write(hook.clone(), &format!("#!/bin/sh\n{slow}\n"));
     fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
     world.package("x", &manifest("acme-x", METADATA));
@@ -652,10 +690,10 @@ fn ctrl_c_takes_everything_back() {
 
     // What a killed one leaves is named, and the command there puts it aside.
     fs::remove_file(hook).unwrap();
-    let checkout = world.0.join("home/auris-packages");
+    let checkout = world.0.join("auris/marketplaces/acme/auris-packages");
     write(checkout.join("acme-x-1.0.0.crate"), "half");
     write(checkout.join("index/ac/me/acme-x"), "{}\n");
-    world.git("home/auris-packages", &["add", "index"]);
+    world.git("auris/marketplaces/acme/auris-packages", &["add", "index"]);
     let stash = format!("git -C {} stash --include-untracked", checkout.display());
     world.refuses("x", &["acme-x-1.0.0.crate", "do not commit them", &stash]);
     world.git("", &stash.split(' ').skip(1).collect::<Vec<_>>());
@@ -666,19 +704,19 @@ fn ctrl_c_takes_everything_back() {
 #[test]
 fn a_link_in_the_index_is_not_followed() {
     let world = World::new("index-link");
-    let checkout = world.0.join("home/auris-packages");
+    let checkout = world.0.join("auris/marketplaces/acme/auris-packages");
     let profile = world.0.join("home/profile");
     write(profile.clone(), "mine\n");
     world.package("x", &manifest("acme-x", METADATA));
     // The file itself, and a folder above it.
     fs::create_dir_all(checkout.join("index/ac/me")).unwrap();
-    symlink("../../../../profile", checkout.join("index/ac/me/acme-x")).unwrap();
-    world.commit("home/auris-packages");
+    symlink(&profile, checkout.join("index/ac/me/acme-x")).unwrap();
+    world.commit("auris/marketplaces/acme/auris-packages");
     world.refuses("x", &["index/ac/me/acme-x is a link"]);
     fs::remove_dir_all(checkout.join("index/ac")).unwrap();
     fs::create_dir(world.0.join("home/ac")).unwrap();
-    symlink("../../ac", checkout.join("index/ac")).unwrap();
-    world.commit("home/auris-packages");
+    symlink(world.0.join("home/ac"), checkout.join("index/ac")).unwrap();
+    world.commit("auris/marketplaces/acme/auris-packages");
     world.refuses("x", &["index/ac is a link"]);
     assert_eq!(fs::read_to_string(profile).unwrap(), "mine\n");
     assert_eq!(fs::read_dir(world.0.join("home/ac")).unwrap().count(), 0);
@@ -720,7 +758,9 @@ fn settings_beside_the_temporary_files_have_no_say() {
 fn a_failure_at_the_end_takes_everything_back() {
     let world = World::new("undo");
     world.package("x", &manifest("acme-x", METADATA));
-    let hook = world.0.join("home/auris-packages/.git/hooks/pre-commit");
+    let hook = world
+        .0
+        .join("auris/marketplaces/acme/auris-packages/.git/hooks/pre-commit");
     let refuse = |on| {
         write(
             hook.clone(),
@@ -742,7 +782,9 @@ fn a_failure_at_the_end_takes_everything_back() {
 
     // The package is written, but the index cannot be.
     refuse(false);
-    let line = world.0.join("home/auris-packages/index/ac/me/acme-x");
+    let line = world
+        .0
+        .join("auris/marketplaces/acme/auris-packages/index/ac/me/acme-x");
     fs::set_permissions(&line, fs::Permissions::from_mode(0o444)).unwrap();
     world.refuses(
         "x",
@@ -753,56 +795,47 @@ fn a_failure_at_the_end_takes_everything_back() {
 }
 
 #[test]
-fn a_checkout_that_is_not_right_is_refused() {
+fn a_clone_that_is_not_right_is_refused() {
     let world = World::new("checkout");
     world.package("x", &manifest("acme-x", METADATA));
-    let checkout = world.0.join("home/auris-packages");
-    let prefix = |text: &str| {
-        fs::write(checkout.join("prefix"), text).unwrap();
-        world.commit("home/auris-packages");
-    };
-    for (text, message) in [
-        ("", "has to hold one word"),
-        ("two words", "has to hold one word"),
-        ("Acme", "has to hold one word"),
-        ("other-", "has to start with other-"),
+    let checkout = world.0.join("auris/marketplaces/acme/auris-packages");
+    // It says something else than when it was added.
+    let values = checkout.join("marketplace.toml");
+    let text = fs::read_to_string(&values).unwrap();
+    for changed in [
+        text.replace("acme-", "other-"),
+        text.replace("packages.example.com", "evil.example.com"),
+        format!("{text}private = true\n"),
     ] {
-        prefix(text);
-        world.refuses("x", &[message]);
+        fs::write(&values, changed).unwrap();
+        world.commit("auris/marketplaces/acme/auris-packages");
+        world.refuses("x", &["than when you added it", "auris marketplace remove"]);
     }
-    fs::remove_file(checkout.join("prefix")).unwrap();
-    world.commit("home/auris-packages");
-    world.refuses("x", &["cannot read", "such as acme"]);
-    prefix("acme-");
+    fs::remove_file(&values).unwrap();
+    world.commit("auris/marketplaces/acme/auris-packages");
+    world.refuses("x", &["there is no file marketplace.toml"]);
+    fs::write(&values, text).unwrap();
+    world.commit("auris/marketplaces/acme/auris-packages");
 
     // A half-done change of somebody must not get into the commit.
     write(checkout.join("index/ac/me/acme-x"), "{}\n");
     world.refuses("x", &["has changes that are not committed", "index/"]);
     fs::remove_dir_all(checkout.join("index/ac")).unwrap();
 
-    let fails = |args: &[&str], message: &str| {
-        let output = world.publish("x", args);
-        let said = String::from_utf8_lossy(&output.stderr).into_owned();
-        assert_eq!(output.status.code(), Some(1), "{said}");
-        assert!(said.contains(message), "{message:?} is not in {said}");
-    };
-    fails(
-        &["--checkout", "../nowhere"],
-        "there is no checkout of auris-private in",
+    // Not a repository of its own.
+    fs::rename(checkout.join(".git"), world.0.join("gitaway")).unwrap();
+    let output = world.publish("x", &[]);
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        said.contains("is not the top folder of a Git repository"),
+        "{said}"
     );
-    let inside = world.0.join("home/auris-packages/inside/index/config.json");
-    write(inside, "{}");
-    fails(
-        &["--checkout", "../home/auris-packages/inside"],
-        "is not the top folder of a Git repository",
-    );
-    fs::remove_dir_all(checkout.join("inside")).unwrap();
-
+    fs::rename(world.0.join("gitaway"), checkout.join(".git")).unwrap();
+    // Auris tells Cargo the address, so the settings need not have it.
     let settings = world.0.join("cargo/config.toml");
     let text = fs::read_to_string(&settings).unwrap();
-    fs::write(&settings, "[net]\noffline = true\n").unwrap();
-    world.refuses("x", &["Cargo does not know the address of auris-private"]);
-    fs::write(&settings, text).unwrap();
+    let line = format!("[registries.acme]\nindex = \"{ADDRESS}\"\n");
+    fs::write(&settings, text.replace(&line, "")).unwrap();
     world.publishes("x");
 }
 
@@ -814,7 +847,7 @@ fn wrong_usage() {
             &["--allow-dirty"][..],
             "`publish` does not take --allow-dirty",
         ),
-        (&["--checkout"], "--checkout needs a value"),
+        (&["--checkout"], "does not take --checkout"),
         (&[], "there is no Cargo.toml in"),
     ] {
         let output = world.publish("home", args);
