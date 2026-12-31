@@ -353,6 +353,21 @@ macro_rules! __if_async {
     ($($code:tt)*) => {};
 }
 
+/// The same for the feature `shell`.
+#[cfg(feature = "shell")]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __if_shell {
+    ($($code:tt)*) => { $($code)* };
+}
+
+#[cfg(not(feature = "shell"))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __if_shell {
+    ($($code:tt)*) => {};
+}
+
 /// Prints one line on the serial port, at 115200 baud. Returns when all of it is in the
 /// send buffer, which holds 126 bytes. Lines can mix if several threads print at once.
 #[cfg(feature = "esp32")]

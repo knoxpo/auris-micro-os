@@ -102,6 +102,32 @@ The compiler refuses a name twice and the name of a built-in command. It warns a
 
 **A command runs in the thread of the shell,** and on [its stack](#stack), which has room for about 1.5 KiB of yours. It may block, and the shell answers nobody until it has ended. A device with [sleep](light-sleep.md#what-keeps-it-awake) stays awake until then. It hands its work to another thread with an [atomic, a `Mutex` or a `Queue`](../kernel/reference/index.md), as any thread does.
 
+## The pins of the board file
+
+A program with a [board file](board-module.md) also has a command that shows its pins. It is there only if the program lists it, and a program without it holds nothing of it:
+
+```rust
+auris::board!();
+
+shell::over_cable(cx, &ACCESS, shell::commands![board::pins, level])
+```
+
+```
+lamp> pins
+NAME                  GPIO  SET UP AS   LEVEL
+boot                    25  input       high
+light                   23  output      low
+battery                 35  -           -
+```
+
+- **The names are those of the board file.** A bus or a device with several pins has one line for each, such as `i2c0 sda`.
+- **It only reads.** No command changes a pin, and `pins` takes no argument. To switch a device, write a command of your own, which knows what is safe.
+- **`SET UP AS`** is how the chip has the pin at that moment: `input`, `output`, `open drain`, or `-`. The pins of a bus or of an analog input are set up at their first use. `LEVEL` is `-` if the chip cannot read it, as for an analog input.
+- **Pins that are not in the board file** are not listed.
+- With several apps, list it in one of them: `shell::app!("lights", [board::pins, level])`.
+
+In a signed release it is there like any command of your own, also with `commands = ["look"]`.
+
 ## Several apps in one program
 
 A program can have several parts, such as lights and a heater, each in its own file with its own threads. Each part can be an app of the shell, and bring its own commands:

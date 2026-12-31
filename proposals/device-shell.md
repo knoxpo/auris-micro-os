@@ -4,8 +4,8 @@ Status: agreed on 28 December 2026, with [the recommended answers](#decided-on-2
 **[Steps 1 to 4](#built-so-far) are done. They work in the emulator, and in Micro [on the ESP32](../benchmarks/shell-joined-esp32.txt).** So a
 program can have all commands of the groups Look and Control, with `auris shell` and at the plain prompt. It can also
 have [commands of its own, and several apps](#step-3-as-built). [No release has an open shell](#step-4-as-built), and
-a signed one runs only what the owner of a key has signed. Nothing else of this page exists yet: no pins, no settings
-and no files.
+a signed one runs only what the owner of a key has signed. [`pins`](#step-5-as-built) shows the pins of the board file.
+Nothing else of this page exists yet: no settings and no files.
 
 **No outside expert has reviewed the shell, and that includes [signing in](#signing-in).**
 
@@ -204,6 +204,16 @@ still was none. What differs from the agreed plan since then:
 
 This page names code of phase 4, which this branch has merged: `crates/ota-link`, `auris::update`, the
 supervisor, the settings store and the decorators.
+
+### Step 5 as built
+
+`pins` shows each pin that the board file names, with how the chip has it set up and its level. It only reads,
+and no command changes a pin: the `pin` commands [below](#the-built-in-commands) do not exist.
+
+It is not one of the built-in commands. The board module has it, and a program lists it as it lists a command
+of its own: `shell::commands![board::pins]`. So a program that does not list it holds nothing of it, and
+`auris.toml` has no group `pins` for a release. In a signed release, a listed `pins` is always there. The
+package [documentation](../apps/docs/content/docs/sdk/shell.md#the-pins-of-the-board-file) says more.
 
 ## Two ways in, one set of commands
 
@@ -577,7 +587,7 @@ the shell does not need them.
 | 2, done | `auris shell`, the plain prompt, and all of Look and Control | Tests lose, damage, double and cut frames at every place, and no command runs twice. Random bytes run none. Both ways in work on the ESP32 beside a program that always prints |
 | 3, done | `#[auris::command]`, apps with their own commands, `--app`, an example with two apps, and the documentation | Each mistake in a program has a tested message. Two apps with a command of the same name each run their own on the ESP32, and `--app` shows only one of them |
 | 4, done | Release builds, the question about `release`, and signing in | No release has an open shell, whichever command made it. Recorded, changed, repeated and foreign signatures run nothing, and neither does one made for an update. Works on the ESP32 |
-| 5 | Pins | A test tries every pin of a board file, and none can be changed |
+| 5, done | Pins | A test tries every pin of a board file, and none can be changed |
 | 6 | Settings | The update and the shell use the store in one program, with a power cut at every write and erase. No command reaches a pairing key |
 | 7 | Files | Each command works on a volume in RAM and one in flash |
 

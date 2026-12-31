@@ -25,8 +25,11 @@ mod with_shell {
     const COMMANDS: &Commands = shell::commands![];
     #[cfg(feature = "commands")]
     const COMMANDS: &Commands = {
-        use super::commands::{count, fail, repeat, wait};
-        shell::commands![count, fail, repeat, wait]
+        use super::{
+            board::pins,
+            commands::{count, fail, repeat, wait},
+        };
+        shell::commands![count, fail, pins, repeat, wait]
     };
 
     #[auris::thread(priority = 2, stack = shell::STACK)]
@@ -46,6 +49,10 @@ mod with_shell {
         auris::log::over_cable(cx)
     }
 }
+
+// The pins of `boards/pins.toml`, and the command that shows them.
+#[cfg(feature = "commands")]
+auris::board!();
 
 /// Commands of the program, which is a single app here. `examples/esp32/apps` has two.
 #[cfg(feature = "commands")]
@@ -151,6 +158,9 @@ fn pretend_noise() {
 #[cfg_attr(not(feature = "shell"), auris::main(priority = 1, stack = 4096))]
 fn text(cx: ThreadCx) -> ! {
     let mut next = cx.now();
+    // Sets the pins up, and keeps them.
+    #[cfg(feature = "commands")]
+    let _board = board::Board::take();
     #[cfg(feature = "key")]
     let mut pretend = reset::emulated();
     loop {

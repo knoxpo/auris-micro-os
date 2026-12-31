@@ -18,7 +18,7 @@ OPENED, COMMAND, OUTPUT, ENDED, REFUSED, SIGNED_IN, STARTED, LOCKED = 144, 145, 
 NAMES = ["crashes", "help", "power", "priority", "restart", "threads", "uptime", "version"]
 SESSION = b"\x11\x22\x33\x44"
 # Those of the program.
-OWN = ["count", "fail", "repeat", "wait"]
+OWN = ["count", "fail", "pins", "repeat", "wait"]
 LIMIT = 30 * 60
 
 
@@ -306,8 +306,29 @@ def used_stack(what, text, thread):
         check(f"{what}, the stack of the shell", False, text)
 
 
+def pins():
+    """The command of the board module, with `examples/esp32/shell-test/boards/pins.toml`."""
+    numbers = {"i2c0 sda": 21, "i2c0 scl": 22, "boot": 25, "light": 23, "battery": 35}
+    out = ends("lists every pin of the board file", "pins", 0, "NAME")
+    listed = {" ".join(row.split()[:-3]): int(row.split()[-3]) for row in out.splitlines()[1:] if "open drain" not in row}
+    listed.update({" ".join(row.split()[:-4]): int(row.split()[-4]) for row in out.splitlines() if "open drain" in row})
+    check("auris shell pins: the names and numbers of the board file", listed == numbers, out)
+    for number in numbers.values():
+        for wrong in (f"pins {number} high", f"pins {number} low", f"pins {number}"):
+            ends("", wrong, 2, "does not take these arguments")
+        ends("", f"pin {number} high", 2, "no such command")
+    ends("nothing has changed", "pins", 0, out)
+    # The emulator has no registers of the pins, so only a board shows how they are set up.
+    if isinstance(device, Board):
+        rows = {row.split()[0]: row.split()[-2:] for row in out.splitlines()[1:]}
+        good = rows.get("boot") == ["input", "high"] and rows.get("light") == ["output", "low"]
+        check("auris shell pins: the button is an input that pulls up, the light an output that is off", good, out)
+        print(out)
+
+
 def own_commands():
     """Those of the program `shell-test`, which is a single app."""
+    pins()
     ends("", 'repeat "two words" 2 true', 0, "two words!\ntwo words!\n")
     ends("", "fail", 1, "this command never works")
     for wrong in ("repeat x 2", "repeat x 256 true", "repeat x 2 yes", "repeat two words 2 true"):
