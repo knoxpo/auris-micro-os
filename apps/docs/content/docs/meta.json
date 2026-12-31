@@ -191,6 +191,7 @@
             "cli/power",
             "cli/time",
             "cli/add",
+            "cli/marketplace",
             "cli/publish",
             "cli/doctor"
           ]
