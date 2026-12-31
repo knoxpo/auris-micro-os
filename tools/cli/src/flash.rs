@@ -11,7 +11,7 @@ use crate::{
     build::{self, Image, Wanted},
     clock,
     commands::Options,
-    log, monitor,
+    lock, log, monitor,
     output::{self, Failure, array, object, string},
     port,
     project::{self, Project},
@@ -42,9 +42,16 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
         None if !dry_run => port::ask(),
         port => port::choose(port),
     };
+    // Held until everything is written, so that no test of another terminal is cut in half.
+    let mut held = None;
     if !dry_run {
-        // Before the build, which takes longer than finding this out.
-        port::check_free(port.as_ref().map_err(Failure::clone)?)?;
+        let port = port.as_ref().map_err(Failure::clone)?;
+        // Before the build, which takes longer than finding this out. Whoever has the lock has
+        // the port open too, and is waited for.
+        if !lock::is_taken(port) {
+            port::check_free(port)?;
+        }
+        held = Some(lock::take(port, "auris flash")?);
     }
 
     let signed_start = match (options.value("--signed-start"), &port) {
@@ -67,6 +74,7 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
         image
     } else {
         let (image, text, _) = build::build(Wanted {
+            file: None,
             locked,
             json: false,
             signed_start,
@@ -88,7 +96,7 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
         if let Some(on) = signed_start.filter(|_| tell) {
             again += &format!(" --signed-start {}", on_off(on));
         }
-        write_all(&image, port, &again)?;
+        write_all(&image, port, &again, "hard-reset")?;
     }
     // With --monitor, the device asks for the time after its restart, and gets it.
     if let (Ok(port), true) = (&port, image.takes_time())
@@ -97,6 +105,8 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
     {
         clock::after_flash(port);
     }
+    // `--monitor` can go on for hours, and only listens.
+    drop(held);
     let written = auris_pack::written(image.layout);
     let kept = auris_pack::kept(image.layout);
     let text = if json {
@@ -171,7 +181,7 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
 
 /// Whether signed start is on in the bootloader of the board, so that no `auris flash` turns it off
 /// unasked. It has to be on for the key of this project then.
-fn on_board(port: &Path, project: &Project) -> Result<bool, Failure> {
+pub fn on_board(port: &Path, project: &Project) -> Result<bool, Failure> {
     let layout = build::layout_of(project);
     let start = layout.bootloader.start;
     let bytes = board::read(
@@ -249,8 +259,9 @@ fn region_json(region: &Region) -> String {
     ])
 }
 
-/// `again` is the command for another try.
-fn write_all(image: &Image, port: &Path, again: &str) -> Result<(), Failure> {
+/// `again` is the command for another try. `after` is what espflash does after the last part:
+/// `hard-reset`, or `no-reset` if the caller restarts the board itself.
+pub fn write_all(image: &Image, port: &Path, again: &str, after: &str) -> Result<(), Failure> {
     toolchain::check_espflash()?;
     // Someone may have opened it during the build.
     port::check_free(port)?;
@@ -263,7 +274,7 @@ fn write_all(image: &Image, port: &Path, again: &str) -> Result<(), Failure> {
         // Between the writes the board has the old bootloader and the new program, so it
         // must not start.
         let last = i + 1 == written.len();
-        let after = if last { "hard-reset" } else { "no-reset" };
+        let after = if last { after } else { "no-reset" };
         let doing = format!("Writing {} of {}: {}", i + 1, written.len(), region.name);
         output::print_error(&doing);
         write(port, region.start, &file, after, &doing, again)?;

@@ -13,7 +13,7 @@ use crate::{
     IS_RELEASE,
     choice::{self, By, Choice, PREFIX, Tool, Wanted},
     commands::Options,
-    doctor,
+    doctor, emulator,
     links::{self, State},
     output::{self, Failure, array, object, print_error, string},
     prompt,
@@ -38,6 +38,9 @@ pub struct Part {
 }
 
 pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
+    if options.word.as_deref() == Some(EMULATOR) {
+        return install_emulator(options, json);
+    }
     let choices = match &options.word {
         None => vec![
             choice::here(Tool::Compiler)?.clone(),
@@ -57,11 +60,114 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
         text += ". No project uses it because of that. `auris tools use` chooses it";
     }
     let parts = ("parts", array(parts.iter().map(Part::json)));
+    // Offered, and not installed unasked: nothing needs it but `test --emulator`.
+    if options.word.is_none() && has_emulator() && emulator::find().is_err() {
+        text += "\nThe emulator, for `auris test --emulator`, is extra: `auris setup emulator`";
+    }
     Ok(if json {
         object(&[("ok", "true".into()), parts])
     } else {
         text
     })
+}
+
+const EMULATOR: &str = "emulator";
+
+/// Espressif's emulator is known to Auris for this computer only.
+fn has_emulator() -> bool {
+    cfg!(all(target_os = "macos", target_arch = "aarch64"))
+}
+
+fn emulator_download() -> Download {
+    let number = version("QEMU_VERSION");
+    let file = number.replacen('-', "_", 1);
+    Download {
+        version: number.into(),
+        address: format!(
+            "https://github.com/espressif/qemu/releases/download/esp-develop-{number}/qemu-xtensa-softmmu-esp_develop_{file}-aarch64-apple-darwin.tar.xz"
+        ),
+        sha256: Some(version("QEMU_SHA256_aarch64_apple_darwin").into()),
+        // Unpacked here, so it needs no right to run.
+        is_zip: true,
+    }
+}
+
+fn install_emulator(options: &Options, json: bool) -> Result<String, Failure> {
+    if !has_emulator() {
+        return Err(Failure::failed(
+            "Auris knows Espressif's emulator only for Macs with Apple silicon",
+        ));
+    }
+    let folder = emulator::folder()?;
+    let download = emulator_download();
+    let there = emulator::find().is_ok();
+    let done = |text: &str| {
+        Ok(match json {
+            true => object(&[
+                ("ok", "true".into()),
+                ("folder", string(&folder.display().to_string())),
+            ]),
+            false => text.to_owned(),
+        })
+    };
+    if there {
+        return done("The emulator is there already. Nothing to install");
+    }
+    if !json {
+        output::print(&format!(
+            "Espressif's emulator {}, about 5 MB\n    from {}\n    to   {}\nIts checksum is compared with the one in this command. It also uses libraries from Homebrew, and this installs none of them.",
+            download.version,
+            download.address,
+            folder.display()
+        ));
+    }
+    if options.has("--dry-run") {
+        return done("This was only the plan. Nothing was installed");
+    }
+    if !options.has("--yes") {
+        if !prompt::allowed() {
+            return Err(Failure::usage(
+                "nothing was installed. Add --yes to install this",
+            ));
+        }
+        let answers = [
+            (true, "Yes".into(), "install this now".into()),
+            (false, "No".into(), "change nothing".into()),
+        ];
+        if !prompt::select("Install this?", &answers, None)? {
+            return Err(Failure::failed("nothing was installed"));
+        }
+    }
+    let _lock = lock(&toolchain::auris_home()?)?;
+    unpack_emulator(&folder, &download)?;
+    done("The emulator is installed. Next: auris test --emulator")
+}
+
+/// The program appears in `folder` only if it starts.
+fn unpack_emulator(folder: &Path, download: &Download) -> Result<(), Failure> {
+    let program = emulator::program_in(folder);
+    let inside = folder.join("qemu");
+    if inside.exists() {
+        return Err(Failure::failed(format!(
+            "{} is there, but {} does not run. It may need libraries from Homebrew: brew install libgcrypt glib pixman sdl2 libslirp. Or move the folder away",
+            inside.display(),
+            program.display()
+        )));
+    }
+    create(folder)?;
+    let work = Work::in_folder(folder)?;
+    let archive = work.fetch(download)?;
+    let new = work.0.join("new");
+    create(&new)?;
+    let mut tar = Command::new("tar");
+    tar.arg("-xf").arg(&archive).arg("-C").arg(&new);
+    finish("unpacking", &mut tar, "")?;
+    if !emulator::is_right(&emulator::program_in(&new)) {
+        return Err(Failure::failed(
+            "the emulator does not start, so it was not installed. It needs libraries from Homebrew: brew install libgcrypt glib pixman sdl2 libslirp",
+        ));
+    }
+    rename(&new.join("qemu"), &inside)
 }
 
 /// For a version that was named in a command, and that no project has to use.
@@ -1064,6 +1170,44 @@ mod downloads {
 
     fn tool_path(home: &Path, name: &str) -> PathBuf {
         toolchain::tool_folder(home, name, "1.2.3").join(toolchain::exe(name))
+    }
+
+    #[test]
+    fn the_emulator_appears_only_when_it_starts() {
+        let home = home("emulator");
+        let number = version("QEMU_VERSION").replacen('-', "_", 1);
+        let archive = |says: &str| {
+            let from = home.join("from");
+            let _ = fs::remove_dir_all(&from);
+            let program = emulator::program_in(&from);
+            fs::create_dir_all(program.parent().unwrap()).unwrap();
+            fs::write(&program, format!("#!/bin/sh\necho '{says}'\n")).unwrap();
+            allow_running(&program).unwrap();
+            let file = home.join("qemu.tar.xz");
+            let mut tar = Command::new("tar");
+            tar.arg("-cJf").arg(&file).arg("-C").arg(&from).arg("qemu");
+            assert!(tar.status().unwrap().success());
+            fs::read(file).unwrap()
+        };
+        fs::create_dir_all(&home).unwrap();
+        let folder = home.join("to");
+
+        let other = archive("QEMU emulator version 1 (other)");
+        let file = download(serve(Some(other.clone())), "qemu.tar.xz.zip", &other);
+        let failure = unpack_emulator(&folder, &file).unwrap_err();
+        assert!(
+            failure.message().contains("does not start"),
+            "{}",
+            failure.message()
+        );
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
+
+        let right = archive(&format!("QEMU emulator version 9 (esp_develop_{number})"));
+        let file = download(serve(Some(right.clone())), "qemu.tar.xz.zip", &right);
+        unpack_emulator(&folder, &file).unwrap();
+        assert!(emulator::is_right(&emulator::program_in(&folder)));
+        assert!(unpack_emulator(&folder, &file).is_err());
+        fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]

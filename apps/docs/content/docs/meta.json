@@ -70,7 +70,8 @@
             "sdk/reference/sleep",
             "sdk/reference/clock",
             "sdk/reference/shell",
-            "sdk/reference/log"
+            "sdk/reference/log",
+            "sdk/reference/test"
           ]
         }
       ]
@@ -185,6 +186,7 @@
             "cli/build",
             "cli/flash",
             "cli/monitor",
+            "cli/test",
             "cli/shell",
             "cli/ota",
             "cli/crashes",

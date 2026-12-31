@@ -245,11 +245,12 @@ impl Toolchain {
     fn cargo_build(
         &self,
         folder: &Path,
-        program: &str,
+        target: &[String; 2],
         change: impl FnOnce(&mut Command),
     ) -> Result<Command, Failure> {
         let mut command = self.cargo(folder);
-        command.args(["build", "--release", "--target", TRIPLE, "--bin", program]);
+        command.args(["build", "--release", "--target", TRIPLE]);
+        command.args(target);
         change(&mut command);
         compiler::wrap(&mut command)
             .map_err(|e| Failure::failed(format!("cannot find the auris command: {e}")))?;
@@ -261,10 +262,10 @@ impl Toolchain {
     pub fn units(
         &self,
         folder: &Path,
-        program: &str,
+        target: &[String; 2],
         change: impl FnOnce(&mut Command),
     ) -> Result<Value, Failure> {
-        let mut command = self.cargo_build(folder, program, change)?;
+        let mut command = self.cargo_build(folder, target, change)?;
         command.args(["--unit-graph", "-Zunstable-options"]);
         let output = command.output().map_err(|e| no_start("rustup", &e))?;
         if !output.status.success() {
@@ -281,14 +282,16 @@ impl Toolchain {
         Ok(units)
     }
 
-    /// Runs `cargo build` for one program, with these arguments as well.
+    /// Runs `cargo build` for one program, with these arguments as well. `target` is such as
+    /// `--bin` and a name.
     pub fn build(
         &self,
         folder: &Path,
-        program: &str,
+        target: &[String; 2],
         change: impl FnOnce(&mut Command),
     ) -> Result<Built, Failure> {
-        let mut command = self.cargo_build(folder, program, change)?;
+        let [kind, program] = target;
+        let mut command = self.cargo_build(folder, target, change)?;
         // The messages come here first, to find out whether the program is too big.
         command.arg(if io::stderr().is_terminal() {
             "--message-format=json-diagnostic-rendered-ansi"
@@ -319,7 +322,7 @@ impl Toolchain {
                 ))
             }));
         }
-        read_messages(&messages)
+        read_messages(&messages, kind.trim_start_matches('-'), program)
             .ok_or_else(|| Failure::failed(format!("Cargo made no program {program}")))
     }
 
@@ -498,6 +501,11 @@ pub struct Gcc {
 }
 
 impl Compiler {
+    /// All that it says about itself, such as `rustc 1.100.0-nightly (...)`.
+    pub fn line(&self) -> &str {
+        &self.line
+    }
+
     /// Whether it is what was asked for.
     pub fn is_complete(&self) -> bool {
         self.gcc.is_ok()
@@ -1028,7 +1036,8 @@ fn too_big(program: &str, messages: &str) -> Option<Failure> {
     )
 }
 
-fn read_messages(messages: &[Value]) -> Option<Built> {
+/// `kind` and `name` are those of the target whose program is wanted.
+fn read_messages(messages: &[Value], kind: &str, name: &str) -> Option<Built> {
     let mut for_chip = HashSet::new();
     let mut with_c = HashSet::new();
     let mut program = None;
@@ -1047,7 +1056,9 @@ fn read_messages(messages: &[Value]) -> Option<Built> {
         }
         if message["reason"] == "compiler-artifact" && on_chip {
             for_chip.extend(message["package_id"].as_str().map(str::to_owned));
-            if let Some(file) = message["executable"].as_str() {
+            let is_wanted =
+                message["target"]["name"] == name && message["target"]["kind"][0] == kind;
+            if let Some(file) = message["executable"].as_str().filter(|_| is_wanted) {
                 program = Some(PathBuf::from(file));
             }
         }
@@ -1169,8 +1180,9 @@ mod tests {
     #[test]
     fn only_what_was_compiled_for_the_chip_counts() {
         let line = |id: &str, file: &str, executable: &str| {
+            let kind = if id == "device-test" { "test" } else { "bin" };
             format!(
-                r#"{{"reason":"compiler-artifact","package_id":"{id}","filenames":["{file}"],"executable":{executable}}}"#
+                r#"{{"reason":"compiler-artifact","package_id":"{id}","target":{{"name":"{id}","kind":["{kind}"]}},"filenames":["{file}"],"executable":{executable}}}"#
             )
         };
         let script = |id: &str, folder: &str, libraries: &str| {
@@ -1187,6 +1199,11 @@ mod tests {
                 "null",
             ),
             line("device", device, &format!("{device:?}")),
+            line(
+                "device-test",
+                "/t/xtensa-esp32-none-elf/release/build/device/out/device-test-1",
+                r#""/t/xtensa-esp32-none-elf/release/build/device/out/device-test-1""#,
+            ),
             script(
                 "driver",
                 "/t/xtensa-esp32-none-elf/release/build/driver/out",
@@ -1201,12 +1218,17 @@ mod tests {
             r#"{"reason":"build-finished","success":true}"#.into(),
         ]
         .map(|line: String| serde_json::from_str(&line).unwrap());
-        let built = read_messages(&messages).unwrap();
+        let built = read_messages(&messages, "bin", "device").unwrap();
         assert_eq!(built.program, Path::new(device));
-        let expected = ["hal", "device"].map(str::to_owned);
+        let expected = ["hal", "device", "device-test"].map(str::to_owned);
         assert_eq!(built.for_chip, HashSet::from(expected));
         assert_eq!(built.with_c, HashSet::from(["driver".to_owned()]));
-        assert!(read_messages(&messages[1..2]).is_none());
+        // Cargo builds the program of the project too before a test, and only the test counts then.
+        let test = "/t/xtensa-esp32-none-elf/release/build/device/out/device-test-1";
+        let built = read_messages(&messages, "test", "device-test").unwrap();
+        assert_eq!(built.program, Path::new(test));
+        assert!(read_messages(&messages, "bench", "device-test").is_none());
+        assert!(read_messages(&messages[1..2], "bin", "device").is_none());
     }
 
     #[test]

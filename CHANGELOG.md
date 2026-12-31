@@ -8,6 +8,9 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 ### Command line
 
+- `auris test` runs the tests of a project, which are whole programs in `tests/`, on the board or with `--emulator` in Espressif's emulator. `auris bench` measures with those in `benches/` and stores the results in `benchmarks/`. New in the package `auris`: `test::check`, `test::skip`, `test::done`, `bench::run` and `bench::done`. A project that was made before needs `cargo:rustc-link-arg=` in `build.rs`, in place of `cargo:rustc-link-arg-bins=`. Both ran on a computer with a stand-in for the board, and the tests also in the emulator. No real board has run them yet. See [auris test](apps/docs/content/docs/cli/test.md).
+- `auris setup emulator` installs Espressif's emulator, on a Mac with Apple silicon.
+- `auris flash` waits while another `auris` has the board on that port, and says who.
 - `auris build` makes the same program from the same source and `Cargo.lock`, whatever folder it is in. [How this is checked](docs/same-image.md)
 - A package can say in its `Cargo.toml` what kind it is, which chips and profiles it supports, and what a driver needs. `auris build` refuses one that does not fit the project. See [packages](docs/packages.md).
 - If a driver was made for another version of the driver interface, `auris build` says so first, and not that a setting is unknown.

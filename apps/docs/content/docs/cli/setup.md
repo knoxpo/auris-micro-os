@@ -42,6 +42,14 @@ auris setup esp32-compiler@1.100.0.0
 
 This installs only that version, beside the others. No project uses it because of that. [Versions of the tools](tools.md) says how to choose one.
 
+## The emulator
+
+```bash
+auris setup emulator
+```
+
+This installs Espressif's emulator for [`auris test --emulator`](test.md#in-the-emulator), about 5 MB, into `~/.cache/auris`, or `$XDG_CACHE_HOME/auris`. Its checksum is compared. It works on a Mac with Apple silicon only, and uses libraries from Homebrew, of which it installs none. It is not part of a plain `auris setup`.
+
 ## What to know
 
 - The ESP32 compiler is the largest part: 289 MB to download, and 1.4 GB on the disk.

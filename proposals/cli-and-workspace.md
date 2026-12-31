@@ -258,12 +258,10 @@ which of the two it is.
 
 ## Commands that wait
 
-PRD section 11 also lists these for M1. Each needs something that is not there yet:
+PRD section 11 also lists `test`, `bench` and `inspect tasks` for M1. None of them waits now.
 
-| Command | Why it waits |
-|---|---|
-| `test` | A project's program is for the chip and has no tests that run on a computer. Tests on the board need an agreed way to say which test runs and how it ended. Until then, `cargo test` works for logic in a package of its own, and `monitor --until` lets a script wait for a text of a test program. [Proposal](test-and-bench.md) |
-| `bench` | The measurements are in `examples/esp32/benchmark` and measure the kernel, not a project. `scripts/benchmark.sh` runs them, stores them with the build ID, and takes the lock of the test board, which `auris` does not know. [Proposal](test-and-bench.md) |
+`test` and `bench` waited for an agreed way to say which test runs and how it ended. Both are built,
+as [their proposal](test-and-bench.md) says.
 
 `inspect tasks` waited too, and is built. It did not need the diagnostics of M4: it asks the
 [shell](device-shell.md), whose `threads` command already had the names, priorities and stacks, so a

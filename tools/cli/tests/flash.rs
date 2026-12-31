@@ -7,9 +7,12 @@ mod common;
 
 use std::{
     fs::{self, File},
+    io::{BufRead, BufReader},
     os::unix::fs::{PermissionsExt, symlink},
     path::{Path, PathBuf},
-    process::{Command, Output},
+    process::{Command, Output, Stdio},
+    thread,
+    time::Duration,
 };
 
 use auris_pack::{
@@ -930,4 +933,43 @@ fn a_terminal_shows_a_spinner_that_leaves_nothing_behind() {
     run.press(common::CTRL_C);
     assert_eq!(run.end(), None, "a signal ended it");
     assert!(run.screen.cursor_shown && run.echoes());
+}
+
+#[test]
+fn flash_waits_for_whoever_has_the_board() {
+    let test = Test::new("lock");
+    // As `auris test` in another terminal, or scripts/board.py.
+    let locks = test.folder.join("home/locks");
+    fs::create_dir_all(&locks).unwrap();
+    let lock = File::create(locks.join("port.lock")).unwrap();
+    lock.lock().unwrap();
+    test.write("home/locks/port.who", "`auris test` elsewhere");
+    let mut command = test.command(&["--no-build"]);
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut flash = command.spawn().unwrap();
+    let mut said = BufReader::new(flash.stderr.take().unwrap()).lines();
+    let waits = said.find(|line| line.as_ref().unwrap().contains("Waiting for it"));
+    let waits = waits.expect("it says that it waits").unwrap();
+    assert!(
+        waits.contains("in use by `auris test` elsewhere"),
+        "{waits}"
+    );
+    thread::sleep(Duration::from_millis(300));
+    assert!(test.order().is_empty());
+    drop(lock);
+    for line in said {
+        line.unwrap();
+    }
+    assert!(flash.wait().unwrap().success());
+    assert_eq!(test.order().len(), 2);
+
+    // scripts/board.py holds it for what it runs, and says so.
+    let lock = File::create(locks.join("port.lock")).unwrap();
+    lock.lock().unwrap();
+    let output = test
+        .command(&["--no-build"])
+        .env("AURIS_PORT_LOCKED", "other,port")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
 }

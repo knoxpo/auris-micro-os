@@ -237,7 +237,7 @@ pub fn lost(port: &Path, e: &io::Error) -> Failure {
 /// Soon after another program has used the port, macOS delivers the same few bytes many
 /// times over, which looks like a board that keeps resetting. New data from the chip ends
 /// that, so the chip must run meanwhile. One that never stops printing is cut off.
-fn discard_until_quiet(serial: &mut Serial) -> io::Result<()> {
+pub fn discard_until_quiet(serial: &mut Serial) -> io::Result<()> {
     let end = Instant::now() + Duration::from_secs(3);
     let mut last = Instant::now();
     let mut bytes = [0; 4096];

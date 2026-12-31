@@ -4,7 +4,7 @@
 use crate::{
     IS_RELEASE, add, build, clock, completion, crashes, doctor, explain, flash, inspect,
     marketplace, monitor, new, ota, output::Failure, publish, recover, setup, shell, start_key,
-    tools, wiring,
+    testing, tools, wiring,
 };
 
 pub struct Command {
@@ -63,6 +63,11 @@ const SAVE: Flag = flag(
     "--save",
     "<FILE>",
     "write the output to a new file too, without colours and control codes",
+);
+const LIMIT: Flag = flag(
+    "--seconds",
+    "<N>",
+    "wait this long for the last line of each file. Without it, 60",
 );
 const LOG_TEXTS: Flag = flag(
     "--log-texts",
@@ -204,6 +209,48 @@ Log messages of `auris::log` get their texts from the last builds of the project
         ],
         example: "auris monitor --until \"hello, running for\" --seconds 10",
         run: monitor::run,
+    },
+    Command {
+        name: "test",
+        about: "Run the tests of the project on the board or in the emulator",
+        word: "<name>",
+        details:
+            "\
+Each file in tests/ is a whole program with `auris::test`, and needs [[test]] with harness = false
+in Cargo.toml. It builds each, writes it to the board, restarts it and reads its lines, one after
+another in the order of their names. With <name>, only that one.
+
+It writes over the program on the board, and may use the data that the project stores there.
+`auris flash` puts the program back. A test fails if a check failed, a line was lost, the program
+panicked or restarted without saying so, the last line did not come in time, or there was no check.",
+        options: &[
+            PORT,
+            flag(
+                "--emulator",
+                "",
+                "run in Espressif's emulator, without a board. A pass there is not one of the\nhardware. `auris setup emulator` installs it",
+            ),
+            LIMIT,
+            LOCKED,
+        ],
+        example: "auris test queue",
+        run: testing::test,
+    },
+    Command {
+        name: "bench",
+        about: "Measure on the board, and store the results",
+        word: "<name>",
+        details: "\
+Each file in benches/ is a whole program with `auris::bench`, and needs [[bench]] with
+harness = false in Cargo.toml. It builds each, writes it to the board, restarts it and reads its
+lines. With <name>, only that one. The results go into benchmarks/ in the project, with the Git ID
+of the project, the compiler, the release profile, the board file and the size of the program.
+
+It writes over the program on the board, and may use the data that the project stores there.
+`auris flash` puts the program back.",
+        options: &[PORT, LIMIT, LOCKED],
+        example: "auris bench clock",
+        run: testing::bench,
     },
     Command {
         name: "shell",
@@ -620,7 +667,10 @@ In a project, these are the versions that the project uses here. Everything goes
 folder, and no password is needed. It shows what is missing and how big it is, and installs
 nothing without a yes. Each version gets its own folder, and no toolchain that is there already is
 replaced. With <tool@version>, such as esp32-compiler@1.100.0.0 or espflash@4.7.0, it installs only
-that, beside the others, and no project uses it because of that. Safe to run again.",
+that, beside the others, and no project uses it because of that. Safe to run again.
+
+`auris setup emulator` installs Espressif's emulator for `auris test --emulator`, on a Mac with
+Apple silicon. It uses libraries from Homebrew, and none of them is installed.",
         options: &[
             flag("--yes", "", "install without asking"),
             flag("--dry-run", "", "only show what would be installed"),

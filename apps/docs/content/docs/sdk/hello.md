@@ -104,8 +104,8 @@ fn sensor(cx: ThreadCx) -> ! { ... }
 
 ```rust
 fn main() {
-    println!("cargo:rustc-link-arg-bins=-nostartfiles");
-    println!("cargo:rustc-link-arg-bins=-Tauris-kernel.x");
+    println!("cargo:rustc-link-arg=-nostartfiles");
+    println!("cargo:rustc-link-arg=-Tauris-kernel.x");
 }
 ```
 

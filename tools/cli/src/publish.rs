@@ -65,7 +65,7 @@ const AURIS: &[&str] = &[
     "example-esp32-sleep-test", "example-esp32-spi-test", "example-esp32-start-test",
     "example-esp32-stay-awake", "example-esp32-storage-test", "example-esp32-stress-test",
     "example-esp32-supervisor-test", "example-esp32-trial-test", "example-esp32-uart-test",
-    "example-esp32-update-power", "example-esp32-update-power-mains", "example-esp32-update-test",
+    "example-esp32-update-power", "example-esp32-update-power-mains", "example-esp32-update-test", "example-tested",
     "radio-size-spike",
 ];
 

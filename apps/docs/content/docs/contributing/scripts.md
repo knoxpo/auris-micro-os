@@ -30,6 +30,7 @@ code:
 | `scripts/check.sh` | Tests on this computer, builds for every target, builds a new project, takes a package through marketplaces, compiles the `auris` command for other systems, and tests the installers With names of parts, such as `scripts/check.sh project registry`, only those, one after the other |
 | `scripts/registry_test.sh` | Makes marketplaces of its own, publishes a driver, adds it to a new project, builds that and runs it in the emulator. Then it yanks a version and changes a package. Uses no network. Without the emulator, it says `SKIPPED` for that part. Part of `check.sh` |
 | `scripts/own_code.sh` | Checks that no ESP32 program holds an Espressif package, except the closed libraries in one with the [radio driver](../connect/radio-copy.md). Part of `check.sh` |
+| `examples/tested` | A project with tests for [`auris test`](../cli/test.md). `scripts/project_test.sh` runs them on a stand-in for the board and in the emulator |
 | `scripts/emulator.sh <example> <seconds> [text]` | Runs an example in the emulator |
 | `scripts/recovery_test.sh emulator` | Damages every slot and [recovers](../ota/recovery.md) in the emulator, also after its serial line closed and after it was ended in the middle and started again. After that end, `auris` stands still until the bootloader waits again, because a busy computer starts the emulator too slowly for it |
 | `scripts/recovery_test.sh signed-start` | Sends an unsigned and then a signed program to a bootloader with [signed start](../ota/signed-start.md), in the emulator |
