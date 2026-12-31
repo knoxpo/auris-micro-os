@@ -79,3 +79,20 @@ class = "light.v1"
 driver = "auris-pwm-led"
 bind = { output = 13 }
 frequency_hz = 1000
+
+[devices.porch]
+class = "sensor.light.v1"
+driver = "acme-opt3001"
+bind = { bus = "i2c0" }
+address = 0x44
+exposure = "short"
+
+[devices.climate]
+driver = "auris-i2c-device"
+bind = { bus = "i2c0" }
+address = 0x45
+
+[devices.window]
+driver = "auris-i2c-device"
+bind = { bus = "i2c0" }
+address = 0x46

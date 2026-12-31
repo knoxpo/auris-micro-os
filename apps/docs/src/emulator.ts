@@ -228,11 +228,11 @@ function create(args: string[], shell: Shell): Answer {
   if (profile) checkProfile(profile);
   checkModule(given.get('--target'), given.get('--board'));
   const complete =
-    word && profile && (given.has('--target') || given.has('--board')) && given.has('--os-path');
+    word && profile && (given.has('--target') || given.has('--board'));
 
   const finish = (name: string, module: string): Answer => {
     const board = BOARDS.includes(module) ? module : name;
-    const again = `auris new ${name} --profile micro ${BOARDS.includes(module) ? '--board' : '--target'} ${module} --os-path ~/auris-micro-os`;
+    const again = `auris new ${name} --profile micro ${BOARDS.includes(module) ? '--board' : '--target'} ${module}`;
     return {
       shell: { ...shell, project: name, board, inside: false },
       lines: [
@@ -313,6 +313,7 @@ function menu(shell: Shell): Answer {
   ];
   const outside: typeof inside = [
     ['new', 'Create a project', 'new'],
+    ['driver new', 'Start a driver of your own', 'driver new'],
     ['setup', 'Install the compiler and tools for the ESP32', 'setup'],
     ['doctor', 'Check this computer', 'doctor'],
     ['help', 'Show every command', 'help'],

@@ -85,7 +85,6 @@ auris-gpio-led.workspace = true
 auris-kernel.workspace = true
 auris-log = { workspace = true, optional = true }
 auris-macros.workspace = true
-auris-mock-indicator.workspace = true
 auris-one-wire.workspace = true
 auris-power.workspace = true
 auris-shell = { workspace = true, optional = true }
@@ -102,6 +101,7 @@ embedded-hal-async = { workspace = true, optional = true }
 embedded-io.workspace = true
 
 [dev-dependencies]
+auris-mock-indicator.workspace = true
 auris-pwm-led.workspace = true
 auris-link.workspace = true
 critical-section.workspace = true

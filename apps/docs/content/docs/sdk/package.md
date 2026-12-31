@@ -10,7 +10,7 @@ code: [crates/auris/src/lib.rs, ports/esp32/start/src/lib.rs]
 
 ```toml
 [dependencies]
-auris = { path = "<the repository>/crates/auris", features = ["esp32"] }
+auris = { git = "https://github.com/knoxpo/auris-micro-os", tag = "v0.1.0-preview.1", features = ["esp32"] }
 ```
 
 [`auris new`](../cli/new.md) writes this line. Programs do not depend on how the port to a chip is made, so a new port will not change them.
@@ -59,7 +59,7 @@ A project names these in `Cargo.toml`, beside the chip:
 | `task-times` | The shell, and the [processor time of each thread](../cli/tasks.md) |
 | `log` | [Log messages](log.md) |
 | `async` | [Async tasks](../kernel/async-tasks.md) |
-| `simulated` | [Pretended devices](../drivers/device-classes.md), for tests on the computer only |
+| `simulated` | [Pretended devices](../drivers/testing/simulated.md), for tests on the computer only |
 
 The clock, sleep and the flash layouts of Lite and Nano are features too. `auris build` turns them on from `auris.toml`, so a project does not name them.
 

@@ -1,4 +1,6 @@
 export const repository = 'https://github.com/knoxpo/auris-micro-os';
+/** Where the documentation is published. */
+export const site = 'https://auris.knoxpo.com';
 
 /** The products, each with a page of its own beside the documentation. A `part` belongs to Micro OS, and is in its menu. */
 export const products = [
@@ -117,5 +119,5 @@ export const installPage = {
   url: '/install',
   title: 'Install Auris: the command for macOS, Linux and Windows',
   description:
-    'How to get the auris command: build it from the repository today, and install it with one line once the first preview is out.',
+    'How to get the auris command with one line, on macOS, Linux and Windows. The first preview is not out yet.',
 };

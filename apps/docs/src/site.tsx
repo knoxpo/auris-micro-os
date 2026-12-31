@@ -1,22 +1,28 @@
+import { Popover, PopoverContent, PopoverTrigger } from 'fumadocs-ui/components/ui/popover';
 import { type LinkItemType, resolveLinkItems } from 'fumadocs-ui/layouts/shared';
 import { useTheme } from 'fumadocs-ui/provider/base';
-import { Monitor, Moon, Sun } from 'lucide-react';
-import { type ComponentProps, type ReactNode, useSyncExternalStore } from 'react';
-import { Link, NavLink } from 'react-router';
-import nameDark from '../../../brand/logos/auris-dark.svg';
-import nameLight from '../../../brand/logos/auris-light.svg';
+import { flushSync } from 'react-dom';
+import { Menu, Monitor, Moon, Sun } from 'lucide-react';
+import { type ComponentProps, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Link, NavLink, useLocation } from 'react-router';
 import dark from '../../../brand/logos/auris-micro-os-dark.svg';
 import light from '../../../brand/logos/auris-micro-os-light.svg';
+import { glide } from './glide';
+import { LivingLogo } from './logo';
+import { ModuleMark } from './marks';
 import { MicroOsMenu } from './menu';
-import { domains, installPage, parts, repository } from './products';
+import { domains, installPage, parts, products, repository } from './products';
 import { VersionTag } from './versions';
 
 const entry = ({ name, url }: { name: string; url: string }) => ({ text: name.replace(/^Auris /, ''), url });
 
 /** What follows Micro OS in the menu at the top of every page. */
-const others = domains.slice(1).map(entry);
+const others = [...domains.slice(1).map(entry), { text: 'Docs', url: '/docs' }].map((link) => ({
+  ...link,
+  active: 'nested-url' as const,
+}));
 
-/** The same menu where it is a list: behind the arrow, and in the sidebar of the docs. */
+/** The same menu where it is a list, behind the arrow outside the docs. The docs have `SiteMenu`. */
 export const list: LinkItemType[] = [
   { ...entry(domains[0]), type: 'menu', on: 'menu', items: parts.map(entry) },
   ...others.map((link) => ({ ...link, on: 'menu' as const })),
@@ -52,7 +58,7 @@ const never = () => () => {};
 
 /** One button for the theme. Each press goes on: system, light, dark, and system again. */
 export function ThemeButton({ className = '' }: ComponentProps<'div'>) {
-  const { theme, setTheme } = useTheme();
+  const { theme, setTheme, resolvedTheme, systemTheme } = useTheme();
   const mounted = useSyncExternalStore(never, () => true, () => false);
   const at = Math.max(0, themes.findIndex(({ id }) => mounted && id === theme));
   const { id, Icon } = themes[at];
@@ -64,21 +70,88 @@ export function ThemeButton({ className = '' }: ComponentProps<'div'>) {
       className={`au-theme ${className}`}
       aria-label={label}
       title={label}
-      onClick={() => setTheme(next)}
+      onClick={({ currentTarget }) => {
+        const change = () => flushSync(() => setTheme(next));
+        // From system to the same colours, only the icon changes.
+        if (!document.startViewTransition || (next === 'system' ? systemTheme : next) === resolvedTheme)
+          return change();
+        // The light comes out of this button, and sets in it. style.css moves it.
+        const { left, top, width, height } = currentTarget.getBoundingClientRect();
+        const { style } = document.documentElement;
+        style.setProperty('--sun-x', `${left + width / 2}px`);
+        style.setProperty('--sun-y', `${top + height / 2}px`);
+        document.startViewTransition(change);
+      }}
     >
       <Icon aria-hidden="true" />
     </button>
   );
 }
 
-/** What follows the logo in the docs: a badge that says where the reader is, and the menu. */
+/** The menu of the site as a window, for the header of the docs on a narrow screen. */
+export function SiteMenu() {
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger className="au-theme au-site-button" aria-label="Menu of the site">
+        <Menu aria-hidden="true" />
+      </PopoverTrigger>
+      <PopoverContent className="au-site-menu" align="end" collisionPadding={12}>
+        <nav aria-label="Main">
+          <NavLink to={domains[0].url} end onClick={close}>
+            {entry(domains[0]).text}
+          </NavLink>
+          <div>
+            {parts.map((part) => (
+              <NavLink key={part.url} to={part.url} onClick={close}>
+                <ModuleMark name={part.name} />
+                {entry(part).text}
+              </NavLink>
+            ))}
+          </div>
+          {others.map(({ text, url }) => (
+            <NavLink key={url} to={url} onClick={close}>
+              {text}
+            </NavLink>
+          ))}
+        </nav>
+        <footer>
+          <Link to="/docs/changelog" onClick={close}>
+            Changelog
+          </Link>
+          <a href={repository}>GitHub</a>
+          <ThemeButton />
+          <Link to={installPage.url} onClick={close}>
+            <span className="au-install-link">Install</span>
+          </Link>
+        </footer>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/** What follows the logo in the docs: the menu, or on a narrow screen a badge in its place. */
 export function DocsNav() {
+  const nav = useRef<HTMLElement>(null);
+  useEffect(() => {
+    // Fumadocs draws the tabs of the modules, in the second row of the same header.
+    const tabs = nav.current?.closest('#nd-subnav')?.querySelector<HTMLElement>('[data-header-tabs]');
+    return tabs ? glide(tabs, ':scope > a', '.border-fd-primary') : undefined;
+  }, []);
+  const { pathname } = useLocation();
+  useEffect(() => {
+    // On a narrow screen the tabs scroll sideways, and the open one comes to the middle.
+    const tabs = nav.current?.closest('#nd-subnav')?.querySelector<HTMLElement>('[data-header-tabs]');
+    const tab = tabs?.querySelector<HTMLElement>('.border-fd-primary');
+    if (tabs && tab) tabs.scrollTo({ left: tab.offsetLeft + (tab.offsetWidth - tabs.clientWidth) / 2 });
+  }, [pathname]);
   return (
     <>
       <Link to="/docs" className="au-docs-badge" aria-label="Start of the docs">
         Docs
       </Link>
-      <nav className="au-docs-nav" aria-label="Main">
+      <nav ref={nav} className="au-docs-nav" aria-label="Main">
         <MicroOsMenu />
         {others.map(({ text, url }) => (
           <NavLink key={url} to={url}>
@@ -93,9 +166,8 @@ export function DocsNav() {
 /** The logo of the header: only the name, because every product of the family is below it. */
 export function HeaderLogo() {
   return (
-    <span className="au-header-logo" role="img" aria-label="Auris">
-      <img src={nameLight} alt="" className="dark:hidden" />
-      <img src={nameDark} alt="" className="not-dark:hidden" />
+    <span className="au-header-logo">
+      <LivingLogo />
     </span>
   );
 }
@@ -111,7 +183,7 @@ function Logo() {
 }
 
 const columns: Array<[title: string, links: Array<[label: string, url: string]>]> = [
-  ['Products', domains.map(({ name, url }) => [name, url])],
+  ['Products', products.map(({ name, url }) => [name === 'CLI' ? 'Auris CLI' : name, url])],
   [
     'Start',
     [
@@ -168,15 +240,6 @@ export function Footer() {
                 {links.map(([label, url]) => (
                   <li key={label}>
                     <FooterLink url={url}>{label}</FooterLink>
-                    {url === '/micro-os' && (
-                      <ul>
-                        {parts.map((part) => (
-                          <li key={part.url}>
-                            <Link to={part.url}>{entry(part).text}</Link>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
                   </li>
                 ))}
               </ul>

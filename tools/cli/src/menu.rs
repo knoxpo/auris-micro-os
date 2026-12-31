@@ -20,7 +20,12 @@ const SETUP: Item = (
     &["setup"],
 );
 const HELP: Item = ("help", "Show every command", &["help"]);
-const OUTSIDE: &[Item] = &[NEW, SETUP, DOCTOR, HELP];
+const DRIVER: Item = (
+    "driver new",
+    "Start a driver of your own",
+    &["driver", "new"],
+);
+const OUTSIDE: &[Item] = &[NEW, DRIVER, SETUP, DOCTOR, HELP];
 const INSIDE: &[Item] = &[
     (
         "flash and monitor",

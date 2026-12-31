@@ -11,6 +11,7 @@ mod completion;
 mod crashes;
 mod device_crate;
 mod doctor;
+mod driver;
 mod emulator;
 mod explain;
 mod extras;

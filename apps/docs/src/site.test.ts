@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { Glob } from 'bun';
+import { ais, questionAbout } from './ask';
 import meta from '../content/docs/meta.json';
 import cli from './cli-data.json';
 import { program } from './emulator';
@@ -9,6 +10,7 @@ import * as flows from './flows';
 import { parts as boardParts, ways } from './boards';
 import { beginLink, comeBack, fromDevice, fromPhone, leave } from './link';
 import { groups, systems } from './compare';
+import { drawing } from './logo';
 import { downloads, release, ways as installs } from './install';
 import { comparePage, domains, installPage, moved, parts, products } from './products';
 import { after, begin, press, running, step } from './scheduler';
@@ -28,6 +30,23 @@ test('every link of the home and product pages leads somewhere', async () => {
   }
   expect(links.length).toBeGreaterThan(40);
   expect(links.filter((url) => !known.has(url) && !url.startsWith('/dev/'))).toEqual([]);
+});
+
+test('each AI gets the whole question about a page, or the reader pastes it', () => {
+  const question = questionAbout('/docs/drivers.md');
+  expect(ais.map(({ name }) => name)).toEqual(['Claude', 'ChatGPT', 'Grok', 'Gemini', 'Perplexity']);
+  for (const { url, paste } of ais) {
+    const { protocol, searchParams } = new URL(url(encodeURIComponent(question)));
+    expect(protocol).toBe('https:');
+    expect(searchParams.get('q')).toBe(paste ? null : question);
+  }
+});
+
+test('the logo that moves is the logo of the brand', async () => {
+  for (const theme of ['dark', 'light']) {
+    const brand = await Bun.file(`${import.meta.dir}/../../../brand/logos/auris-${theme}.svg`).text();
+    for (const path of Object.values(drawing)) expect(brand).toContain(path);
+  }
 });
 
 test('the parts of Micro OS are below it, and their old addresses lead there', () => {
@@ -110,6 +129,19 @@ test('the install page has the commands of the guide, and the files that a relea
   expect(targets.length).toBe(downloads.length);
   for (const [, target] of targets)
     expect(downloads.some(({ file }) => file.includes(`-${target}.`))).toBe(true);
+});
+
+test('the guides install the release of the install page, and need no copy of the repository', async () => {
+  const docs = `${import.meta.dir}/../content/docs`;
+  const installation = await Bun.file(`${docs}/installation.md`).text();
+  for (const { command } of installs) expect(installation).toContain(command);
+  expect(installation.includes('is not out yet')).toBe(!release.published);
+  for await (const path of new Bun.Glob('**/*.md').scan(docs)) {
+    const text = await Bun.file(`${docs}/${path}`).text();
+    for (const [, tag] of text.matchAll(/(?:--tag |auris-micro-os", tag = ")v([\w.-]*\w)/g)) expect([path, tag]).toEqual([path, release.version]);
+    if (path.startsWith('contributing/')) continue;
+    expect([path, /git clone|<the repository>|\$AURIS|cargo build -p auris-cli|^auris .*--os-path/m.test(text)]).toEqual([path, false]);
+  }
 });
 
 test('the pictures of the reference follow the code', async () => {

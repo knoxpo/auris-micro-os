@@ -98,17 +98,19 @@ function Tally({ system }: { system: System }) {
         return (
           <section key={title}>
             <h3>{title}</h3>
-            <div className="au-tally-bar" aria-hidden="true">
-              {parts.map(([who, , size]) => size > 0 && <i key={who} data-who={who} style={{ flexGrow: size }} />)}
+            <div>
+              <div className="au-tally-bar" aria-hidden="true">
+                {parts.map(([who, , size]) => size > 0 && <i key={who} data-who={who} style={{ flexGrow: size }} />)}
+              </div>
+              <ul>
+                {parts.map(([who, label, size]) => (
+                  <li key={who} data-who={who}>
+                    {label} {who !== 'even' && <Star aria-label="stars" />}
+                    <strong>{size}</strong>
+                  </li>
+                ))}
+              </ul>
             </div>
-            <ul>
-              {parts.map(([who, label, size]) => (
-                <li key={who} data-who={who}>
-                  {label} {who !== 'even' && <Star aria-label="stars" />}
-                  <strong>{size}</strong>
-                </li>
-              ))}
-            </ul>
           </section>
         );
       })}

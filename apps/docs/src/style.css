@@ -107,7 +107,7 @@ h3 {
 /*
  * Docs header: one row that spans the whole window, with its border edge to edge. The content
  * stays aligned with the page grid: logo on the left, search and icons on
- * the right. Fumadocs' second row of tabs is hidden: the module menu in the sidebar replaces it.
+ * the right. A second row has a tab for each module, and scrolls sideways where it has no room.
  */
 #nd-subnav {
   grid-column: 1 / -1;
@@ -116,11 +116,154 @@ h3 {
   border-bottom: 1px solid var(--color-fd-border);
 }
 #nd-subnav > [data-header-body] {
+  /* The window of the menu opens over the tabs. */
+  position: relative;
+  z-index: 1;
   grid-column: 2 / -2;
   border-bottom: 0;
 }
 #nd-subnav > [data-header-tabs] {
-  display: none;
+  display: flex;
+  position: relative;
+  grid-column: 2 / -2;
+  align-items: stretch;
+  gap: 0.25rem;
+  height: var(--au-tabs);
+  padding-inline: 0.75rem;
+  border-bottom: 0;
+  scrollbar-width: none;
+}
+#nd-subnav > [data-header-tabs] > a {
+  gap: 0.5rem;
+  padding: 0.125rem 0.75rem 0;
+  border-color: transparent;
+  transition: color 150ms;
+}
+#nd-subnav > [data-header-tabs] > a:hover {
+  color: var(--color-fd-foreground);
+}
+#nd-subnav > [data-header-tabs] > a.border-fd-primary {
+  color: var(--color-fd-foreground);
+}
+#nd-subnav > [data-header-tabs] > a:focus-visible {
+  outline: 2px solid var(--color-fd-ring);
+  outline-offset: -4px;
+  border-radius: 0.5rem;
+}
+[data-header-tabs] .au-tab-mark {
+  display: block;
+  flex: none;
+  width: 1.25rem;
+}
+/* In a tab, a mark is only its lines, in the colour of the name. */
+[data-header-tabs] .au-mark {
+  background: none;
+  box-shadow: none;
+}
+[data-header-tabs] .au-mark svg {
+  padding: 0;
+  stroke: currentColor;
+  stroke-width: 3.5;
+}
+[data-header-tabs] .au-mark .core {
+  fill: none;
+  stroke: currentColor;
+}
+[data-header-tabs] .border-fd-primary .au-mark {
+  color: var(--color-fd-primary);
+}
+
+/* The markers of a row of links: `::before` below the current link, and `::after`, a ghost of it,
+   below the one under the mouse. Both glide. See glide.ts. */
+.au-docs-nav,
+#nd-nav nav > ul:first-of-type,
+.au-menu-groups {
+  position: relative;
+  z-index: 1;
+}
+:where(.au-docs-nav, #nd-nav nav > ul:first-of-type, .au-menu-groups, [data-header-tabs]) {
+  --glide: 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  &::before,
+  &::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    top: 0;
+    left: 0;
+    width: var(--w, 0);
+    height: var(--h, 0);
+    border-radius: var(--auris-radius-control);
+    background: var(--color-fd-accent);
+    translate: var(--x, 0) var(--y, 0);
+    opacity: 0;
+    pointer-events: none;
+    transition: translate var(--glide), width var(--glide), height var(--glide), opacity 180ms;
+  }
+  &::before {
+    --x: var(--active-x);
+    --y: var(--active-y);
+    --w: var(--active-w);
+    --h: var(--active-h);
+  }
+  &::after {
+    --x: var(--ghost-x);
+    --y: var(--ghost-y);
+    --w: var(--ghost-w);
+    --h: var(--ghost-h);
+  }
+  &[data-active-mark]::before {
+    opacity: 1;
+  }
+  &[data-ghost-mark="on"]::after {
+    opacity: 0.5;
+  }
+  &[data-active-mark="still"]::before,
+  &[data-ghost-mark="still"]::after {
+    transition: none;
+  }
+}
+/* Micro OS is as tall as the header, but its ground is like that of the others. */
+:is(.au-docs-nav, #nd-nav nav > ul:first-of-type)::before,
+:is(.au-docs-nav, #nd-nav nav > ul:first-of-type)::after {
+  --y: 0;
+  top: calc(50% - 1rem);
+  height: 2rem;
+}
+/* In the tabs, they are lines. */
+#nd-subnav > [data-header-tabs]::before,
+#nd-subnav > [data-header-tabs]::after {
+  --y: 0;
+  z-index: 0;
+  top: auto;
+  bottom: 0;
+  height: 2px;
+  border-radius: 0;
+  background: var(--color-fd-primary);
+}
+#nd-subnav > [data-ghost-mark="on"]::after {
+  opacity: 0.35;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.au-docs-nav, #nd-nav nav > ul:first-of-type, .au-menu-groups, #nd-subnav > [data-header-tabs]) {
+    &::before,
+    &::after {
+      transition: none;
+    }
+  }
+}
+
+/* The sidebar moves each level in by three steps. The first one gets three more, so that the pages
+   start below the name of their group, and not below its icon. */
+:is(#nd-sidebar, #nd-sidebar-mobile) {
+  [style*="calc(5 *"] {
+    padding-inline-start: 2rem !important;
+  }
+  [style*="calc(8 *"] {
+    padding-inline-start: 2.875rem !important;
+  }
+  [style*="calc(11 *"] {
+    padding-inline-start: 3.75rem !important;
+  }
 }
 @media (min-width: 64rem) {
   #nd-subnav > [data-header-body] > div:first-child {
@@ -141,9 +284,14 @@ h3 {
 html {
   scroll-padding-top: 7rem;
 }
+@media (max-width: 79.99rem) {
+  html:has(#nd-subnav) {
+    scroll-padding-top: 9.75rem;
+  }
+}
 @media (min-width: 80rem) {
   html {
-    scroll-padding-top: 4.5rem;
+    scroll-padding-top: 7.25rem;
   }
 }
 
@@ -153,8 +301,77 @@ html {
   margin-block: 1.5em;
   -webkit-overflow-scrolling: touch;
 }
-.au-table-scroll > table {
+/*
+ * Cards and tables share one form: a quiet strip on the ground of the page, and below it the
+ * content on a raised ground with round corners of its own, all inside one border.
+ */
+.au-table-scroll,
+.au-compared,
+.au-figure,
+.au-market-card,
+.au-panels > .au-state,
+.au-tally > section,
+#nd-page figure.shiki:has(> div > figcaption) {
+  background: var(--color-fd-background);
+}
+.au-table-scroll {
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-panel);
+}
+:is(#nd-page .au-table-scroll, .au-compared) > table {
   margin-block: 0;
+  border: 0;
+  border-collapse: separate;
+  border-spacing: 0;
+  border-radius: 0;
+  background: transparent;
+}
+:is(#nd-page .au-table-scroll, .au-compared) thead :is(th, td) {
+  padding-block: 0.625rem;
+  border: 0;
+  background: transparent;
+  color: var(--au-mark-text, var(--color-fd-muted-foreground));
+  font: 500 0.875rem / 1.5 var(--font-sans);
+}
+:is(#nd-page .au-table-scroll, .au-compared) tbody :is(th, td) {
+  border: 0;
+  border-top: 1px solid var(--color-fd-border);
+  background: var(--color-fd-card);
+  transition: background-color 150ms;
+}
+#nd-page .au-table-scroll :is(th, td) {
+  padding-inline: 0.625rem;
+}
+#nd-page .au-table-scroll :is(th, td):first-child {
+  padding-inline-start: 1rem;
+}
+#nd-page .au-table-scroll :is(th, td):last-child {
+  padding-inline-end: 1rem;
+}
+#nd-page .au-table-scroll tbody :is(th, td) {
+  padding-block: 0.6875rem;
+}
+:is(#nd-page .au-table-scroll, .au-compared) tbody tr:first-child > :first-child {
+  border-start-start-radius: 0.625rem;
+}
+:is(#nd-page .au-table-scroll, .au-compared) tbody tr:first-child > :last-child {
+  border-start-end-radius: 0.625rem;
+}
+:is(#nd-page .au-table-scroll, .au-compared) tbody tr:not(.au-compared-group):hover > * {
+  background: color-mix(in oklab, var(--color-fd-foreground) 4%, var(--color-fd-card));
+}
+/* The raised part of a card that is not a table. */
+.au-figure-body,
+.au-market-card > ul,
+.au-state > ul,
+.au-tally > section > div,
+#nd-page figure.shiki:has(> div > figcaption) > div:last-child {
+  border-top: 1px solid var(--color-fd-border);
+  border-radius: 0.625rem 0.625rem calc(var(--auris-radius-panel) - 1px) calc(var(--auris-radius-panel) - 1px);
+  background: var(--color-fd-card);
+}
+#nd-page figure.shiki > div:has(> figcaption) {
+  border-bottom: 0;
 }
 /* An option stays in one piece. */
 .au-table-scroll td:first-child code {
@@ -177,10 +394,8 @@ html {
   --au-off: #a83642;
   --au-info: #5153ad;
   margin-block: 1.75rem;
-  padding: 1rem;
   border: 1px solid var(--color-fd-border);
-  border-radius: 0.875rem;
-  background: var(--color-fd-card);
+  border-radius: var(--auris-radius-panel);
   color: var(--color-fd-card-foreground);
   line-height: 1.45;
 }
@@ -190,8 +405,11 @@ html {
   --au-off: #ffa2af;
   --au-info: #b0b1ff;
 }
+.au-figure-body {
+  padding: 1rem;
+}
 .au-figure-title {
-  margin-bottom: 0.875rem;
+  padding: 0.625rem 1rem;
   font-size: 0.875rem;
   font-weight: 500;
   color: var(--color-fd-muted-foreground);
@@ -567,10 +785,254 @@ button.au-part:hover,
   display: inline-flex;
   align-items: center;
 }
-.au-header-logo img {
+/* It is drawn inline, so that its parts can move. `logo.tsx` plays the sequences in turn. */
+.au-living-logo {
   width: auto;
-  max-width: none;
   height: 1.625rem;
+  overflow: visible;
+  fill: currentColor;
+}
+.au-living-logo .glyph {
+  fill: #7475d6;
+}
+.au-living-logo :is(.glyph, .core, .dot, .letters > *) {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+}
+.au-living-logo :is(.glyph, .letters > *) {
+  transform-origin: 50% 100%;
+}
+.au-living-logo .letters > * {
+  --at: 0ms;
+}
+.au-living-logo .letters > :nth-child(2) {
+  --at: 60ms;
+}
+.au-living-logo .letters > :nth-child(3) {
+  --at: 120ms;
+}
+.au-living-logo .letters > :nth-child(4) {
+  --at: 180ms;
+}
+.au-living-logo .letters > :nth-child(5) {
+  --at: 240ms;
+}
+/* 1, wake: the core looks to both sides and blinks. */
+.au-living-logo[data-play="1"] {
+  .core {
+    animation: au-logo-look 1000ms ease-in-out;
+  }
+  .glyph {
+    animation: au-logo-breathe 1000ms ease-in-out;
+  }
+}
+/* 2, hop: the glyph lands, and the letters feel it. */
+.au-living-logo[data-play="2"] {
+  .glyph {
+    animation: au-logo-hop 800ms ease-in-out;
+  }
+  .core {
+    animation: au-logo-peek 800ms ease-in-out;
+  }
+  .letters > * {
+    animation: au-logo-bump 300ms ease-out calc(440ms + var(--at));
+  }
+}
+/* 3, dance */
+.au-living-logo[data-play="3"] {
+  .glyph {
+    animation: au-logo-dance 1000ms ease-in-out;
+  }
+  .core {
+    animation: au-logo-sway 1000ms ease-in-out;
+  }
+  .letters > * {
+    animation: au-logo-tilt 1000ms ease-in-out;
+  }
+}
+/* 4, laps: the core runs round the window, as a thread that gets its turn again and again. */
+.au-living-logo[data-play="4"] .core {
+  animation: au-logo-lap 500ms ease-in-out 2;
+}
+/* 5, ripple: a wave through the letters, which throws the dot. */
+.au-living-logo[data-play="5"] {
+  .core {
+    animation: au-logo-pulse 500ms ease-in-out;
+  }
+  .letters > * {
+    animation: au-logo-wave 480ms ease-in-out calc(100ms + var(--at));
+  }
+  .dot {
+    animation: au-logo-toss 620ms ease-in-out 280ms;
+  }
+}
+/* 6, boot: the core goes out and comes back. */
+.au-living-logo[data-play="6"] {
+  .core {
+    animation: au-logo-boot 900ms ease-in-out;
+  }
+  .glyph {
+    animation: au-logo-start 900ms ease-in-out;
+  }
+  .letters > * {
+    animation: au-logo-dim 700ms ease-in-out var(--at);
+  }
+}
+@keyframes au-logo-look {
+  15%,
+  30% {
+    translate: -4px -12px;
+  }
+  45%,
+  62% {
+    translate: 21px -12px;
+    scale: 1;
+  }
+  53% {
+    translate: 21px -12px;
+    scale: 1 0.12;
+  }
+  78% {
+    translate: 0;
+    scale: 1;
+  }
+  86% {
+    scale: 1 0.12;
+  }
+  94% {
+    scale: 1;
+  }
+}
+@keyframes au-logo-breathe {
+  50% {
+    scale: 1.02 0.98;
+  }
+}
+@keyframes au-logo-hop {
+  20% {
+    scale: 1.1 0.86;
+  }
+  45% {
+    translate: 0 -12px;
+    rotate: -7deg;
+    scale: 0.95 1.06;
+  }
+  70% {
+    translate: 0 0;
+    rotate: 0deg;
+    scale: 1.08 0.9;
+  }
+}
+@keyframes au-logo-peek {
+  45% {
+    translate: 10px -24px;
+  }
+  75% {
+    translate: 0 3px;
+  }
+}
+@keyframes au-logo-bump {
+  45% {
+    translate: 0 -26px;
+  }
+}
+@keyframes au-logo-dance {
+  12%,
+  62% {
+    rotate: -9deg;
+    translate: -2px 0;
+  }
+  37%,
+  87% {
+    rotate: 9deg;
+    translate: 2px 0;
+  }
+}
+@keyframes au-logo-sway {
+  12%,
+  62% {
+    translate: -4px 0;
+  }
+  37%,
+  87% {
+    translate: 23px 0;
+  }
+}
+@keyframes au-logo-tilt {
+  12%,
+  62% {
+    rotate: -5deg;
+  }
+  37%,
+  87% {
+    rotate: 5deg;
+  }
+}
+@keyframes au-logo-lap {
+  25% {
+    translate: 0 -26px;
+  }
+  50% {
+    translate: 21px -26px;
+  }
+  75% {
+    translate: 21px 0;
+  }
+}
+@keyframes au-logo-pulse {
+  50% {
+    scale: 1.25;
+  }
+}
+@keyframes au-logo-wave {
+  35% {
+    translate: 0 -40px;
+    scale: 0.96 1.05;
+  }
+  70% {
+    translate: 0 6px;
+    scale: 1.04 0.95;
+  }
+}
+@keyframes au-logo-toss {
+  45% {
+    translate: 0 -46px;
+    scale: 1.12;
+  }
+  75% {
+    translate: 0 10px;
+    scale: 1.1 0.85;
+  }
+}
+@keyframes au-logo-boot {
+  25%,
+  45% {
+    scale: 0;
+  }
+  70% {
+    scale: 1.35;
+  }
+  85% {
+    scale: 0.92;
+  }
+}
+@keyframes au-logo-start {
+  35% {
+    scale: 0.95;
+  }
+  70% {
+    scale: 1.07;
+  }
+}
+@keyframes au-logo-dim {
+  30% {
+    opacity: 0.25;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .au-living-logo.au-living-logo :is(.glyph, .core, .dot, .letters > *) {
+    animation: none;
+  }
 }
 
 /* The space that the brand guide asks for around the logo. */
@@ -597,12 +1059,15 @@ button.au-part:hover,
 }
 .au-docs-nav {
   display: none;
-  gap: 1.5rem;
-  margin-inline: 1.75rem 1rem;
+  gap: 0.25rem;
+  margin-inline: 1.25rem 1rem;
   font-size: 0.875rem;
   white-space: nowrap;
 }
 @media (min-width: 64rem) {
+  .au-docs-badge {
+    display: none;
+  }
   .au-docs-nav {
     display: flex;
     align-items: center;
@@ -611,8 +1076,9 @@ button.au-part:hover,
   #nd-subnav {
     z-index: 30;
   }
-  /* The header has the menu, so the sidebar does not repeat it. */
-  #nd-sidebar a.lg\:hidden:not([href^="https:"], :has(> .au-install-link)) {
+  /* Here the sidebar has its place, and needs no button. One that is closed, as by Ctrl B or before
+     the window grew, keeps the button that opens it. */
+  #nd-subnav [aria-controls="nd-sidebar"][data-collapsed="false"] {
     display: none;
   }
 }
@@ -649,8 +1115,8 @@ button.au-part:hover,
 }
 @media (min-width: 64rem) and (max-width: 79.99rem) {
   .au-docs-nav {
-    gap: 0.875rem;
-    margin-inline-start: 1rem;
+    gap: 0;
+    margin-inline-start: 0.75rem;
   }
   #nd-nav nav > ul {
     gap: 0;
@@ -676,20 +1142,24 @@ button.au-part:hover,
     display: none;
   }
 }
-.au-docs-nav a {
+/* The entries of both headers. The ground below the open one is the marker of the row. */
+:is(.au-docs-nav > a, #nd-nav nav > ul:first-of-type > li > a) {
+  padding: 0.375rem 0.75rem;
+  border-radius: var(--auris-radius-control);
   color: var(--color-fd-muted-foreground);
   transition: color 150ms;
 }
-.au-docs-nav a:hover {
+:is(.au-docs-nav > a, #nd-nav nav > ul:first-of-type > li > a):hover {
   color: var(--color-fd-foreground);
 }
-.au-docs-nav a[aria-current] {
-  color: var(--color-fd-primary);
+.au-docs-nav > a[aria-current],
+#nd-nav nav > ul:first-of-type > li > a[data-active="true"] {
+  color: var(--color-fd-foreground);
+  font-weight: 500;
 }
 :is(.au-docs-nav a, .au-docs-badge):focus-visible {
   outline: 2px solid var(--color-fd-ring);
-  outline-offset: 3px;
-  border-radius: 0.375rem;
+  outline-offset: 2px;
 }
 
 /* Micro OS in the header, with the window of its parts. The open name is a tab of that window. */
@@ -752,7 +1222,8 @@ li.au-menu .au-menu-tab > * {
   color: var(--color-fd-foreground);
 }
 .au-menu .au-menu-tab > a[aria-current] {
-  color: var(--color-fd-primary);
+  color: var(--color-fd-foreground);
+  font-weight: 500;
 }
 .au-menu-window {
   position: absolute;
@@ -794,10 +1265,6 @@ li.au-menu .au-menu-tab > * {
   padding: 0.75rem;
   border-radius: 0.5rem;
   white-space: normal;
-  transition: background-color 150ms;
-}
-.au-menu-window li a:hover {
-  background: var(--color-fd-accent);
 }
 .au-menu-mark {
   flex: none;
@@ -875,6 +1342,145 @@ li.au-menu .au-menu-tab > * {
   }
 }
 
+/* The head of a page in the docs: title and text, and what to do with the page beside them. */
+.au-page-head {
+  display: grid;
+  gap: 0.75rem 1.5rem;
+}
+.au-copy-page {
+  display: flex;
+  justify-self: start;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-control);
+  background: var(--color-fd-card);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+@media (min-width: 40rem) {
+  .au-page-head {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
+  .au-page-head > p {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+.au-copy-page > button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 2.125rem;
+  padding-inline: 0.75rem;
+  border-radius: calc(var(--auris-radius-control) - 1px) 0 0 calc(var(--auris-radius-control) - 1px);
+  color: var(--color-fd-muted-foreground);
+  transition: color 150ms, background-color 150ms;
+}
+.au-copy-page > button + button {
+  padding-inline: 0.5rem;
+  border-inline-start: 1px solid var(--color-fd-border);
+  border-radius: 0 calc(var(--auris-radius-control) - 1px) calc(var(--auris-radius-control) - 1px) 0;
+}
+.au-copy-page > button:is(:hover, [data-state="open"], [data-popup-open]) {
+  background: var(--color-fd-accent);
+  color: var(--color-fd-foreground);
+}
+:is(.au-copy-page > button, .au-ask-ai) svg {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+.au-copy-page > button + button svg {
+  transition: rotate 180ms;
+}
+.au-copy-page > button:is([data-state="open"], [data-popup-open]) svg {
+  rotate: 180deg;
+}
+.au-tools {
+  display: grid;
+  width: 19rem;
+  max-width: calc(100vw - 2rem);
+  max-height: min(32rem, 75dvh);
+  padding: 0.375rem;
+  overflow-y: auto;
+}
+.au-tools > :is(a, button) {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem;
+  border-radius: 0.5rem;
+  text-align: start;
+  transition: background-color 150ms;
+}
+.au-tools > :is(a, button):hover {
+  background: var(--color-fd-accent);
+}
+.au-tools > hr {
+  margin: 0.375rem 0.5rem;
+  border-color: var(--color-fd-border);
+}
+.au-tools-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 0.375rem;
+  background: var(--color-fd-background);
+}
+.au-tools-icon svg {
+  width: 1rem;
+  height: 1rem;
+}
+.au-tools strong {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+.au-tools strong svg {
+  width: 0.75rem;
+  height: 0.75rem;
+  color: var(--color-fd-muted-foreground);
+}
+.au-tools small {
+  display: block;
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+.au-ask-ai {
+  position: fixed;
+  right: max(1rem, env(safe-area-inset-right));
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 2.5rem;
+  padding-inline: 0.875rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-control);
+  background: var(--color-fd-popover);
+  box-shadow: 0 0.5rem 1.5rem -0.5rem rgb(0 0 0 / 0.35);
+  font-size: 0.875rem;
+  font-weight: 500;
+  transition: border-color 150ms;
+}
+.au-ask-ai:is(:hover, [data-state="open"], [data-popup-open]) {
+  border-color: var(--color-fd-primary);
+}
+.au-ask-ai svg {
+  color: var(--color-fd-primary);
+}
+:is(.au-copy-page > button, .au-tools > :is(a, button), .au-ask-ai):focus-visible {
+  outline: 2px solid var(--color-fd-ring);
+  outline-offset: -2px;
+}
+
 /* The version in the footer. One that is not out yet has a dashed border. */
 .au-version {
   padding: 0.1875rem 0.5rem;
@@ -896,6 +1502,7 @@ li.au-menu .au-menu-tab > * {
 /* The version menu in the sidebar, in the form of the module menu above it. */
 .au-versions {
   display: flex;
+  flex: 1;
   align-items: center;
   gap: 0.5rem;
   padding: 0.5rem;
@@ -996,12 +1603,102 @@ a:has(> .au-install-link):hover {
   outline-offset: 2px;
 }
 
+/* The menu of the site for the docs on a narrow screen, behind a button beside the search. */
+.au-site-button {
+  align-self: center;
+}
+.au-site-menu {
+  width: min(22rem, calc(100vw - 1.5rem));
+  padding: 0;
+  background: var(--color-fd-popover);
+}
+.au-site-menu nav {
+  display: grid;
+  padding: 0.5rem;
+}
+.au-site-menu nav a {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 2.75rem;
+  padding-inline: 0.75rem;
+  border-radius: var(--auris-radius-control);
+  color: var(--color-fd-foreground);
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+.au-site-menu nav a:hover {
+  background: color-mix(in oklab, var(--color-fd-accent) 50%, transparent);
+}
+.au-site-menu nav a[aria-current] {
+  background: var(--color-fd-accent);
+}
+.au-site-menu nav > div {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-bottom: 0.5rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--color-fd-border);
+}
+.au-site-menu .au-mark {
+  flex: none;
+  width: 1.5rem;
+}
+.au-site-menu footer {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.625rem 0.75rem 0.625rem 1.25rem;
+  border-top: 1px solid var(--color-fd-border);
+  color: var(--color-fd-muted-foreground);
+}
+.au-site-menu footer > a:hover {
+  color: var(--color-fd-foreground);
+}
+.au-site-menu footer > a:last-child {
+  display: flex;
+  align-items: center;
+  margin-inline-start: auto;
+  color: var(--color-fd-primary-foreground);
+}
+/* On a phone the header has no room for the theme. It has two of the button, one for each search. */
+@media (max-width: 47.99rem) {
+  .au-site-menu footer > .au-theme {
+    margin-inline-start: auto;
+  }
+  .au-site-menu footer > .au-theme + a {
+    margin-inline-start: 0;
+  }
+  [data-search-full] + .au-site-button {
+    display: none;
+  }
+}
+@media (min-width: 48rem) {
+  .au-site-menu footer > .au-theme {
+    display: none;
+  }
+}
+@media (min-width: 64rem) {
+  .au-site-button {
+    display: none;
+  }
+}
+.au-site-menu a:focus-visible {
+  outline: 2px solid var(--color-fd-ring);
+  outline-offset: -2px;
+}
+/* The drawer is only the pages. The theme is in the menu of the site. */
+#nd-sidebar-mobile > div:has(> .au-theme):not(:first-child),
+#nd-sidebar [aria-controls="nd-sidebar-mobile"] {
+  display: none;
+}
+
 /* The same order in the docs as elsewhere: theme, GitHub, Install. */
 @media (min-width: 48rem) {
   #nd-subnav > [data-header-body] > div:last-child > div:last-child {
     display: contents;
   }
-  #nd-subnav .au-theme {
+  #nd-subnav .au-theme:not(.au-site-button) {
     order: -1;
   }
 }
@@ -1012,9 +1709,25 @@ a:has(> .au-install-link):hover {
 /* One slim header for the whole site. */
 :root {
   --au-header: 3.25rem;
+  --au-tabs: 2.75rem;
 }
 #nd-notebook-layout:has(> #nd-subnav) {
   --fd-header-height: var(--au-header);
+}
+#nd-notebook-layout:has(> #nd-subnav > [data-header-tabs]) {
+  --fd-header-height: calc(var(--au-header) + var(--au-tabs) + 1px);
+}
+/* The line between the two rows goes from edge to edge, as the one below them. */
+#nd-subnav:has(> [data-header-tabs])::before {
+  content: "";
+  position: absolute;
+  inset: var(--au-header) 0 auto;
+  height: 1px;
+  background: var(--color-fd-border);
+}
+/* The sidebar has an edge, for as long as it is open. */
+#nd-sidebar[data-collapsed="false"] {
+  border-inline-end: 1px solid var(--color-fd-border);
 }
 #nd-subnav > [data-header-body],
 #nd-nav,
@@ -1145,6 +1858,24 @@ a:has(> .au-install-link):hover {
 }
 [data-intro] .au-scene {
   transition-duration: 200ms;
+}
+/* The glyph that becomes the processor, see intro-mark.ts. */
+.au-intro-mark {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: var(--auris-brand);
+  pointer-events: none;
+}
+.au-intro-mark > * {
+  display: none;
+}
+.au-intro-mark .line {
+  fill: none;
+  stroke: var(--auris-brand);
+  stroke-width: 1.5;
+  stroke-dasharray: 1;
 }
 [data-intro="wait"] :is(#nd-nav, .au-hero-text > *, .au-board-lanes, .au-sections, .au-footer) {
   opacity: 0;
@@ -1278,7 +2009,6 @@ a:has(> .au-install-link):hover {
 .au-section > header a {
   color: var(--color-fd-primary);
   font-weight: 500;
-  white-space: nowrap;
 }
 .au-section > header a:hover {
   text-decoration: underline;
@@ -1769,12 +2499,6 @@ a:has(> .au-install-link):hover {
   display: grid;
   gap: 0.625rem;
   margin-top: 1rem;
-}
-/* The parts of Micro OS, below it. */
-.au-footer li ul {
-  margin-top: 0.625rem;
-  padding-inline-start: 0.875rem;
-  border-inline-start: 1px solid var(--color-fd-border);
 }
 .au-footer :is(li a, .au-copyright) {
   color: var(--color-fd-muted-foreground);
@@ -2274,25 +2998,16 @@ a:has(> .au-install-link):hover {
   overflow-x: auto;
   border: 1px solid var(--color-fd-border);
   border-radius: var(--auris-radius-panel);
-  background: var(--color-fd-card);
 }
 .au-compared table {
   width: 100%;
   min-width: 46rem;
-  border-collapse: collapse;
   font-size: 0.9375rem;
   text-align: start;
 }
 .au-compared :is(th, td) {
   padding: 0.875rem 1.25rem;
   text-align: start;
-}
-.au-compared tbody tr {
-  border-top: 1px solid var(--color-fd-border);
-}
-.au-compared thead th {
-  color: var(--au-mark-text);
-  font: 600 1.0625rem var(--font-display);
 }
 .au-compared tbody th {
   font-weight: 500;
@@ -2400,13 +3115,16 @@ a:has(> .au-install-link):hover {
   left: 0;
   z-index: 1;
   width: 26%;
-  background: var(--color-fd-card);
 }
-.au-compared-systems tr:not(.au-compared-group) > :nth-child(2) {
-  background: color-mix(in srgb, var(--color-fd-primary) 8%, transparent);
+/* What scrolls to the side goes below this corner. */
+.au-compared.au-compared-systems thead td {
+  background: var(--color-fd-background);
+}
+.au-compared.au-compared-systems tr:not(.au-compared-group) > :nth-child(2) {
+  background: color-mix(in srgb, var(--color-fd-primary) 8%, var(--color-fd-card));
   color: var(--color-fd-foreground);
 }
-.au-compared-systems .au-compared-group th {
+.au-compared.au-compared-systems .au-compared-group th {
   padding-block: 1.125rem 0.875rem;
   background: color-mix(in oklab, var(--color-fd-muted) 55%, var(--color-fd-card));
   font: 600 1rem var(--font-display);
@@ -2476,9 +3194,6 @@ a:has(> .au-install-link):hover {
   .au-compared-systems:not([data-all]) :is(thead th, td) {
     width: auto;
   }
-  .au-compared-systems:not([data-all]) tr:not(.au-compared-group) > :is(td:nth-child(2), th:nth-child(2)) {
-    background: color-mix(in srgb, var(--color-fd-primary) 8%, transparent);
-  }
   .au-compared-systems:not([data-all]) tr:not(.au-compared-group) > th[scope="row"],
   .au-compared-systems:not([data-all]) .au-compared-group > th {
     position: static;
@@ -2490,22 +3205,26 @@ a:has(> .au-install-link):hover {
 /* The score of the chosen pair. Each colour stands beside its name. */
 .au-tally {
   display: grid;
-  gap: 1.5rem 3.5rem;
-  padding: 1.5rem 1.75rem;
+  gap: 1rem;
+}
+.au-tally > section {
+  display: grid;
+  grid-template-rows: auto 1fr;
   border: 1px solid var(--color-fd-border);
   border-radius: var(--auris-radius-panel);
-  background: var(--color-fd-card);
+}
+.au-tally > section > div {
+  padding: 1rem 1.25rem;
 }
 .au-versus .au-tally h3 {
   margin: 0;
-  padding: 0;
   border: 0;
 }
 .au-tally-bar {
   display: flex;
   gap: 3px;
   height: 0.625rem;
-  margin-block: 0.875rem 0.75rem;
+  margin-bottom: 0.75rem;
 }
 .au-tally-bar i {
   flex-basis: 0;
@@ -3044,14 +3763,24 @@ a:has(> .au-install-link):hover {
   color: var(--color-fd-muted-foreground);
 }
 
-.au-state h3 {
-  font-size: 1.25rem;
-  font-weight: 600;
+.au-panels > .au-state {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  padding: 0;
+}
+.au-state h3,
+.au-market-card h2,
+.au-versus .au-tally h3 {
+  padding: 0.75rem 1.25rem;
+  color: var(--color-fd-muted-foreground);
+  font: 500 0.9375rem / 1.5 var(--font-sans);
+  letter-spacing: 0;
 }
 .au-state ul {
   display: grid;
+  align-content: start;
   gap: 0.875rem;
-  margin-top: 1.25rem;
+  padding: 1.25rem;
 }
 .au-state li {
   display: grid;
@@ -5229,24 +5958,6 @@ a:has(> .au-install-link):hover {
 .au-section > header code {
   font-size: 0.9375em;
 }
-.au-sources-lines {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
-  gap: 1.25rem;
-}
-.au-lines pre {
-  display: grid;
-  overflow-x: auto;
-  margin-bottom: 1.25rem;
-  font: 0.875rem / 1.9 var(--font-mono);
-}
-.au-lines code::before {
-  content: "$ ";
-  color: #b0b1ff;
-}
-.au-downloads thead th {
-  color: var(--color-fd-foreground);
-}
 .au-downloads td:last-child {
   font-family: var(--font-mono);
   font-size: 0.875rem;
@@ -5473,18 +6184,13 @@ a:has(> .au-install-link):hover {
 }
 .au-market-card {
   position: relative;
-  padding: 1rem;
   border: 1px solid var(--color-fd-border);
   border-radius: var(--auris-radius-panel);
-  background: var(--color-fd-card);
   text-align: start;
-}
-.au-market-card h2 {
-  margin-bottom: 0.75rem;
-  font: 600 1.0625rem var(--font-display);
 }
 .au-market-card ul {
   position: relative;
+  padding: 1rem;
   display: grid;
   gap: 0.875rem;
 }
@@ -5557,15 +6263,12 @@ a:has(> .au-install-link):hover {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto 1fr auto;
   }
-  .au-market-card {
-    padding: 0.75rem;
-  }
   .au-market-card h2 {
-    margin-bottom: 0.5rem;
-    font-size: 0.9375rem;
+    padding-block: 0.5rem;
     text-align: center;
   }
   .au-market-card ul {
+    padding: 0.75rem;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0.5rem;
   }
@@ -5781,4 +6484,49 @@ a:has(> .au-install-link):hover {
   color: var(--color-fd-primary);
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+
+/* A change of the theme goes over the page as a circle of light. It rises from the button of the
+   theme, over the dark page, and sets there again. The key D does the same. The two layers are
+   pictures of the whole page, so text and colours change where the edge passes. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-new(root) {
+  animation: au-sunrise 700ms cubic-bezier(0.65, 0, 0.35, 1) both;
+}
+.dark::view-transition-new(root) {
+  animation: none;
+}
+.dark::view-transition-old(root) {
+  z-index: 1;
+  animation: au-sunrise 700ms cubic-bezier(0.65, 0, 0.35, 1) reverse both;
+}
+/* The new colours are there at once. Otherwise the header fades on its own inside the circle. */
+:root:active-view-transition *,
+:root:active-view-transition *::before,
+:root:active-view-transition *::after {
+  transition: none !important;
+}
+/* 142% of the size of the page reaches from one corner to the opposite one. */
+@keyframes au-sunrise {
+  from {
+    clip-path: circle(0 at var(--sun-x, calc(100% - 11rem)) var(--sun-y, 1.625rem));
+  }
+  to {
+    clip-path: circle(142% at var(--sun-x, calc(100% - 11rem)) var(--sun-y, 1.625rem));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(root),
+  ::view-transition-old(root),
+  ::view-transition-new(root),
+  .dark::view-transition-old(root) {
+    animation: none;
+  }
+  .dark::view-transition-old(root) {
+    z-index: auto;
+  }
 }

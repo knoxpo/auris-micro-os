@@ -81,9 +81,15 @@ release_mode() {
   fi
 }
 riscv() {
+  # Nothing that is only for tests may reach a program. `simulated` is the feature of the pretended devices.
+  if cargo tree --locked -p auris --features esp32 -e normal,features --target xtensa-esp32-none-elf |
+    grep -E 'auris-mock|feature "simulated"'; then
+    echo "a part that is only for tests is in the auris package"
+    return 1
+  fi
   cargo build --locked --release -p auris-kernel -p auris-async -p auris-bluetooth -p auris-boot -p auris-clock -p auris-crash -p auris-device \
     -p auris-link -p auris-log -p auris-one-wire -p auris-ota -p auris-ota-link -p auris-shell -p auris-signature -p auris-sleep -p auris-storage -p auris-supervisor -p auris-power \
-    -p auris-adc-voltage -p auris-ds18b20 -p auris-gpio-button -p auris-gpio-led -p auris-mock-indicator -p auris-pwm-led -p auris-vl53l0x \
+    -p auris-adc-voltage -p auris-ds18b20 -p auris-gpio-button -p auris-gpio-led -p auris-pwm-led -p auris-vl53l0x \
     --target "$RISCV_TARGET" --target-dir target/riscv &&
     alone build --locked --release --target "$RISCV_TARGET" --target-dir target/riscv
 }
@@ -286,7 +292,7 @@ installers() {
     /usr/bin/python3 -I scripts/release_steps_test.py
 }
 
-project() { scripts/project_test.sh; }
+project() { scripts/project_test.sh && (. scripts/env.sh && python3 scripts/driver_pages_test.py); }
 registry() { scripts/registry_test.sh; }
 
 status=0

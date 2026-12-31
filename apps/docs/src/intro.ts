@@ -1,6 +1,7 @@
 /*
- * How the home page opens: the processor builds itself in the middle of the empty window, seen from
- * straight above. Light draws the rim of its package, and the threads inside grow from there to the
+ * How the home page opens: the glyph of Auris draws itself in the middle of the empty window, and
+ * becomes the rim and the silicon of a processor, see intro-mark.ts. The processor then builds
+ * itself there, seen from straight above. Light draws the rim of its package, and the threads inside grow from there to the
  * silicon. The silicon wakes, and the paths of the board grow out of the pins to the memory and the
  * other parts. Then it tilts, moves to its place, and the lanes, the text and the header arrive.
  *
@@ -9,15 +10,17 @@
  * picture is late or fails, the page comes without it.
  */
 
+/** Seconds that belong to the glyph, before the processor begins. */
+export const LEAD = 1.6;
 /** Seconds from the first light to the moment when the text arrives, and to the end. */
-export const ARRIVE = 3.05;
-export const END = 3.6;
+export const ARRIVE = LEAD + 3.05;
+export const END = LEAD + 3.6;
 
 /** The parts in the order in which they come. Each is 0 before and 1 when it is there. */
 export const parts = ['rim', 'threads', 'body', 'wires', 'die', 'pins', 'lines', 'parts', 'board'] as const;
 export type Part = (typeof parts)[number];
 
-/** When each of them begins to come, and when it is there. */
+/** When each of them begins to come, and when it is there, in seconds after the glyph. */
 const times: Record<Part, [from: number, to: number]> = {
   rim: [0.1, 0.85],
   threads: [0.65, 1.3],
@@ -48,14 +51,16 @@ const all = (value: (part: Part) => number) =>
   Object.fromEntries(parts.map((each) => [each, value(each)])) as Record<Part, number>;
 export const rest: Moment = { ...all(() => 1), surge: 1, core: 0, move: 1 };
 
-export function momentAt(time: number): Moment {
-  if (time >= END) return rest;
+export function momentAt(seconds: number): Moment {
+  if (seconds >= END) return rest;
+  const time = seconds - LEAD;
+  const end = END - LEAD;
   return {
     ...all((each) => soft(part(time, ...times[each]))),
     // The silicon wakes with a burst, which goes out over the paths.
-    surge: 1 + 1.8 * soft(part(time, 1.2, 1.6)) * (1 - soft(part(time, 2.3, END))),
+    surge: 1 + 1.8 * soft(part(time, 1.2, 1.6)) * (1 - soft(part(time, 2.3, end))),
     core: soft(part(time, 1.15, 1.6)) * (1 - soft(part(time, 1.7, 2.8))) * 0.75,
-    move: swing(part(time, 2.1, END)),
+    move: swing(part(time, 2.1, end)),
   };
 }
 
@@ -64,7 +69,7 @@ type State = 'wait' | 'arrive' | undefined;
 const SETTLED = 1800;
 /** The page does not wait longer than this for the picture, or for the end of the opening. */
 const LATE = 2500;
-const STUCK = 7000;
+const STUCK = 9500;
 
 let state: State;
 let played = false;

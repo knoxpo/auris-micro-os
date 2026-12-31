@@ -1,5 +1,5 @@
-//! A light that stands for a pump or a valve on a test bench. It is only for a light: nothing here
-//! makes it safe to connect a motor, a pump or a valve. Uses no heap and no buffer.
+//! Only for tests: a light that stands for a pump or a valve. It is no part of the `auris` package, and a
+//! board file cannot name it. Nothing here makes it safe to connect a motor, a pump or a valve.
 //!
 //! Unlike a status light, it goes off when the program drops it. A thread that ends with
 //! `ThreadCx::exit` drops nothing, so switch it off before that. It provides `light.v1`.

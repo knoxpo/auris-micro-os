@@ -14,6 +14,7 @@ use auris::{
 };
 
 mod device_classes;
+mod driver_guides;
 mod serial_lines;
 
 auris::board!();
@@ -24,6 +25,7 @@ use board::Board;
 fn pages(cx: ThreadCx) -> ! {
     let mut board = Board::take().expect("only this thread takes the board");
     buttons(&cx, &mut board);
+    driver_guides::run(&cx, &mut board);
     sensors(&cx, &mut board);
     let Ok(()) = pwm(&mut board);
     println!("{:?}", pulses(&cx, &mut board));

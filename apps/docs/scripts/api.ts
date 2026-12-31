@@ -10,6 +10,9 @@ import { root } from './paths';
  *     - Duration: What it is, if the code has no comment.
  *     - from_millis: The same for a method. Text here comes after a comment of the code.
  *     - app= This replaces the comment of the code.
+ *     - from_millis.millis: What a parameter is. If one is explained, all have to be.
+ *     - from_millis.returns: What comes back.
+ *     - Duration.field: A field or a variant that has no comment. A table shows them once each has one.
  *
  * `Event as ButtonEvent` gives the name under which programs know it. `Level as log::Level` or
  * `App as shell::App` gives it with its module, which tells two of the same name apart. `::api-inside` is for code that
@@ -193,13 +196,88 @@ export interface Known {
 const firstSentence = (text: string) =>
   (/^[\s\S]+?[.!?](?=\s|$)/.exec(text)?.[0] ?? text).replace(/\s+/g, ' ').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
 
+/** Splits at the commas that are in no bracket. */
+function splitList(text: string) {
+  const parts = [''];
+  let depth = 0;
+  for (const [i, char] of [...text].entries()) {
+    if ('([{<'.includes(char)) depth++;
+    else if (')]}'.includes(char) || (char === '>' && text[i - 1] !== '-')) depth--;
+    if (char === ',' && !depth) parts.push('');
+    else parts[parts.length - 1] += char;
+  }
+  return parts.map((part) => part.replace(/\s+/g, ' ').trim()).filter(Boolean);
+}
+
+/** The parameters of a function without `self`, and the type that it returns. */
+export function parametersOf(code: string) {
+  const start = code.indexOf('(', code.search(/\bfn /));
+  let end = start;
+  for (let depth = 0; end < code.length; end++) {
+    if (code[end] === '(') depth++;
+    if (code[end] === ')' && !--depth) break;
+  }
+  const parameters = splitList(code.slice(start + 1, end)).flatMap((part) => {
+    const match = /^(?:mut )?_?(\w+): (.+)$/.exec(part);
+    return match ? [{ name: match[1], type: match[2] }] : [];
+  });
+  return { parameters, returns: /^\) -> ([\s\S]+)$/.exec(code.slice(end))?.[1].replace(/\s+/g, ' ') };
+}
+
+const cell = (text: string) => text.replace(/\s+/g, ' ').replaceAll('|', '\\|');
+
+/** The public fields of a struct or the variants of an enum, each with its comment, and the code without these. */
+export function partsOf(code: string) {
+  const kind = /^pub (struct|enum) .*\{$/m.exec(code)?.[1];
+  if (!kind) return undefined;
+  const parts: { name: string; type?: string; docs: string }[] = [];
+  let comment: string[] = [];
+  const kept = code.split('\n').filter((line) => {
+    const text = /^ {4}\/\/\/ ?(.*)$/.exec(line);
+    if (text) comment.push(text[1]);
+    const [, name, type] = /^ {4}(?:pub )?(\w+)(?:: (.+),$)?/.exec(line) ?? [];
+    if (name) {
+      parts.push({ name, type, docs: clean(comment) });
+      comment = [];
+    }
+    return !text;
+  });
+  return { title: kind === 'enum' ? 'Variants' : 'Fields', parts, code: kept.join('\n') };
+}
+
+/** The methods of a trait, each with its comment, and the code of the trait without these comments. */
+export function methodsOf(code: string) {
+  if (!/^pub (?:unsafe )?trait /m.test(code)) return undefined;
+  const methods: { name: string; docs: string; code: string }[] = [];
+  const kept: string[] = [];
+  let comment: string[] = [];
+  let open = false;
+  for (const line of code.split('\n')) {
+    if (/^ {4}\/\/\//.test(line)) {
+      comment.push(line);
+      continue;
+    }
+    const name = /^ {4}(?:async |const |unsafe )*fn (\w+)/.exec(line)?.[1];
+    if (name) methods.push({ name, docs: clean(comment.map((text) => text.replace(/^ *\/\/\/ ?/, ''))), code: '' });
+    // Of a constant or a type, the comment stays where it is.
+    else if (!open) kept.push(...comment);
+    if (name || !open) comment = [];
+    open ||= !!name;
+    if (open) methods[methods.length - 1].code += `${line.slice(4)}\n`;
+    if (open && /[;}]$/.test(line)) open = false;
+    kept.push(line);
+  }
+  for (const method of methods) method.code = method.code.trimEnd();
+  return { methods, code: kept.join('\n') };
+}
+
 const directive = /^::api(-inside)? (\S+) (\w+)(?: as ([\w:]+))?((?:\n- [^\n]+)*)$/gm;
 
 /** Write the items of a page out as Markdown, and note where each one is. */
 export function expandItems(body: string, path: string, known: Known[]) {
   const expanded = body.replace(directive, (_, inside, file, name, alias, notes: string) => {
     const own = new Map(
-      Array.from(notes.matchAll(/^- (\w+)(?::|(=)) (.+)$/gm), (match) => [match[1], { text: match[3], alone: !!match[2] }] as const),
+      Array.from(notes.matchAll(/^- (\w+(?:\.\w+)?)(?::|(=)) (.+)$/gm), (match) => [match[1], { text: match[3], alone: !!match[2] }] as const),
     );
     const { item, members } = find(file, name);
     const shown = alias ?? item.shown;
@@ -211,10 +289,48 @@ export function expandItems(body: string, path: string, known: Known[]) {
       return text;
     };
     const code = (text: string) => (text ? `\`\`\`rust\n${text}\n\`\`\`\n\n` : '');
+    const take = (key: string) => {
+      const text = own.get(key)?.text;
+      own.delete(key);
+      return text;
+    };
+    /** What goes in and what comes out, if the page explains it. */
+    const signature = ({ name: part, code: text }: Item) => {
+      if (![...own.keys()].some((key) => key.startsWith(`${part}.`)) || !/\bfn /.test(text)) return '';
+      const { parameters, returns } = parametersOf(text);
+      const rows = parameters.map(({ name: parameter, type }) => {
+        const about = take(`${part}.${parameter}`);
+        if (!about) throw new Error(`${path} has to explain the parameter ${parameter} of ${name}::${part} too`);
+        return `| \`${parameter}\` | \`${cell(type)}\` | ${cell(about)} |`;
+      });
+      const result = take(`${part}.returns`);
+      if (result && !returns) throw new Error(`${path} explains what ${name}::${part} returns, which is nothing`);
+      return [
+        rows.length ? `\n\n**Parameters**\n\n| Name | Type | What it is |\n|---|---|---|\n${rows.join('\n')}` : '',
+        result ? `\n\n**Returns** \`${returns}\`\n\n${result}` : '',
+      ].join('');
+    };
     const text = explain({ ...item, name });
+    // The methods of a trait get headings of their own by the same rule.
+    const trait = methodsOf(item.code);
+    if (trait?.methods.every(({ name: method, docs }) => docs || own.has(method))) {
+      item.code = trait.code;
+      members.push(...trait.methods.map((method) => ({ ...method, shown: method.name, line: item.line })));
+    }
+    // A table, once every part is explained. Until then, the comments stay in the code.
+    const inner = partsOf(item.code);
+    const rows = inner?.parts.map(({ name: part, type, docs }) => ({
+      docs: cell([docs, take(`${name}.${part}`)].filter(Boolean).join(' ')),
+      start: `| \`${part}\` |${type ? ` \`${cell(type)}\` |` : ''}`,
+    }));
+    const whole = rows?.every(({ docs }) => docs);
+    if (inner && whole) item.code = inner.code;
+    const table = whole
+      ? `\n\n**${inner?.title}**\n\n${inner?.title === 'Fields' ? '| Name | Type | What it is |\n|---|---|---|' : '| Name | What it is |\n|---|---|'}\n${rows?.map(({ start, docs }) => `${start} ${docs} |`).join('\n')}`
+      : '';
     const parts = [
-      `## \`${shown}\`\n\n${code(alias ? item.code.replace(name, alias.replace(/.*::/, '')) : item.code)}${text}\n\n[In the code](${relative(dirname(join(root, path)), join(root, file))}#L${item.line})`,
-      ...members.map((member) => `### \`${shown}::${member.name}\`\n\n${code(member.code)}${explain(member)}`),
+      `## \`${shown}\`\n\n${code(alias ? item.code.replace(name, alias.replace(/.*::/, '')) : item.code)}${text}${table}${signature(item)}\n\n[In the code](${relative(dirname(join(root, path)), join(root, file))}#L${item.line})`,
+      ...members.map((member) => `### \`${shown}::${member.name}\`\n\n${code(member.code)}${explain(member)}${signature(member)}`),
     ];
     if (own.size) throw new Error(`${path} explains ${[...own.keys()]}, which ${name} does not have`);
     if (!inside) {

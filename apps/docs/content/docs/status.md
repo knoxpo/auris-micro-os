@@ -93,7 +93,7 @@ An iPhone paired with the [`bluetooth` example](connect/first-connection.md) on 
 - **The time of day from a phone or a network.** [The clock](sdk/clock.md) takes it from the cable, which works on the ESP32, and is ready for others.
 - **Updates from a phone or a network.** Signed updates work [over the USB cable](ota/cable.md).
 - **The second core.** Auris uses one core of the ESP32.
-- **A normal release.** Previews are on the [releases page](https://github.com/knoxpo/auris-micro-os/releases). If it is empty, projects need a local copy of the repository.
+- **A normal release.** Previews are on the [releases page](https://github.com/knoxpo/auris-micro-os/releases). If it is empty, [build the command yourself](contributing/setup.md).
 
 ## Computers
 

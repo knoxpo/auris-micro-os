@@ -2,7 +2,7 @@
 //! from this one table.
 
 use crate::{
-    IS_RELEASE, add, build, clock, completion, crashes, doctor, explain, flash, inspect,
+    IS_RELEASE, add, build, clock, completion, crashes, doctor, driver, explain, flash, inspect,
     marketplace, monitor, new, ota, output::Failure, publish, recover, setup, shell, start_key,
     testing, tools, wiring,
 };
@@ -76,8 +76,9 @@ const LOG_TEXTS: Flag = flag(
 );
 
 /// The first word of the commands that have two, and what they are about.
-pub const GROUPS: [(&str, &str); 6] = [
+pub const GROUPS: [(&str, &str); 7] = [
     ("board", "Check a board file, or start a new one"),
+    ("driver", "Start a driver of your own, or run its tests"),
     (
         "inspect",
         "Show the pins, the memory, the crashes, the threads or the sleep of a project",
@@ -102,7 +103,7 @@ pub const COMMANDS: &[Command] = &[
         name: "new",
         about: "Create a project",
         word: "<name>",
-        details: "Creates a project in a folder called <name>. In a terminal, it asks for what is missing.",
+        details: "Creates a project in a folder called <name>. In a terminal, it asks for what is missing.\nFor a driver of your own, use `auris driver new`.",
         options: &[
             flag(
                 "--profile",
@@ -313,6 +314,48 @@ In a terminal, it asks for what is missing. It changes no other file.",
         ],
         example: "auris board init device-2 --target esp32-wroom-32",
         run: wiring::init,
+    },
+    Command {
+        name: "driver new",
+        about: "Start a driver of your own",
+        word: "<name>",
+        details: "\
+Writes a package in a folder called <name>, with the code, the settings, a pretended part and its
+tests. It passes its tests as it is. Then change it to your part: each place says CHANGE.
+In a terminal, it asks for what is missing.",
+        options: &[
+            flag(
+                "--kind",
+                "<KIND>",
+                "light           a light on a pin (*)\ndimmable-light  a light with a brightness, on PWM (*)\nlight-sensor    a light sensor on I2C (*)\ni2c             any other part on I2C\nspi             any part on SPI\nc               any part on I2C, for code in C\n(*) A board file can name the driver. The program makes the others",
+            ),
+            flag(
+                "--os-path",
+                "<DIR>",
+                if IS_RELEASE {
+                    "not for a release, which gets its own version of Auris by itself"
+                } else {
+                    "the copy of the Auris repository that this command was built from.\nNeeded, because this command is not a release"
+                },
+            ),
+        ],
+        example: if IS_RELEASE {
+            "auris driver new acme-opt3001 --kind light-sensor"
+        } else {
+            "auris driver new acme-opt3001 --kind light-sensor --os-path ../auris-micro-os"
+        },
+        run: driver::new,
+    },
+    Command {
+        name: "driver test",
+        about: "Run the tests of a driver on this computer",
+        word: "",
+        details: "\
+Checks the settings for Auris in the Cargo.toml of the driver in the current folder, and runs its
+tests on this computer. Needs no project and no board.",
+        options: &[],
+        example: "auris driver test",
+        run: driver::test,
     },
     Command {
         name: "inspect pins",

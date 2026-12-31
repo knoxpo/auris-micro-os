@@ -22,7 +22,7 @@ ok       C linker
 ok       project settings  profile micro, target esp32-wroom-32
 ok       plain Cargo       uses the same compiler
 ok       Auris source
-ok       Auris release     local copy in /Users/you/auris-micro-os
+ok       Auris release     git+https://github.com/knoxpo/auris-micro-os?tag=v0.1.0-preview.1
 USB adapters: /dev/cu.usbserial-0001. No board was contacted. To check one, which restarts it, add --port
 No problems found
 ```

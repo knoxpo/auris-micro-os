@@ -1,0 +1,35 @@
+[package]
+name = "acme-opt3001"
+version = "0.1.0"
+description = "Driver for the light sensor OPT3001, only simulated: no real sensor was used"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[package.metadata.auris]
+schema = 1
+kind = "driver"
+adi = 2
+device = "Opt3001"
+provides = ["sensor.light.v1"]
+stack_bytes = 256
+heap = false
+
+[package.metadata.auris.bind.bus]
+type = "i2c"
+addresses = [0x44, 0x45, 0x46, 0x47]
+
+[package.metadata.auris.options.exposure]
+type = "choice"
+values = ["short", "long"]
+default = "long"
+
+[lib]
+doctest = false
+
+[dependencies]
+auris-device = { path = "../../../crates/device" }
+embedded-hal-async = "1.0.0"
+
+[dev-dependencies]
+auris-device = { path = "../../../crates/device", features = ["simulated"] }

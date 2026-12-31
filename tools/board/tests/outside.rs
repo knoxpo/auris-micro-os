@@ -196,7 +196,7 @@ fn each_wrong_board_file_is_refused() {
             ROOM,
             "acme-lux",
             "acme-dark",
-            "board.toml:11: HW-008: the project has no driver acme-dark. Add it with `auris add acme-dark`. It has: auris-gpio-button, auris-gpio-led, auris-mock-indicator, auris-vl53l0x, auris-i2c-device, auris-adc-voltage, auris-spi-device, auris-ds18b20, auris-pwm, auris-pulse-input, acme-lux, acme-rgb, acme-strip".to_owned(),
+            "board.toml:11: HW-008: the project has no driver acme-dark. Add it with `auris add acme-dark`. It has: auris-gpio-button, auris-gpio-led, auris-vl53l0x, auris-i2c-device, auris-adc-voltage, auris-spi-device, auris-ds18b20, auris-pwm, auris-pulse-input, acme-lux, acme-rgb, acme-strip".to_owned(),
         ),
         // The class.
         (
@@ -567,7 +567,7 @@ fn a_class_also_counts_for_a_driver_of_auris() {
         format!("[devices.a]\nclass = \"{class}\"\ndriver = \"{driver}\"\nbind = {{ output = 4 }}\nfrequency_hz = 50\n")
             .replace(if driver == "auris-pwm" { "" } else { "frequency_hz = 50\n" }, "")
     };
-    assert!(try_read(&device("light.v1", "auris-mock-indicator"), &[]).is_ok());
+    assert!(try_read(&device("light.v1", "auris-gpio-led"), &[]).is_ok());
     let found = refused(&device("light.dim.v1", "auris-gpio-led"), &[]);
     let text =
         "board.toml:11: a has to be light.dim.v1, but auris-gpio-led provides only: light.v1";

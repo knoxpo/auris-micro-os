@@ -15,6 +15,7 @@ These pages are for work on Auris itself. To build a device with it, start with 
 
 | Page | Answers |
 |---|---|
+| [Work from the repository](setup.md) | How do I set up the tools and build the command? |
 | [Branches](branches.md) | Where does my work start, and how does it get into `main`? |
 | [Sharing the test board](test-board.md) | How do several people and agents use the one board? |
 | [Scripts and tests](scripts.md) | What do I run before a merge, and what does it need? |
@@ -31,7 +32,7 @@ This is how those who work on the phases of the roadmap do it.
 
 1. Pick an item from the [roadmap](../../../../../docs/roadmap.md). Its "done when" says what has to be shown.
 2. Start a `feature/` branch from the branch of its phase, in a Git worktree of its own.
-3. Install the pinned tools with `scripts/setup.sh`, if they are not there yet.
+3. [Install the pinned tools](setup.md) with `scripts/setup.sh`, if they are not there yet.
 4. Write the change and its tests.
 5. Take in the latest phase branch, and run `scripts/check.sh`. It needs no board.
 6. If the change alters what runs on the board, run its [board tests](scripts.md#on-the-board) too.

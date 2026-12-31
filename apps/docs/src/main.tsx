@@ -10,7 +10,7 @@ import {
   SearchDialogList,
   SearchDialogOverlay,
 } from 'fumadocs-ui/components/dialog/search';
-import { buttonVariants } from 'fumadocs-ui/components/ui/button';
+import { SidebarTrigger } from 'fumadocs-ui/components/sidebar/base';
 import type { SharedProps } from 'fumadocs-ui/contexts/search';
 import { DocsLayout } from 'fumadocs-ui/layouts/notebook';
 import {
@@ -18,10 +18,11 @@ import {
   DocsDescription,
   DocsPage,
   DocsTitle,
-  EditOnGitHub,
 } from 'fumadocs-ui/layouts/notebook/page';
+import { FullSearchTrigger, SearchTrigger } from 'fumadocs-ui/layouts/shared/slots/search-trigger';
 import { RootProvider } from 'fumadocs-ui/provider/react-router';
-import { type MouseEvent, StrictMode, useEffect, useMemo, useState } from 'react';
+import { X } from 'lucide-react';
+import { type ComponentProps, type MouseEvent, StrictMode, useEffect, useMemo } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   createBrowserRouter,
@@ -47,11 +48,12 @@ import MicroOs from './products/micro-os';
 import Os from './products/os';
 import Ota from './products/ota';
 import Packages from './products/packages';
-import { type Block, branchNote, markdownPath, type Page, type SiteData } from './model';
+import { type Block, branchNote, type Page, type SiteData } from './model';
+import { AskAi, CopyPage } from './page-tools';
 import { restoreSearch } from './search';
 import { withIcons } from './marks';
 import { moved, repository } from './products';
-import { actions, changelog, Copyright, DocsNav, HeaderLogo, list, ThemeButton } from './site';
+import { actions, Copyright, DocsNav, HeaderLogo, SiteMenu, ThemeButton } from './site';
 import { VersionMenu, Versions } from './versions';
 import './style.css';
 
@@ -110,33 +112,6 @@ function useInternalLinks() {
   };
 }
 
-function MarkdownLinks({ page }: { page: Page }) {
-  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
-  const address = `${base}${markdownPath(page.url).slice(1)}`;
-  const button = buttonVariants({ color: 'secondary', size: 'sm' });
-  const copy = async () => {
-    try {
-      const response = await fetch(address);
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      await navigator.clipboard.writeText(await response.text());
-      setState('copied');
-    } catch {
-      setState('failed');
-    }
-    setTimeout(() => setState('idle'), 2000);
-  };
-  return (
-    <div className="not-prose flex flex-wrap gap-2">
-      <button type="button" className={button} onClick={copy}>
-        {{ idle: 'Copy as Markdown', copied: 'Copied', failed: 'Could not copy' }[state]}
-      </button>
-      <a href={address} target="_blank" rel="noreferrer" className={button}>
-        View as Markdown
-      </a>
-    </div>
-  );
-}
-
 const footer = {
   children: (
     <div className="mt-auto w-full pt-8">
@@ -151,10 +126,12 @@ function Article({ page }: { page: Page }) {
     document.title = `${page.title} | Auris Micro OS`;
   }, [page]);
   return (
-    <DocsPage toc={page.toc} breadcrumb={{ includeSeparator: true }} footer={footer}>
-      <DocsTitle>{page.title}</DocsTitle>
-      <DocsDescription className="mb-0">{page.description}</DocsDescription>
-      <MarkdownLinks page={page} />
+    <DocsPage toc={page.toc} breadcrumb={{ includeRoot: true, includeSeparator: true }} footer={footer}>
+      <header className="au-page-head">
+        <DocsTitle>{page.title}</DocsTitle>
+        <DocsDescription className="mb-0">{page.description}</DocsDescription>
+        <CopyPage page={page} />
+      </header>
       <DocsBody onClick={onClick}>
         {page.branch !== 'main' && <p className="au-note">{branchNote(page.branch)}</p>}
         <Body html={page.html} />
@@ -176,7 +153,7 @@ function Article({ page }: { page: Page }) {
           </ul>
         </details>
       )}
-      <EditOnGitHub href={`${repository}/blob/main/${page.source}`} />
+      <AskAi page={page} />
     </DocsPage>
   );
 }
@@ -221,6 +198,22 @@ function Search({ data, ...props }: SharedProps & { data: Data }) {
   );
 }
 
+/** On a screen without room for the menu of the site, a button beside the search opens it. */
+const searchTrigger = {
+  sm: (props: ComponentProps<typeof SearchTrigger>) => (
+    <>
+      <SearchTrigger {...props} />
+      <SiteMenu />
+    </>
+  ),
+  full: (props: ComponentProps<typeof FullSearchTrigger>) => (
+    <>
+      <FullSearchTrigger {...props} />
+      <SiteMenu />
+    </>
+  ),
+};
+
 function Documentation({ data }: { data: Data }) {
   const pathname = useLocation().pathname.replace(/\/$/, '');
   const page = data.pages.find((entry) => entry.url === pathname);
@@ -229,16 +222,34 @@ function Documentation({ data }: { data: Data }) {
     <DocsLayout
       tree={tree}
       nav={{ title: <HeaderLogo />, url: '/', mode: 'top', children: <DocsNav /> }}
-      // On a narrow screen the same links are at the top of the sidebar.
-      links={[...list, changelog, ...actions]}
-      slots={{ themeSwitch: ThemeButton }}
+      // Only for the header. The sidebar has nothing but the pages of the docs.
+      links={actions.map((link) => ({ ...link, on: 'nav' as const }))}
+      slots={{ themeSwitch: ThemeButton, searchTrigger }}
+      // The modules are a row of tabs in the header, on every screen.
+      tabMode="navbar"
       // The change log is below the version menu, and is not a part of the system to choose.
-      tabs={{ transform: (option, node) => (node.name === 'Changelog' ? null : option) }}
+      tabs={{
+        transform: (option, node) =>
+          node.name === 'Changelog'
+            ? null
+            : {
+                ...option,
+                title: (
+                  <>
+                    <span className="au-tab-mark">{option.icon}</span>
+                    {String(node.name).replace(/^Auris /, '')}
+                  </>
+                ),
+              },
+      }}
       sidebar={{
-        banner: ({ children, ...props }) => (
-          <div {...props} className="flex flex-col gap-2 p-4 pb-2">
-            {children}
+        // In place of what Fumadocs has there: a second choice of modules, which the tabs are for.
+        banner: ({ children: _, ...props }) => (
+          <div {...props} className="flex items-center gap-2 p-4 pb-2">
             <VersionMenu />
+            <SidebarTrigger className="au-theme">
+              <X aria-hidden="true" />
+            </SidebarTrigger>
           </div>
         ),
       }}

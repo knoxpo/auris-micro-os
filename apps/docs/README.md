@@ -20,7 +20,7 @@ one per product, with sections, and the pages of each. A page that is not listed
 
 An entry of a section can also be a folder: `title`, `folder` and `pages`. Boards are sorted that way,
 by manufacturer and then by board, so another board gets a folder beside `esp32-devkit-v1`, and another
-manufacturer one beside `espressif`. Contributing is a module of its own, and only the footer links to it.
+manufacturer one beside `espressif`. With `closed`, a folder opens by itself only for its own pages. Contributing is a module of its own, and only the footer links to it.
 
 Each page starts like this:
 
@@ -53,7 +53,8 @@ address on GitHub, because links to files always lead to `main`.
 The pages in a `reference` folder get their signatures and most of their text from the comments in the Rust
 code, each time the site is built. A line such as `::api crates/kernel/src/time.rs Duration` stands for a type
 with all its public methods. The lines below it, such as `- from_millis: So many milliseconds.`, explain what
-the code has no comment for. A decorator is named as in the code, such as `::api crates/auris/src/lib.rs main`. The top of [api.ts](scripts/api.ts) has the details.
+the code has no comment for. `- next.deadline: When to give up.` explains a parameter and `- next.returns:` the
+result, and both become tables. If one parameter is explained, all have to be. A decorator is named as in the code, such as `::api crates/auris/src/lib.rs main`. The top of [api.ts](scripts/api.ts) has the details.
 
 - The build stops if a public name has no explanation, if a page names something that the code no longer has, or
   if no page explains a name that programs can use.
@@ -61,6 +62,12 @@ the code has no comment for. A decorator is named as in the code, such as `::api
 - `::api-index` writes the list of all names.
 
 The examples on these pages are not compiled by the build. Compile them in a project when you change one.
+
+## The driver pages
+
+Each driver has a page in `drivers/catalog`, with the same steps: install, connect, configure, use. A new driver needs one
+too. `scripts/driver_pages_test.py` follows each page as a reader would, and builds its program for the ESP32. So a page has
+one block for the board file and one whole program.
 
 ## The change log
 
@@ -158,7 +165,8 @@ scrolls. Its height is `--au-header` in `src/style.css`.
 
 Logos, icons, colours and profile names come straight from [brand/](../../brand/README.md), so a change
 there changes the site. The guidelines do not allow the glyph to be turned, outlined or given a
-gradient, so nothing here animates it.
+gradient. It moves in two places only, which the guide allows: in the header while a pointer is on it
+(`src/logo.tsx`), and in the opening of the home page (`src/intro-mark.ts`).
 
 The marks of the modules and the icons of the groups in the sidebar are in `src/marks.tsx`. A new
 group needs an icon there.
@@ -169,7 +177,8 @@ lead out of the board to the lanes of the page. It is
 not the logo, and not the real layout of the chip. With reduced motion it stands still, and without
 WebGL the page works without it.
 
-The home page opens with that processor: it builds itself in the middle of the window, seen from above, from the rim of
+The home page opens with the glyph: light draws it, its top right corner breaks off and becomes the core, and it turns into
+the rim and the silicon of that processor (`src/intro-mark.ts`). The processor builds itself in the middle of the window, seen from above, from the rim of
 its package to the paths of the board. Then it tilts and moves to its place, and the lanes, the text and the header arrive. `src/intro.ts` has the times, and the rules
 `[data-intro]` in `src/style.css` bring the page. It plays once for each load of the site. A click or a key
 makes it hurry. After a reload the page is at its top, and it does not scroll until the processor is in its

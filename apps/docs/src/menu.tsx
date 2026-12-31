@@ -1,6 +1,7 @@
 import { ArrowRight, ChevronDown } from 'lucide-react';
 import { type FocusEvent, type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from 'react';
 import { Link, NavLink } from 'react-router';
+import { glide } from './glide';
 import { ModuleMark } from './marks';
 import { parts } from './products';
 
@@ -18,12 +19,21 @@ export function MicroOsMenu({ as: Tag = 'div' }: { as?: 'div' | 'li' }) {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const touched = useRef(false);
   const button = useRef<HTMLButtonElement>(null);
+  const window = useRef<HTMLDivElement>(null);
   const change = (next: boolean, delay = 0) => {
     clearTimeout(timer.current);
     if (delay) timer.current = setTimeout(setOpen, delay, next);
     else setOpen(next);
   };
   useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => {
+    const row = button.current?.closest<HTMLElement>('.au-docs-nav, #nd-nav nav > ul');
+    const ends = [
+      row && glide(row, ':scope > a, :scope > li > a, .au-menu-tab', '[aria-current], [data-active="true"]'),
+      window.current && glide(window.current, 'li a', '[aria-current]'),
+    ];
+    return () => ends.forEach((end) => end?.());
+  }, []);
   const hover = (next: boolean) => (event: PointerEvent) => {
     // A mouse that only passes by opens nothing, and one that cuts a corner closes nothing.
     if (event.pointerType === 'mouse') change(next, next ? 60 : 180);
@@ -82,7 +92,7 @@ export function MicroOsMenu({ as: Tag = 'div' }: { as?: 'div' | 'li' }) {
         </button>
       </div>
       <div id="au-menu-window" className="au-menu-window">
-        <div className="au-menu-groups">
+        <div ref={window} className="au-menu-groups">
           {groups.map(({ title, names }) => (
             <section key={title} aria-label={title}>
               <h2>{title}</h2>
