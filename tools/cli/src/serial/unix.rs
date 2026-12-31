@@ -43,6 +43,14 @@ pub fn has_no_lines(e: &io::Error) -> bool {
 
 pub struct Port(File);
 
+impl Drop for Port {
+    /// Linux keeps the lock until everybody has closed the port, also those who had it open before.
+    fn drop(&mut self) {
+        // SAFETY: the file is open. If the port is gone, there is nothing to unlock.
+        unsafe { libc::ioctl(self.0.as_raw_fd(), libc::TIOCNXCL as _) };
+    }
+}
+
 impl Port {
     pub fn open(port: &Path) -> Result<Self, Failure> {
         let file = OpenOptions::new()
