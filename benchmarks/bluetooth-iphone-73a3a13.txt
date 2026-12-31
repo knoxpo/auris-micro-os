@@ -1,0 +1,12 @@
+The example `bluetooth` with an iPhone, on the ESP32, 31 December 2026, build 73a3a134b137, in Micro.
+nRF Connect connected, paired and subscribed; the owner saw the number go up. One run.
+The board's last report, after 540 seconds:
+
+connected: ConnParams { conn_interval: Duration { ticks: 30000 }, peripheral_latency: 0, supervision_timeout: Duration { ticks: 720000 } }
+paired: Encrypted
+after 540 s: connected for 365 s, longest 365 s, all 365 s
+  connections 1, lost 0, paired 1, pairing failed 0, numbers sent 344
+  radio heap: HeapUse { size: 49152, used: 11216, most: 11312 }, credits refused: 0
+  stack of idle: 352 of 2048
+  stack of main: 12352 of 16384
+  stack of btController: 1632 of 5120
