@@ -234,8 +234,8 @@ export const device: Row[] = [
   {
     what: 'Can it use Bluetooth?',
     why: 'To talk to a phone nearby. This is about what your own program can use today.',
-    cells: ['Not yet, only in an example', 'Yes, on many boards', 'Yes, through added packages', 'Not part of it', 'Yes', 'Yes', 'Yes, on the ESP32'],
-    score: [0, 2, 2, 0, 2, 2, 2],
+    cells: ['On the ESP32, but in no release yet', 'Yes, on many boards', 'Yes, through added packages', 'Not part of it', 'Yes', 'Yes', 'Yes, on the ESP32'],
+    score: [1, 2, 2, 0, 2, 2, 2],
   },
   {
     what: 'Can it use Wi-Fi?',

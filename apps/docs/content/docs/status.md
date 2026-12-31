@@ -17,7 +17,7 @@ The checklist of all phases is the [roadmap](../../../../docs/roadmap.md). It ti
 | M4 Auris OTA core | 9 of 13 items done, 2 partly. Two need a second board | `main` |
 | Nano and Lite | 5 of 6 items done. Both run on the ESP32 | `main` |
 | M5 Packages and power | 10 of 19 items done, the other 9 partly | `main` |
-| M6 Connect | Started | `phase/6-connect` |
+| M6 Connect | Started | `main` |
 | M7 to M10 | Not started | |
 
 A page about something that is finished on a phase branch, but not in `main` yet, says so at its top.

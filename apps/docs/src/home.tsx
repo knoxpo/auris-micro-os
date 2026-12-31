@@ -271,7 +271,7 @@ export function Home() {
                 name="Auris Connect"
                 url="/micro-os/connect"
                 title="Next: talk to a phone"
-                text="An iPhone has paired with an example and stayed connected for an hour. Your own program cannot use Bluetooth yet."
+                text="An iPhone has paired with an example and stayed connected for an hour. Your own program can use Bluetooth too, but no release has that yet."
                 note="In development"
               >
                 <ConnectPicture />

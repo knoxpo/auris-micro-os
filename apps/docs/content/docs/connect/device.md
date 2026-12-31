@@ -1,6 +1,6 @@
 ---
 description: Offer values to a phone over Bluetooth LE from your own program, with the feature bluetooth.
-branch: phase/6-connect
+branch: main
 code: [crates/auris/src/bluetooth.rs, crates/bluetooth-device/src/lib.rs, crates/macros/src/bluetooth.rs]
 ---
 
@@ -16,6 +16,8 @@ With the feature `bluetooth`, a program can show itself to phones under a name, 
 [dependencies]
 auris = { features = ["esp32", "bluetooth"] }  # beside what the line has already
 ```
+
+No release has this feature yet. It needs a copy of Auris on your computer, from `auris new --os-path`.
 
 The build script of the project stays as it is.
 

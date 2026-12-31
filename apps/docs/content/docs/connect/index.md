@@ -1,6 +1,6 @@
 ---
 description: What Auris Connect will be, what already works over Bluetooth, and what does not.
-branch: phase/6-connect
+branch: main
 code: [docs/roadmap.md, docs/go-or-no-go.md, examples/esp32/bluetooth/src/main.rs, crates/auris/src/bluetooth.rs, crates/connect/src/lib.rs]
 ---
 

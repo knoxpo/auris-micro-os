@@ -45,7 +45,7 @@ None of that is the product, and every product needs it. If each team builds it 
 
 ## When it is not for you yet
 
-There is no normal release, only previews, and [the first one](installation.md) is not out yet. If you need Bluetooth in your own program, Wi-Fi, updates by radio or another chip today, Auris does not have it yet. An iPhone has paired with [an example](connect/first-connection.md), but the `auris` package has no Bluetooth. [Where the project stands](status.md) keeps the list, and [the comparison](https://auris.knoxpo.com/compare/) shows Auris beside Ariel OS, FreeRTOS, ESP-IDF, Zephyr and others.
+There is no normal release, only previews, and [the first one](installation.md) is not out yet. If you need Wi-Fi, updates by radio or another chip today, Auris does not have it yet. [Bluetooth in your own program](connect/device.md) works on the ESP32, but no release has it yet. [Where the project stands](status.md) keeps the list, and [the comparison](https://auris.knoxpo.com/compare/) shows Auris beside Ariel OS, FreeRTOS, ESP-IDF, Zephyr and others.
 
 ## What it has today
 
@@ -59,7 +59,7 @@ There is no normal release, only previews, and [the first one](installation.md) 
 - **A [shell](sdk/shell.md)** on the running device, and a [log](sdk/log.md) with short messages on the cable.
 - **Serial lines, SPI, PWM, pulse inputs and 1-Wire**, tried on the ESP32 with nothing connected.
 - **[Tests and measurements](cli/test.md)** of a project on the board.
-- **The groundwork for [Bluetooth](connect/index.md)**: a radio driver, a host and an example that a phone can pair with. It is not in the `auris` package yet.
+- **[Bluetooth](connect/index.md)** for your own program, with the feature `bluetooth` of the `auris` package. An iPhone has paired with an example of that. No release has it yet.
 
 Only a program with the radio links a package from Espressif: the closed libraries of the Bluetooth controller, which have no public source code. A script checks that for the bootloader and for every example.
 

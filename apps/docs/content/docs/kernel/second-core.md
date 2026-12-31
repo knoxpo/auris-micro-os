@@ -1,6 +1,6 @@
 ---
 description: How a program runs one function on the second core of the ESP32, what it may do there, and what the tests on a board showed.
-branch: phase/6-connect
+branch: main
 code: [ports/esp32/kernel/src/second_core.rs, ports/esp32/chip/src/second_core.rs, ports/esp32/runtime/src/second_core.rs, examples/esp32/second-core-test/src/main.rs, examples/esp32/second-core-bench/src/main.rs, benchmarks/second-core-esp32.txt, proposals/second-core.md]
 ---
 

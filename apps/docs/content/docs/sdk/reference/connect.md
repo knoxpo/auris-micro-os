@@ -1,6 +1,6 @@
 ---
 description: The types and calls of auris::connect, with the feature connect.
-branch: phase/6-connect
+branch: main
 code: [crates/connect/src/lib.rs, crates/connect/src/desk.rs, crates/connect/src/door.rs, crates/connect/src/shared.rs, crates/pairing/src/code.rs, crates/pairing/src/label.rs, crates/pairing/src/lib.rs]
 ---
 

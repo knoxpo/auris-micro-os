@@ -218,7 +218,7 @@ const route: Array<{ name: string; state: State; text: string; url?: string }> =
   {
     name: 'Pairing',
     state: 'Partly',
-    text: 'An iPhone has paired with the example. Stored keys, permissions and reconnecting come next.',
+    text: 'An iPhone has paired with the example. Stored keys, permissions and reconnecting are built, and were not tried with a real phone.',
     url: '/docs/connect/first-connection',
   },
 ];
@@ -489,12 +489,15 @@ export default function Connect() {
           'Random numbers that are refused without a noise source',
           'The radio driver starts Bluetooth on the first board',
           'An example that an iPhone finds, connects to and pairs with. One connection held for an hour',
+          'Bluetooth in the auris package, for your own program. No release has it yet',
         ]}
-        planned={[
-          'Bluetooth in the auris package, for your own program',
+        tested={[
           'Stored keys, permissions and reconnecting',
           'A protocol for devices, with Rust and Dart code from one schema',
           'State that stays the same on the device and the phone',
+        ]}
+        planned={[
+          'An app for phones, and an outside review of the pairing',
           'After version 0.1: Classic Bluetooth, Wi-Fi, Zigbee and Thread, LoRa and cellular',
         ]}
       />

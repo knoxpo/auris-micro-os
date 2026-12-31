@@ -1,6 +1,6 @@
 ---
 description: Run the bluetooth example on the ESP32, then connect and pair with an iPhone.
-branch: phase/6-connect
+branch: main
 code:
   - examples/esp32/bluetooth/src/main.rs
   - examples/esp32/bluetooth/src/record.rs

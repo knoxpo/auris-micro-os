@@ -1,6 +1,6 @@
 ---
 description: How a phone proves with the code on the label who it is, and what a program does for it.
-branch: phase/6-connect
+branch: main
 code: [crates/connect/src/lib.rs, crates/connect/src/desk.rs, crates/connect/src/door.rs, crates/connect/src/shared.rs, examples/esp32/connect/src/main.rs]
 ---
 
