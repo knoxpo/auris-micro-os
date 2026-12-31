@@ -1,0 +1,58 @@
+`auris test` and `auris bench` on the ESP32 from a Mac, 31 December 2026, through scripts/board.sh.
+
+$ auris test        (examples/tested, at d7a21ed3cc01)
+queue: on the board at /dev/cu.usbserial-0001
+pass takes a number
+pass takes a number
+pass takes a number
+pass takes a number
+pass refuses one too many
+pass keeps the order
+pass keeps the order
+pass keeps the order
+pass keeps the order
+pass a wait for nothing ends
+pass and not before its time
+skip a sensor: the board file names none
+test done: 11 passed, 0 failed, 1 skipped
+queue: ok
+11 passed, 0 failed, 1 skipped
+
+$ auris test bad    (a program with one check that fails)
+FAIL goes wrong
+test done: 0 passed, 1 failed, 0 skipped
+bad: FAILED: 1 check failed: goes wrong
+exit code 1
+
+$ auris test crash  (a program that panics after one check)
+pass before
+panic in thread "main": crash.rs:9 on purpose
+crash: FAILED: panic in thread "main": crash.rs:9 on purpose. a restart that was not planned, after start 1
+exit code 1     (the lines of the ROM and the bootloader after the panic are left out here)
+
+$ auris bench       (the file that it stored)
+settings chip: ESP32 at 240 MHz
+settings project: example-tested at d7a21ed3cc01
+settings compiler: rustc 1.100.0-nightly (860c29730 2026-11-16) (1.100.0.0)
+settings [profile.release]
+settings debug = 2
+settings opt-level = "s"
+settings lto = "fat"
+settings codegen-units = 1
+settings trim-paths = "all"
+settings [profile.release.package.auris-kernel]
+settings opt-level = 3
+settings [profile.release.package.auris-kernel-esp32]
+settings opt-level = 3
+settings board file: boards/device.toml
+settings board: schema = 1
+settings board: [board]
+settings board: name = "device"
+settings board: target = "esp32-wroom-32"
+result reading the clock: median 400 ns, 99% 400 ns, longest 8116 ns
+result a number through a queue: median 3600 ns, 99% 3600 ns, longest 70266 ns
+result size, program: 45504 of 720896 bytes
+result size, main data RAM: 19280 of 122880 bytes
+result size, upper data RAM: 0 of 98768 bytes
+result size, instruction RAM: 12376 of 130048 bytes
+result size, RTC memory: 732 of 8192 bytes

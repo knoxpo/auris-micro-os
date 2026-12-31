@@ -1,9 +1,9 @@
 # Proposal: `auris test` and `auris bench`
 
 Status: agreed on 31 December 2026, with all seven recommendations of
-[Decisions for the owner](#decisions-for-the-owner), and built the same day. It ran on a computer
-with a stand-in for the board, and the tests of `examples/tested` in the emulator. No real board
-has run it. [auris test and auris bench](../apps/docs/content/docs/cli/test.md) describes it.
+[Decisions for the owner](#decisions-for-the-owner), and built the same day. It ran on the
+ESP32 from a Mac ([output](../benchmarks/test-and-bench-esp32.txt)), and the tests of
+`examples/tested` in the emulator. [auris test and auris bench](../apps/docs/content/docs/cli/test.md) describes it.
 
 ## Recommendation
 

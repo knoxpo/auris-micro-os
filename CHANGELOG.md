@@ -8,7 +8,7 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 ### Command line
 
-- `auris test` runs the tests of a project, which are whole programs in `tests/`, on the board or with `--emulator` in Espressif's emulator. `auris bench` measures with those in `benches/` and stores the results in `benchmarks/`. New in the package `auris`: `test::check`, `test::skip`, `test::done`, `bench::run` and `bench::done`. A project that was made before needs `cargo:rustc-link-arg=` in `build.rs`, in place of `cargo:rustc-link-arg-bins=`. Both ran on a computer with a stand-in for the board, and the tests also in the emulator. No real board has run them yet. See [auris test](apps/docs/content/docs/cli/test.md).
+- `auris test` runs the tests of a project, which are whole programs in `tests/`, on the board or with `--emulator` in Espressif's emulator. `auris bench` measures with those in `benches/` and stores the results in `benchmarks/`. New in the package `auris`: `test::check`, `test::skip`, `test::done`, `bench::run` and `bench::done`. A project that was made before needs `cargo:rustc-link-arg=` in `build.rs`, in place of `cargo:rustc-link-arg-bins=`. Both ran on the ESP32 from a Mac, and the tests also in the emulator. See [auris test](apps/docs/content/docs/cli/test.md).
 - `auris setup emulator` installs Espressif's emulator, on a Mac with Apple silicon.
 - `auris flash` waits while another `auris` has the board on that port, and says who.
 - `auris build` makes the same program from the same source and `Cargo.lock`, whatever folder it is in. [How this is checked](docs/same-image.md)

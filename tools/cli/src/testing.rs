@@ -36,6 +36,8 @@ const AFTER_END: Duration = Duration::from_millis(300);
 const AFTER_CRASH: Duration = Duration::from_millis(1000);
 /// How every start of the chip begins.
 const BANNER: &str = "Auris bootloader ";
+/// What a program prints before it restarts on purpose, as scripts/test_log.py has it.
+const RESTARTING: &str = "     restarting";
 const EMULATOR: &str = "emulator, not hardware";
 
 pub fn test(options: &Options, json: bool) -> Result<String, Failure> {
@@ -351,6 +353,11 @@ struct Listener {
     /// Whether the program has started.
     is_on: bool,
     starts: usize,
+    /// Whether the program has said that it restarts.
+    is_announced: bool,
+    /// After a restart that was not planned, the rest says nothing new. A crash at every start
+    /// would go on until the limit.
+    is_over: bool,
     end: Instant,
     json: bool,
 }
@@ -364,6 +371,8 @@ impl Listener {
             shown: 0,
             is_on: false,
             starts: 0,
+            is_announced: false,
+            is_over: false,
             end: Instant::now() + Duration::from_secs(seconds),
             json,
         }
@@ -387,10 +396,19 @@ impl Listener {
 
     fn line(&mut self) {
         let line = String::from_utf8_lossy(&std::mem::take(&mut self.open)).into_owned();
-        self.starts += usize::from(line.starts_with(BANNER));
+        if self.is_over {
+            return;
+        }
+        if line.starts_with(BANNER) {
+            self.is_over = self.starts > 0 && !self.is_announced;
+            (self.starts, self.is_announced) = (self.starts + 1, false);
+        }
+        self.is_announced |= line == RESTARTING;
         let stop = if is_last(self.kind, &line) {
             Some(AFTER_END)
-        } else if is_crash(&line) || (self.starts > 1 && line.starts_with(BANNER)) {
+        } else if self.is_over {
+            Some(Duration::ZERO)
+        } else if is_crash(&line) {
             Some(AFTER_CRASH)
         } else {
             None
@@ -573,10 +591,11 @@ fn judge(kind: Extra, lines: &[String], seconds: u64) -> Verdict {
                 verdict.problems.push(format!(
                     "a restart that was not planned, after start {starts}"
                 ));
+                break;
             }
             (starts, announced, since) = (starts + 1, false, [0; 3]);
         }
-        announced |= line == "     restarting";
+        announced |= line == RESTARTING;
         if is_crash(line) {
             verdict.problems.push(line.clone());
         }
@@ -778,6 +797,24 @@ mod tests {
         let verdict = judge(Extra::Test, &lines(text), 60);
         assert!(verdict.problems.is_empty(), "{verdict:?}");
         assert_eq!(verdict.passed, ["a", "b"]);
+    }
+
+    #[test]
+    fn a_crash_at_every_start_is_said_once() {
+        let start = "Auris bootloader 1\npass a\npanic: no\n";
+        assert_eq!(
+            problems(Extra::Test, &start.repeat(4)),
+            ["panic: no", "a restart that was not planned, after start 1"]
+        );
+        let mut listener = Listener::new(Extra::Test, 60, true);
+        for byte in start.repeat(4).bytes() {
+            match byte {
+                b'\n' => listener.line(),
+                byte => listener.open.push(byte),
+            }
+        }
+        assert_eq!(listener.lines.len(), 4);
+        assert!(!listener.goes_on());
     }
 
     #[test]

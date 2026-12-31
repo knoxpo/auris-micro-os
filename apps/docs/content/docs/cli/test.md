@@ -16,7 +16,7 @@ A test of a project is a whole program in `tests/`, and a measurement is one in 
 
 **Both write over the program on the board**, and leave the last one there. `auris flash` puts your program back. What the project has stored stays on the board, and a test that writes to storage writes to that same data. A test drives the real pins of the board file.
 
-No real board has run these two commands yet. They ran on a computer with a stand-in for the board, and the tests of the example also in the emulator.
+On the ESP32, from a Mac, the test and the measurement of `examples/tested` passed, and a failed check and a panic were reported ([output](../../../../../benchmarks/test-and-bench-esp32.txt)). Nobody has tried them on Linux or Windows.
 
 ## A test
 
