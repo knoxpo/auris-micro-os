@@ -94,7 +94,7 @@ These also stop all questions: `--no-input`, `AURIS_NO_INPUT=1`, `CI=1`, and out
 | 4 | A [budget](build-report.md#budgets) for flash or memory is exceeded |
 | 130 | You cancelled a question |
 
-`--locked` makes `build`, `flash`, `test`, `bench`, `explain` and `inspect memory` fail if `Cargo.lock` would change.
+`--locked` makes `build`, `flash`, `test`, `bench`, `explain`, `inspect memory`, `ota sign` and `ota recover` fail if `Cargo.lock` would change.
 
 ## Which port
 

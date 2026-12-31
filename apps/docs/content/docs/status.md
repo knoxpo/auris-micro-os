@@ -52,7 +52,7 @@ An iPhone paired with the [`bluetooth` example](connect/first-connection.md) on 
 | [Settings](../../../../docs/storage.md) | Work on the ESP32. They were good after real power cuts. The `auris` package does not offer them to programs yet, and only the security epoch uses them |
 | Diagnostics | Done. [Crash records](kernel/crash-records.md) and the [compact log](sdk/log.md) work on the ESP32 |
 | Power cuts at 11 points | Simulated on the computer. On the ESP32 in `micro`, [6 real cuts](../../../../benchmarks/power-cuts-and-clock-esp32.txt) at four stages passed, and [7 more](../../../../benchmarks/power-pulls-at-points-esp32.txt), each at [a point of its own](contributing/scripts.md#a-stop-at-each-of-the-11-points). Missing: many cuts at each point |
-| Release format, resume, trial and going back, O0 to O2 and O5 | Work on the ESP32. A program that also asks the [power service](sdk/power.md) works in the emulator. Missing: its run on the ESP32 |
+| Release format, resume, trial and going back, O0 to O2 and O5 | Work on the ESP32. A program that also asks the [power service](sdk/power.md) passes on the ESP32, with a made-up voltage. Missing: a real battery |
 | [Signed start](ota/signed-start.md), a switch in our bootloader | Works on the ESP32 in Micro. Missing there: updates and recovery with it on, Lite and Nano |
 | Secure boot of the chip | Not finished. [The software](../../../../proposals/secure-boot.md) works in the emulator. It needs a second board |
 | A signed start and a refused start on a chip, U-05 | Shown with signed start. Secure boot of the chip needs a second board |

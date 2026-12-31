@@ -39,7 +39,7 @@ None of that is the product, and every product needs it. If each team builds it 
 | React in time | The most urgent thread always runs. A call that could block an interrupt [does not compile](kernel/interrupts.md) | Works, and is [measured](kernel/performance.md) |
 | Survive a bad update | A new version gets [one trial](ota/trial.md). If it fails, the last good one comes back | Works over serial. The transfer by radio is planned |
 | Say what went wrong | A [crash record](kernel/crash-records.md) survives the reset | Works |
-| Fit | One image with only what the program asks for, and a build that [refuses](cli/build.md#if-the-program-is-too-big) what is too big | Works. A project chooses the [clock](sdk/clock.md), [power](sdk/power.md), [shell](sdk/shell.md) and [sleep](sdk/sleep.md) services in `auris.toml`; others are planned |
+| Fit | One image with only what the program asks for, and a build that [refuses](cli/build.md#if-the-program-is-too-big) what is too big | Works. A project adds the [clock](sdk/clock.md), [power](sdk/power.md) and [sleep](sdk/sleep.md) services in `auris.toml`, and the [shell](sdk/shell.md) as a feature. Other services are planned |
 | Move to the next chip | The kernel reaches the chip only through [one small interface](kernel/ports.md) | Works for the ESP32. The kernel also builds for RISC-V |
 | Be pleasant to use | [One command](cli/index.md) creates, builds, writes and watches a project | Works on Apple silicon Macs. On Linux and Windows, [not with a board yet](status.md#computers) |
 

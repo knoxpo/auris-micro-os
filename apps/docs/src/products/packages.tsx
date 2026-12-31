@@ -7,7 +7,7 @@ const kinds = [
   {
     name: 'Drivers',
     what: 'Teach your program to talk to a part.',
-    ideas: ['A display', 'A motor controller', 'A temperature sensor'],
+    ideas: ['A display', 'A motor controller', 'A gas sensor'],
   },
   {
     name: 'Libraries',

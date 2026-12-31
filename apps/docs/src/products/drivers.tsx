@@ -172,7 +172,7 @@ export default function Drivers() {
       <Today
         works={[
           'Devices by their name, from a board file that the build checks',
-          'Drivers for a button, a light, a stand-in for a pump, a distance and a voltage, with simulated parts',
+          'Drivers for a button, a light, a stand-in for a pump, a distance, a temperature and a voltage, with simulated parts',
           'Several devices on one I2C bus, also from different threads',
           'A program links only the drivers that its board file names',
           'A driver from a package that the project has added, also one written in C. Tried with simulated parts',
