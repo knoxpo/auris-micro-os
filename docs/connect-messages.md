@@ -311,15 +311,17 @@ state.lost();
 
 Until `isCurrent` is true, show its values as old ones.
 
-**Nobody has compiled the Dart code.** Dart was not installed. On a computer that has it, these run the test
-messages:
+The test messages of both sides hold the same bytes. Each is read, written again and compared, cut at
+every length, and changed at every byte. Dart 3.14.5 runs them all:
 
 ```bash
-dart run --enable-asserts crates/protocol/dart/auris_messages_test.dart
-dart run --enable-asserts crates/protocol/tests/lamp/messages_test.dart
-dart run --enable-asserts crates/protocol/tests/everything/messages_test.dart
-dart run --enable-asserts crates/protocol/tests/fan/messages_test.dart
+cd crates/protocol
+dart pub get
+dart analyze
+dart test
 ```
+
+One file alone needs no package, such as `dart run --enable-asserts tests/lamp/messages_test.dart`.
 
 `SyncedState` has no test in Dart. The tests in Rust use an app of their own with the same rules.
 

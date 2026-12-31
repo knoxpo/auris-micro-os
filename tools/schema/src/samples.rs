@@ -405,8 +405,8 @@ pub fn dart(schema: &Schema, runtime: &str, messages: &str) -> String {
     let _ = write!(
         out,
         "//
-// Each message as bytes that auris-schema made without this code, cut at every length, and with
-// values that are not allowed. Run it with `dart run --enable-asserts`. It needs no package.
+// Each message as bytes that auris-schema made without this code, cut at every length, changed at
+// every byte, and with values that are not allowed. Run it with `dart run --enable-asserts`. It needs no package.
 
 import 'dart:typed_data';
 
@@ -460,6 +460,23 @@ ProtocolException? wrong(Uint8List bytes, Read read) {
   }
 }
 
+/// Every other value of every byte is refused, or is a message that can be written again.
+void changed(String hex, Read read) {
+  for (var at = headerLength; at < hex.length ~/ 2; at += 1) {
+    for (var value = 0; value < 256; value += 1) {
+      final other = bytes(hex)..[at] = value;
+      final Message message;
+      try {
+        message = read(Reader(Uint8List.sublistView(other, headerLength)));
+      } on ProtocolException {
+        continue;
+      }
+      message.toBytes(number);
+    }
+  }
+  checks += 1;
+}
+
 /// Every shorter length is wrong, except these.
 void cut(String hex, List<int> ends, Read read) {
   for (var end = headerLength; end < hex.length ~/ 2; end += 1) {
@@ -467,6 +484,7 @@ void cut(String hex, List<int> ends, Read read) {
     final right = ends.contains(end) ? null : ProtocolException.malformed;
     expect(found == right, '$hex up to $end');
   }
+  changed(hex, read);
 }
 
 void limit(String hex, Read read) {
