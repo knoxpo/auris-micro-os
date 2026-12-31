@@ -50,7 +50,8 @@ host() {
     /usr/bin/python3 -I scripts/test_log_test.py &&
     /usr/bin/python3 -I scripts/stress_test.py &&
     /usr/bin/python3 -I scripts/power_cuts_test.py &&
-    /usr/bin/python3 -I scripts/cut_points_test.py
+    /usr/bin/python3 -I scripts/cut_points_test.py &&
+    /usr/bin/python3 -I scripts/pull_request_text_test.py
 }
 # Runs Cargo for the packages for the registry, which are not in the workspace and have their own Cargo.lock.
 # Usage: alone <command> <argument>...
