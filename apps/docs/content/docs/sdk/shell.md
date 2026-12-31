@@ -1,6 +1,6 @@
 ---
 description: Commands on a running device, built in and of your own, with auris shell or any serial terminal. In a release only for the owner of a key.
-branch: phase/5-packages-and-power
+branch: main
 code:
   - crates/shell/src/shell.rs
   - crates/shell/src/commands.rs

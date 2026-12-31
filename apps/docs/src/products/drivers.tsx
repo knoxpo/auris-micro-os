@@ -143,8 +143,8 @@ export default function Drivers() {
         title="Where drivers are going"
         text={
           <>
-            Today the drivers come with Auris. The plan is that each becomes a package that a project adds.{' '}
-            <Link to="/packages">How packages are planned</Link>
+            Most drivers come with Auris. A driver can also be a package that a project adds.{' '}
+            <Link to="/packages">About packages</Link>
           </>
         }
       >
@@ -161,9 +161,9 @@ export default function Drivers() {
               text: 'A test bench with seven devices. Its program is written, and the parts are still to come.',
             },
             {
-              state: 'Planned',
+              state: 'Works',
               title: 'Installed as packages',
-              text: 'One driver in Rust and one in C, installed and tested as packages.',
+              text: 'One driver in Rust and one in C pass on the board as packages, with simulated sensors.',
             },
           ]}
         />
@@ -172,15 +172,16 @@ export default function Drivers() {
       <Today
         works={[
           'Devices by their name, from a board file that the build checks',
-          'Drivers for a button, a light, a stand-in for a pump, a distance and a voltage, with simulated parts',
+          'Drivers for a button, a light, a stand-in for a pump, a distance, a temperature and a voltage, with simulated parts',
           'Several devices on one I2C bus, also from different threads',
           'A program links only the drivers that its board file names',
+          'A driver from a package that the project has added, also one written in C. Tried with simulated parts',
+          'A button that wakes a sleeping device',
         ]}
         planned={[
           'Any driver with a real part',
-          'A board file that names a driver from outside Auris. I2C devices have a way around that',
-          'Buttons that wake a sleeping device',
-          'Drivers written in C',
+          'Drivers for colour lights and strips, and for temperature, humidity and distance as kinds of device',
+          'Drivers that you can install from the official marketplace. None is published yet',
         ]}
       />
     </ProductPage>

@@ -1,6 +1,6 @@
 ---
 description: Ask a running program which threads it has, how deep their stacks went, and how much processor time each had.
-branch: phase/5-packages-and-power
+branch: main
 code: [tools/cli/src/shell.rs, crates/shell/src/commands.rs, crates/kernel/src/times.rs, ports/esp32/start/src/shell/answers.rs]
 ---
 

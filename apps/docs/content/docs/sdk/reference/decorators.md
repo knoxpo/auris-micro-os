@@ -1,6 +1,6 @@
 ---
 description: The decorators main, thread, task and command, and what a program needs to run async tasks.
-branch: phase/5-packages-and-power
+branch: main
 code: [crates/auris/src/lib.rs, crates/macros/src/entry.rs, crates/macros/src/command.rs, crates/async/src/lib.rs]
 ---
 

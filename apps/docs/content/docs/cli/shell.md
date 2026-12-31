@@ -1,6 +1,6 @@
 ---
 description: Type commands to the program that runs on the board.
-branch: phase/5-packages-and-power
+branch: main
 code:
   - tools/cli/src/shell.rs
   - tools/cli/src/shell/link.rs

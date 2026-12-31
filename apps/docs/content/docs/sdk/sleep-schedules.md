@@ -1,6 +1,6 @@
 ---
 description: Let the device sleep by itself after a time without use, wake at a time of day, and go off at night.
-branch: phase/5-packages-and-power
+branch: main
 code: [crates/auris/src/sleep/device.rs, crates/sleep/src/unused.rs, crates/clock/src/schedule.rs, tools/board/src/sleep.rs, ports/esp32/start/src/itself.rs, examples/esp32/schedule-test/src/main.rs]
 ---
 

@@ -1,6 +1,6 @@
 ---
 description: Compile the program and its bootloader, check both, and make one file for the flash.
-branch: phase/5-packages-and-power
+branch: main
 code:
   - tools/cli/src/build.rs
   - tools/cli/src/release_shell.rs

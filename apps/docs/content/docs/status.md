@@ -6,7 +6,7 @@ code: [docs/roadmap.md, docs/branches.md]
 
 # Where the project stands
 
-The checklist of all phases is the [roadmap](../../../../docs/roadmap.md). It ticks an item only when a test has shown it. This page is a summary from 30 December 2026.
+The checklist of all phases is the [roadmap](../../../../docs/roadmap.md). It ticks an item only when a test has shown it. This page is a summary from 31 December 2026.
 
 | Phase | State | Where |
 |---|---|---|
@@ -16,7 +16,7 @@ The checklist of all phases is the [roadmap](../../../../docs/roadmap.md). It ti
 | M3 Boards and SDK | 6 of 11 items done, the other 5 partly | `main` |
 | M4 Auris OTA core | 9 of 13 items done, 2 partly. Two need a second board | `main` |
 | Nano and Lite | 5 of 6 items done. Both run on the ESP32 | `main` |
-| M5 Packages and power | 10 of 17 items done | `phase/5-packages-and-power` |
+| M5 Packages and power | 10 of 19 items done, the other 9 partly | `main` |
 | M6 Connect | Started | `phase/6-connect` |
 | M7 to M10 | Not started | |
 
@@ -52,7 +52,7 @@ An iPhone paired with the [`bluetooth` example](connect/first-connection.md) on 
 | [Settings](../../../../docs/storage.md) | Work on the ESP32. They were good after real power cuts. The `auris` package does not offer them to programs yet, and only the security epoch uses them |
 | Diagnostics | Done. [Crash records](kernel/crash-records.md) and the [compact log](sdk/log.md) work on the ESP32 |
 | Power cuts at 11 points | Simulated on the computer. On the ESP32 in `micro`, [6 real cuts](../../../../benchmarks/power-cuts-and-clock-esp32.txt) at four stages passed, and [7 more](../../../../benchmarks/power-pulls-at-points-esp32.txt), each at [a point of its own](contributing/scripts.md#a-stop-at-each-of-the-11-points). Missing: many cuts at each point |
-| Release format, resume, trial and going back, O0 to O2 and O5 | Work on the ESP32. A program that also asks the [power service](sdk/power.md) works in the emulator. Missing: its run on the ESP32 |
+| Release format, resume, trial and going back, O0 to O2 and O5 | Work on the ESP32. A program that also asks the [power service](sdk/power.md) passes on the ESP32, with a made-up voltage. Missing: a real battery |
 | [Signed start](ota/signed-start.md), a switch in our bootloader | Works on the ESP32 in Micro. Missing there: updates and recovery with it on, Lite and Nano |
 | Secure boot of the chip | Not finished. [The software](../../../../proposals/secure-boot.md) works in the emulator. It needs a second board |
 | A signed start and a refused start on a chip, U-05 | Shown with signed start. Secure boot of the chip needs a second board |
@@ -68,6 +68,23 @@ An iPhone paired with the [`bluetooth` example](connect/first-connection.md) on 
 | [Drivers](sdk/devices.md) for buttons, lights, a distance and a voltage | Tests with simulated parts, and on the ESP32 with nothing connected | Any real part |
 | The [test bench](../../../../docs/bench.md) with seven devices | The program starts, and names each part as missing | The bench itself |
 | The [`auris` command](cli/index.md) | All commands on these pages | A normal release |
+
+## In the packages and power phase
+
+| What | State |
+|---|---|
+| [Package metadata](../../../../docs/packages.md) | Done |
+| [Drivers in C](drivers/c-drivers.md), and one native and one C driver as packages | Done. Tried on the ESP32 with simulated sensors |
+| [UART](drivers/serial-lines.md), [SPI](sdk/devices.md#a-device-on-spi), [PWM](sdk/devices.md#pwm), [pulse inputs](sdk/devices.md#pulses) and [1-Wire](sdk/devices.md#a-temperature), also all at once beside I2C | Done on the ESP32 with nothing connected. No real device was tried |
+| [Device shell](sdk/shell.md) | Works on the ESP32 in Micro, also in a release. Missing: Lite and Nano on a board, and pins, settings and files |
+| [Sleep, schedules](sdk/sleep-schedules.md) and [the time of day](sdk/clock.md) | Partly. They work on the ESP32. The current was not measured |
+| [Marketplaces](cli/marketplace.md), [`auris add`](cli/add.md) and [`auris publish`](cli/publish.md) | Partly. Tried on one Mac. No package is published yet |
+| [Power service](sdk/power.md) | Partly. It starts on the ESP32. No real battery was measured |
+| [Versions of the tools](cli/tools.md) | Partly. Tried on one Mac with copies of one compiler |
+| [Kinds of devices](drivers/device-classes.md) | Being built. Simulated only |
+| The same image from two computers | Partly. Shown with two folders on one Mac |
+
+[`auris test` and `auris bench`](cli/test.md) also came in. They ran [on the ESP32](../../../../benchmarks/test-and-bench-esp32.txt).
 
 ## What does not exist yet
 

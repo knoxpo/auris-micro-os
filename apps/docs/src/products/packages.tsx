@@ -7,7 +7,7 @@ const kinds = [
   {
     name: 'Drivers',
     what: 'Teach your program to talk to a part.',
-    ideas: ['A display', 'A motor controller', 'A temperature sensor'],
+    ideas: ['A display', 'A motor controller', 'A gas sensor'],
   },
   {
     name: 'Libraries',
@@ -65,9 +65,9 @@ export default function Packages() {
   return (
     <ProductPage
       name="Auris Packages"
-      chip="Planned"
+      chip="In development"
       headline="Build on what is already there."
-      lead="A package will bring a driver, a library or a piece of an app into your project. The groundwork is here. Installing packages is still a plan."
+      lead="A package brings a driver or a library into your project. auris add installs one, but no package is published yet."
       start={['Start with the auris package', '/docs/sdk/package']}
       hero={<Kinds />}
       closing={{
@@ -114,26 +114,26 @@ export default function Packages() {
       </Section>
 
       <Section
-        chip="Planned"
+        chip="In development"
         title="From a driver to an ecosystem"
         text="The order of the roadmap. Each step is useful alone, and the next one builds on it."
       >
         <Steps
           steps={[
             {
-              state: 'Planned',
+              state: 'Works',
               title: 'A package describes itself',
               text: 'What it is and what it needs, in a form that the auris command can read and check.',
             },
             {
-              state: 'Planned',
-              title: 'A private registry',
-              text: 'A place to install packages from, first for our own.',
+              state: 'Partly',
+              title: 'Marketplaces',
+              text: 'auris publish and auris add work with them, tried on one Mac. No package is published yet.',
             },
             {
-              state: 'Planned',
+              state: 'Works',
               title: 'Proved with two drivers',
-              text: 'One in Rust and one in C, installed as packages and tested.',
+              text: 'One in Rust and one in C, installed as packages and tested with simulated sensors.',
             },
             {
               state: 'Planned',
@@ -149,13 +149,13 @@ export default function Packages() {
           'One package, auris, with all that a program needs',
           'Six drivers that come with it',
           'Rust libraries through Cargo',
+          'Packages that describe themselves, which the build checks',
+          'Drivers written in C',
           'The build report, and the check for code that nobody asked for',
         ]}
         planned={[
-          'Packages that describe themselves',
-          'Installing them with the auris command',
-          'A registry, private or public',
-          'Drivers written in C',
+          'A published package. auris add and publish are built, and tried on one Mac',
+          'A marketplace on GitHub that a second computer uses',
         ]}
       />
     </ProductPage>

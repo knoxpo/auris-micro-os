@@ -222,8 +222,8 @@ export const device: Row[] = [
   {
     what: 'Can it save battery?',
     why: 'A device that runs on a battery should sleep deeply between two jobs.',
-    cells: ['A little: the processor rests while it waits. Deep sleep is not there yet', 'A little: the processor rests while it waits', 'Yes, made for long battery life', 'Partly: it can rest longer. Deep sleep depends on the chip', 'Yes, light and deep sleep', 'Yes, it picks how deep to sleep', 'On the ESP32, deep sleep'],
-    score: [0, 0, 2, 1, 2, 2, 2],
+    cells: ['Light and deep sleep. The current is not measured yet', 'A little: the processor rests while it waits', 'Yes, made for long battery life', 'Partly: it can rest longer. Deep sleep depends on the chip', 'Yes, light and deep sleep', 'Yes, it picks how deep to sleep', 'On the ESP32, deep sleep'],
+    score: [1, 0, 2, 1, 2, 2, 2],
   },
   {
     what: 'Does it use both processors of a chip?',
@@ -246,7 +246,7 @@ export const device: Row[] = [
   {
     what: 'Are there ready-made drivers?',
     why: 'A driver is the code for a part that you connect, such as a sensor or a display.',
-    cells: ['Five, not yet tried with real parts. Many Rust drivers fit too', 'Some, and many Rust drivers fit', 'Many Rust drivers fit', 'Not part of it', 'Yes, in a public registry', 'Yes, many come with it', 'Yes, a very large choice'],
+    cells: ['Seven, not yet tried with real parts. Many Rust drivers fit too', 'Some, and many Rust drivers fit', 'Many Rust drivers fit', 'Not part of it', 'Yes, in a public registry', 'Yes, many come with it', 'Yes, a very large choice'],
     score: [0, 1, 1, 0, 2, 2, 2],
   },
 ];

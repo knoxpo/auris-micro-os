@@ -1,6 +1,6 @@
 ---
 description: Send the device to deep sleep, wake it by time or by a button, and keep some data.
-branch: phase/5-packages-and-power
+branch: main
 code: [crates/auris/src/sleep/mod.rs, crates/auris/src/sleep/device.rs, crates/sleep/src/lib.rs, tools/board/src/sleep.rs, examples/esp32/sleep-test/src/main.rs]
 ---
 

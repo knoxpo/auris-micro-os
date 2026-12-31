@@ -371,6 +371,9 @@ export default function MicroOs() {
           'A bootloader with two slots and a way back',
           'The Nano, Lite and Micro variants. Nano and Lite ran on a board with more flash than they use',
           'A supervisor that restarts the device when a thread hangs, and names it',
+          'Light and deep sleep, schedules and the time of day. The current is not measured yet',
+          'A shell on the running device, in a release only for the owner of a key',
+          'UART, SPI, PWM, pulse capture and 1-Wire, tried with nothing connected',
         ]}
         tested={['Settings that last. The store works on the board, but the auris package does not offer it yet']}
         planned={[

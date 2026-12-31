@@ -37,8 +37,9 @@ code: [crates/kernel/src/time.rs]
 - `branch` is where the described code is finished. Anything but `main` puts a note at the top of the
   page. Change it when that branch has merged.
 - `code` lists the files that the page describes. The build fails if one of them is gone from that
-  branch, so a page is looked at again when its code moves. A branch that is not in your clone is
-  not checked.
+  branch, so a page is looked at again when its code moves. It is enough if the file is on the
+  branch in your clone or as fetched from `origin`, so an old local branch does no harm. A branch
+  that your clone does not have at all is not checked.
 
 Describe only what is finished, and look at the code first. The [roadmap](../../docs/roadmap.md) says
 what was tested.

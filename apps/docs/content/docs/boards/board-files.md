@@ -21,6 +21,21 @@ Each fact has one place:
 | The board file | The wiring, and the target that it is for |
 | `auris.toml` | The [profile](profiles.md), its flash size if it has several, which board file the project uses, and whether packages may [run code on your computer](../cli/build.md#packages-that-it-refuses) |
 
+## auris.toml
+
+| Setting | For |
+|---|---|
+| `schema` | The version of this format, `1` |
+| `[app]`: `profile`, `flash_size`, `board` | The [profile](profiles.md) and the board file |
+| `build_scripts = "refuse"` | [No package runs code on your computer](../cli/build.md#packages-that-it-refuses) |
+| `[tools]`: `espflash` | [The version of espflash](../cli/tools.md) |
+| `[services.clock]`: `time_zone` | [The time of day](../sdk/clock.md) |
+| `[services.power]`: `source`, `monitor`, `low_mv`, `enough_mv` | [The supply](../sdk/power.md) |
+| `[services.shell]`: `release`, `commands` | [The shell in a release](../sdk/shell.md#in-a-release) |
+| `[services.sleep]`: `mode`, `after`, `wake_every`, `wake_at`, `off_at`, `on_at`, `off_mode` | [Sleep](../sdk/sleep.md) and [schedules](../sdk/sleep-schedules.md) |
+
+## From a file to your program
+
 ```steps From a file to a device in your program
 # You describe the wiring | In the board file
 # The build reads the target | Which pins there are, and what is special about them
