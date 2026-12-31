@@ -290,6 +290,10 @@ fn a_project_cannot_put_something_else_behind_the_address() {
         write(extra.clone(), "include = [\"more.toml\", \"extra.toml\"]\n");
         world.add_fails(&["acme-x"], 1, &["more.toml puts another source"]);
     }
+    // `paths` puts a folder in the place of a package, without naming an address.
+    write(settings.clone(), "paths = [\"../fake\"]\n");
+    write(extra.clone(), "");
+    world.add_fails(&["acme-x"], 1, &["has a line paths"]);
     // The address written another way, and a table that only Auris writes.
     for table in [
         tables.replace("/index/", "/x/../index/"),

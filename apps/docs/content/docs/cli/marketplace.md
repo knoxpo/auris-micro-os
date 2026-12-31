@@ -57,6 +57,8 @@ The address goes into the `Cargo.toml` and `Cargo.lock` of every project, so tak
 
 `auris add` and `auris publish` pull the clone first, with `--ff-only`. Without a network they say that what they know can be old. If the pull fails for another reason, such as a rewritten history or a deleted repository, they stop. If `marketplace.toml` has other values than when you added it, they stop too. Then remove the marketplace and add it again, which shows the values. Somebody else can take a name of an owner or a repository that was freed on GitHub.
 
+A project whose Cargo settings have a line `paths` gets no package from a marketplace: that line puts a folder in the place of a package.
+
 ## A private one
 
 With `private = true`, Cargo cannot fetch the files over the web, so it reads them from the clone. `add` shows two `[source]` tables, and after "Yes" writes them into the settings of Cargo, `~/.cargo/config.toml`. It never overwrites a table: with a mirror for this address already, it stops. If Cargo does not work with the new lines, they are taken out again. `remove` takes them out, and leaves your comments there. If you have added something else to those two tables, it stops and asks you to take them out yourself. If `add` is stopped half way, `remove` cleans up.

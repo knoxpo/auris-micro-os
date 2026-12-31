@@ -55,7 +55,7 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
     };
     let project = project::find_to_add(&here)?;
     check_place(&here, &project.folder)?;
-    markets.check_project_settings(&project.folder)?;
+    markets.check_project_settings(&project.folder, market.is_some())?;
     if let Some(market) = market.filter(|market| market.added) {
         market.pull()?;
     }

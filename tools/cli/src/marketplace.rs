@@ -197,7 +197,13 @@ impl Markets {
 
     /// The settings of a project can put another source behind an address, and keep the address in
     /// Cargo.lock. So a project of somebody else must not do that with a marketplace.
-    pub fn check_project_settings(&self, project: &Path) -> Result<(), Failure> {
+    /// `of_marketplace` says that the package to add comes from one: then `paths` must not be there
+    /// either, which puts a folder in the place of a package and leaves the address in Cargo.lock.
+    pub fn check_project_settings(
+        &self,
+        project: &Path,
+        of_marketplace: bool,
+    ) -> Result<(), Failure> {
         let own = toolchain::cargo_home()?.canonicalize().ok();
         let mut open = Vec::new();
         for folder in project.ancestors() {
@@ -224,6 +230,12 @@ impl Markets {
                 let other = folder.join(other);
                 open.push(without_dots(&other));
                 open.push(other);
+            }
+            if of_marketplace && text.contains_key("paths") {
+                return Err(Failure::failed(format!(
+                    "{} has a line paths, which puts a folder in the place of a package, so the package could be from anybody. Nothing was added",
+                    visible(&file.display().to_string())
+                )));
             }
             // Only Auris writes such a table, and only into the settings of the person.
             let sources = text.get("source").and_then(Item::as_table_like);
