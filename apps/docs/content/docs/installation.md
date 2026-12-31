@@ -15,13 +15,13 @@ You need no copy of the repository. One line installs the `auris` command, and t
 On a Mac with Apple silicon, and on Linux:
 
 ```bash
-curl -fsSL https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.1/install.sh | sh
+curl -fsSL https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.2/install.sh | sh
 ```
 
 On Windows x64, in PowerShell:
 
 ```powershell
-irm https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.1/install.ps1 | iex
+irm https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.2/install.ps1 | iex
 ```
 
 Or with npm, on the same systems:

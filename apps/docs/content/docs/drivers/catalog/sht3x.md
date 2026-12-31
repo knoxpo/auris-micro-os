@@ -24,13 +24,13 @@ Temperature and humidity from the sensors SHT30, SHT31 and SHT35 of Sensirion. T
 This package is not part of a new project, so add it. The tag is the version of Auris that your project uses, as `auris --version` shows it:
 
 ```bash
-auris add auris-sht3x --git https://github.com/knoxpo/auris-micro-os --tag v0.1.0-preview.1
+auris add auris-sht3x --git https://github.com/knoxpo/auris-micro-os --tag v0.1.0-preview.2
 ```
 
 The package compiles C with a build script, which runs on your computer. So `auris add` asks, and its first answer is no. In a script, where nobody can answer, `--allow-build-scripts` says yes:
 
 ```bash
-auris add auris-sht3x --git https://github.com/knoxpo/auris-micro-os --tag v0.1.0-preview.1 --allow-build-scripts
+auris add auris-sht3x --git https://github.com/knoxpo/auris-micro-os --tag v0.1.0-preview.2 --allow-build-scripts
 ```
 
 Check that it is there:

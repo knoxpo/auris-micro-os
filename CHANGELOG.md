@@ -121,6 +121,17 @@ Then `auris setup` gets the compiler for the ESP32, and `auris new` creates a pr
 
 - Auris is now under the [Mozilla Public License 2.0](LICENSE), and no longer under MIT or Apache-2.0. Your own programs stay yours. Whoever changes files of Auris and gives or sells the result shares those files. The examples, and what `auris new` writes, stay under MIT or Apache-2.0. [What this means for you](LICENSING.md)
 
+### Known limits
+
+- This is the first version that is released. What is listed at [0.1.0-preview.1](CHANGELOG.md), which never came out, is part of it too.
+- Your own project cannot use Bluetooth yet. The `auris` package has none.
+- There is no Wi-Fi, and no update by radio.
+- Only one board has been used: an ESP32 DevKit V1 with chip revision 3.1, connected to a Mac.
+- On Linux and Windows, the command was tested on GitHub's computers, without a board. Nobody has tried `auris` with a real board there.
+- The kernel has not finished its 24-hour test.
+- There is nothing for Intel Macs, because Espressif has no ESP32 compiler for them, and nothing yet for Windows on ARM.
+- The programs are not signed by Apple or Microsoft, so macOS or Windows may warn about a file that you downloaded with a browser.
+
 ## 0.1.0-preview.1
 
 Never released.

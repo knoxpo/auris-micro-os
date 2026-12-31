@@ -219,7 +219,7 @@ the same work as an item from the PRD, the two are joined then.
   Works too: `auris inspect tasks` asks the running program for its threads, how deep their stacks went and, with the feature `task-times`, their processor time. `scripts/shell_test.sh emulator tasks` and `board tasks` passed, also with a signed release. `scripts/schedule_test.sh board` also passed, where a long light sleep counts to no thread. See [auris inspect tasks](../apps/docs/content/docs/cli/tasks.md).
   The [release workflow](https://github.com/knoxpo/auris-micro-os/actions/runs/52103146967) ran on `main` on 27 December 2026 without publishing, and all its jobs passed.
   Not tried: a board on Linux or Windows, `flash`, `monitor` and the questions on Windows, and publishing.
-  Missing: a normal release. The first preview, 0.1.0-preview.1, is prepared, and the [releases page](https://github.com/knoxpo/auris-micro-os/releases) shows whether it is out.
+  Missing: a normal release. The first preview, 0.1.0-preview.2, is prepared, and the [releases page](https://github.com/knoxpo/auris-micro-os/releases) shows whether it is out.
 - [ ] **H-01** All bench devices work through the generated board module. *Partly done.*
   Written: the [board file](../examples/esp32/bench/boards/bench.toml), the `bench` example with the states of the pump bench that need no radio, and [the wiring](bench.md). It names what is missing and goes on with the rest. Its states have tests that ran on the host. On the ESP32 without parts, it names all seven devices as missing.
   Pump and valve are on GPIO19 and GPIO18, not on 25 and 26 as in the PRD, because those two belong to the second ADC.
