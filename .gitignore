@@ -4,3 +4,4 @@
 /apps/docs/node_modules/
 /apps/docs/.source/
 /apps/docs/dist/
+.dart_tool/
