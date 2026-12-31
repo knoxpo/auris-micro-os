@@ -1,0 +1,44 @@
+name: New driver
+description: A sensor, display, motor or other part that Auris should support
+labels: [drivers]
+body:
+  - type: markdown
+    attributes:
+      value: Look at the [planned drivers](https://github.com/orgs/knoxpo/projects/2/views/4) first. Please wait for an answer before you build one.
+  - type: input
+    id: part
+    attributes:
+      label: Part
+      placeholder: Maker and exact name
+    validations:
+      required: true
+  - type: input
+    id: datasheet
+    attributes:
+      label: Link to the datasheet
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: How it is connected
+      options: [I2C, SPI, UART, Pins, Analog, Something else]
+    validations:
+      required: true
+  - type: textarea
+    id: use
+    attributes:
+      label: What you need from it
+      description: For example a temperature every second, or an alarm on a pin.
+    validations:
+      required: true
+  - type: dropdown
+    id: help
+    attributes:
+      label: What you can do
+      options:
+        - Write the driver, and test it with the real part
+        - Test it with the real part
+        - Neither, I only need it
+    validations:
+      required: true
