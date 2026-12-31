@@ -71,21 +71,29 @@ know what each one expects.
 
 ## A measurement
 
-`benches/switch.rs` is built the same way, with `[[bench]]` and `harness = false`.
+`benches/clock.rs` is built the same way, with `[[bench]]` and `harness = false`.
 
 ```rust
-bench::run("thread switch", 10_000, || cx.give_way());
+bench::run("reading the clock", 10_000, || {
+    core::hint::black_box(cx.now());
+});
 bench::done()
 ```
 
 ```text
-$ auris bench switch
-result thread switch: median 8000 ns, 99% 8000 ns, longest 12000 ns
-stored in benchmarks/switch-esp32-1a2b3c4d5e6f.txt
+$ auris bench clock
+result reading the clock: median 600 ns, 99% 700 ns, longest 4000 ns
+stored in benchmarks/clock-esp32-1a2b3c4d5e6f.txt
 ```
 
 The numbers above are made up. `run` is the histogram of `examples/esp32/benchmark`, about
-2 KB of RAM, and a program may also print `result` lines of its own. The file holds what
+2 KB of RAM, with one change. That one counts 1,000 steps of 0.1 us and puts all longer samples
+in the last step, so anything over 100 us would have a wrong median and 99%. `bench::run` must
+grow its range instead: a sample that does not fit joins the steps in pairs and doubles their
+width. A step then stays below 1/500 of the longest sample, or 0.1 us. One very long sample
+makes all steps wider. A measurement of a thread switch needs a second thread of the same
+priority that gives way too, or `give_way` returns without a switch. A program may also print
+`result` lines of its own. The file holds what
 `scripts/benchmark.sh` stores: the Git ID of the project (`-dirty` if changed, `unknown` without
 Git), the compiler, the release profile, the board file, and the program's size in flash and
 RAM from the build report. A run that panics, restarts or does not end stores nothing.
