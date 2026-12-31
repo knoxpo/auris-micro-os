@@ -75,7 +75,7 @@ pub const GROUPS: [(&str, &str); 6] = [
     ("board", "Check a board file, or start a new one"),
     (
         "inspect",
-        "Show the pins, the memory, the crashes or the sleep of a project",
+        "Show the pins, the memory, the crashes, the threads or the sleep of a project",
     ),
     (
         "marketplace",
