@@ -444,11 +444,11 @@ mod tests {
         assert!(lines.contains("cargo:warning=src/more/a.c:1:"), "{lines}");
         let error = run(&job("error", "int a(void) { return b; }\n"), &[]).unwrap_err();
         assert!(
-            error.starts_with(
-                "the C code of the package my-sensor does not compile:\nsrc/more/a.c:1:"
-            ),
+            error.starts_with("the C code of the package my-sensor does not compile:\n"),
             "{error}"
         );
+        // GCC names the function in a line before it.
+        assert!(error.contains("\nsrc/more/a.c:1:"), "{error}");
         let clock = "const char *a(void) { return __TIME__; }\n";
         assert!(run(&job("time", clock), &[]).is_err());
     }
