@@ -129,7 +129,7 @@ fn run(kind: Extra, options: &Options, json: bool) -> Result<String, Failure> {
             Place::Board(port) => on_board(port, &image, &command, kind, seconds, json)?,
             Place::Emulator(program) => in_the_emulator(program, &image, kind, seconds, json)?,
         };
-        let mut verdict = judge(kind, &heard.lines, seconds);
+        let mut verdict = judge(kind, &heard.lines, seconds, heard.ended.as_deref());
         if !heard.outside_kept {
             verdict
                 .problems
@@ -340,6 +340,8 @@ struct Heard {
     lines: Vec<String>,
     /// Whether nothing was written behind the flash layout, which only the emulator can say.
     outside_kept: bool,
+    /// What the emulator said, if it ended by itself.
+    ended: Option<String>,
 }
 
 /// Collects lines, shows them, and knows when to stop.
@@ -507,6 +509,7 @@ fn on_board(
     Ok(Heard {
         lines,
         outside_kept: true,
+        ended: None,
     })
 }
 
@@ -520,8 +523,12 @@ fn in_the_emulator(
     let mut decoder = decoder(image)?;
     let mut emulator = Emulator::start(program, image)?;
     let mut listener = Listener::new(kind, seconds, json);
+    let mut ended = false;
     while listener.goes_on() {
-        let Some(bytes) = emulator.read() else { break };
+        let Some(bytes) = emulator.read() else {
+            ended = true;
+            break;
+        };
         listener.take(decoder.take(&bytes, Instant::now()));
         // It asks for the time, and gets none. So a run is the same each time.
         decoder.wants_time = None;
@@ -534,8 +541,10 @@ fn in_the_emulator(
             emulator.errors()
         )));
     }
+    let ended = ended.then(|| emulator.errors());
     Ok(Heard {
         lines,
+        ended,
         outside_kept: emulator.end(),
     })
 }
@@ -580,7 +589,7 @@ struct Verdict {
     problems: Vec<String>,
 }
 
-fn judge(kind: Extra, lines: &[String], seconds: u64) -> Verdict {
+fn judge(kind: Extra, lines: &[String], seconds: u64, ended: Option<&str>) -> Verdict {
     let mut verdict = Verdict::default();
     // Since the last start, which the counts of the program are about.
     let mut since = [0; 3];
@@ -593,11 +602,18 @@ fn judge(kind: Extra, lines: &[String], seconds: u64) -> Verdict {
                 ));
                 break;
             }
-            (starts, announced, since) = (starts + 1, false, [0; 3]);
+            (starts, announced) = (starts + 1, false);
+            if last.is_none() {
+                since = [0; 3];
+            }
         }
         announced |= line == RESTARTING;
         if is_crash(line) {
             verdict.problems.push(line.clone());
+        }
+        // What comes after the last line counts no checks, but can still fail the run.
+        if last.is_some() {
+            continue;
         }
         let found = [
             ("pass ", &mut verdict.passed),
@@ -615,11 +631,14 @@ fn judge(kind: Extra, lines: &[String], seconds: u64) -> Verdict {
         }
         if is_last(kind, line) {
             last = Some(line);
-            break;
         }
     }
     verdict.problems.truncate(5);
     match (kind, last) {
+        (_, None) if ended.is_some() => verdict.problems.push(format!(
+            "the emulator ended before the last line. It said: {}",
+            ended.unwrap_or_default()
+        )),
         // After a crash the run ends early, and the crash says enough.
         (_, None) if !verdict.problems.is_empty() => {}
         (_, None) => verdict.problems.push(format!(
@@ -658,23 +677,35 @@ fn judge(kind: Extra, lines: &[String], seconds: u64) -> Verdict {
     verdict
 }
 
-/// The Git ID of the project, `-dirty` if it has changes, or `unknown`.
+/// The Git ID of the project, `-dirty` if something is not committed, or `unknown`. New files count,
+/// and `benchmarks/` does not, because that is where the results go.
 fn git_id(folder: &Path) -> String {
-    let mut git = Command::new("git");
-    git.current_dir(folder);
+    let git = |args: &[&str]| {
+        let mut git = Command::new("git");
+        let output = git.current_dir(folder).args(args).output().ok()?;
+        let text = || String::from_utf8_lossy(&output.stdout).trim().to_owned();
+        output.status.success().then(text)
+    };
     // Without the names of tags, which can have any character.
-    git.args([
-        "describe",
-        "--always",
-        "--dirty",
-        "--abbrev=12",
-        "--exclude=*",
+    let id = git(&["describe", "--always", "--abbrev=12", "--exclude=*"]);
+    let changes = git(&[
+        "status",
+        "--porcelain",
+        "--untracked-files=normal",
+        "--",
+        ":/",
+        ":(exclude)benchmarks",
     ]);
-    let output = git.output().ok().filter(|output| output.status.success());
-    let id = output.map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned());
-    let is_name = |c: char| c.is_ascii_alphanumeric() || c == '-';
-    id.filter(|id| !id.is_empty() && id.chars().all(is_name))
-        .unwrap_or_else(|| "unknown".into())
+    let is_name = |c: char| c.is_ascii_alphanumeric();
+    match (id, changes) {
+        (Some(id), Some(changes)) if !id.is_empty() && id.chars().all(is_name) => {
+            match changes.is_empty() {
+                true => id,
+                false => format!("{id}-dirty"),
+            }
+        }
+        _ => "unknown".into(),
+    }
 }
 
 /// The lines of the release profile in Cargo.toml, as scripts/benchmark.sh takes them.
@@ -744,13 +775,13 @@ mod tests {
     }
 
     fn problems(kind: Extra, text: &str) -> Vec<String> {
-        judge(kind, &lines(text), 60).problems
+        judge(kind, &lines(text), 60, None).problems
     }
 
     #[test]
     fn a_good_test_has_no_problem() {
         let text = "ets Jun  8 2016\nAuris bootloader 1\nhello\npass adds\nskip sensor: none\ntest done: 1 passed, 0 failed, 1 skipped\nFAIL too late";
-        let verdict = judge(Extra::Test, &lines(text), 60);
+        let verdict = judge(Extra::Test, &lines(text), 60, None);
         assert!(verdict.problems.is_empty(), "{verdict:?}");
         assert_eq!(verdict.passed, ["adds"]);
         assert_eq!(verdict.skipped, ["sensor: none"]);
@@ -794,7 +825,7 @@ mod tests {
         }
         // The program says that it restarts. The counts are those since then.
         let text = "Auris bootloader 1\npass a\n     restarting\nAuris bootloader 1\npass b\ntest done: 1 passed, 0 failed, 0 skipped";
-        let verdict = judge(Extra::Test, &lines(text), 60);
+        let verdict = judge(Extra::Test, &lines(text), 60, None);
         assert!(verdict.problems.is_empty(), "{verdict:?}");
         assert_eq!(verdict.passed, ["a", "b"]);
     }
@@ -828,6 +859,67 @@ mod tests {
         ] {
             assert!(!problems(Extra::Bench, text).is_empty(), "{text}");
         }
+    }
+
+    #[test]
+    fn a_crash_or_restart_after_the_last_line_fails() {
+        for (kind, good) in [
+            (
+                Extra::Test,
+                "Auris bootloader 1\npass a\ntest done: 1 passed, 0 failed, 0 skipped\n",
+            ),
+            (Extra::Bench, "Auris bootloader 1\nresult x\nbench done\n"),
+        ] {
+            for (after, expected) in [
+                ("panic in thread \"w\": x", "panic in thread \"w\": x"),
+                (
+                    "Auris bootloader 1\npass a",
+                    "a restart that was not planned",
+                ),
+            ] {
+                let found = problems(kind, &format!("{good}{after}")).join(". ");
+                assert!(found.contains(expected), "{after}: {found}");
+            }
+            assert!(
+                problems(kind, &format!("{good}     restarting\nAuris bootloader 1")).is_empty()
+            );
+        }
+    }
+
+    #[test]
+    fn an_emulator_that_ends_early_is_not_a_timeout() {
+        let early = judge(Extra::Test, &lines("Auris bootloader 1"), 60, Some("boom"));
+        assert_eq!(
+            early.problems,
+            ["the emulator ended before the last line. It said: boom"]
+        );
+        let done = "pass a\ntest done: 1 passed, 0 failed, 0 skipped";
+        let done = judge(Extra::Test, &lines(done), 60, Some(""));
+        assert!(done.problems.is_empty(), "{done:?}");
+    }
+
+    #[test]
+    fn a_new_file_makes_the_id_dirty_and_a_stored_result_does_not() {
+        let folder = std::env::temp_dir().join(format!("auris-git-id-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(folder.join("benchmarks")).unwrap();
+        assert_eq!(git_id(&folder), "unknown");
+        let git = |args: &[&str]| {
+            let mut git = Command::new("git");
+            git.current_dir(&folder)
+                .args(["-c", "user.name=t", "-c", "user.email=t@t.test"])
+                .args(["-c", "commit.gpgsign=false"])
+                .args(args);
+            assert!(git.output().unwrap().status.success(), "{args:?}");
+        };
+        git(&["init", "-q"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "one"]);
+        fs::write(folder.join("benchmarks/x.txt"), "1").unwrap();
+        let clean = git_id(&folder);
+        assert!(clean.len() >= 12 && !clean.contains('-'), "{clean}");
+        fs::write(folder.join("new.rs"), "").unwrap();
+        assert_eq!(git_id(&folder), format!("{clean}-dirty"));
+        fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

@@ -57,9 +57,11 @@ A test fails if:
 
 - a check failed, or a line starts with `FAIL`;
 - the lines do not add up to the counts, because one was lost or a line of your own starts like them;
-- the program panicked, or restarted without saying so;
+- the program panicked, or restarted without saying so, also just after the last line;
 - the last line did not come within 60 seconds, or what `--seconds` says;
 - there were no checks at all.
+
+To restart on purpose, a program says so first: it prints the line `     restarting`, exactly, with five spaces before the word. The checks are then counted from the new start.
 
 Skips are shown, and do not fail. Exit code 0 means that every test ran and passed. 3 is a problem with the board. `--json` gives the counts and the names.
 
@@ -85,7 +87,7 @@ fn main(cx: ThreadCx) -> ! {
 
 `bench::run` prints a line `result reading the clock: median ... ns, 99% ... ns, longest ... ns`. A program may print `result` lines of its own. A measurement of a thread switch needs a second thread of the same priority that gives way too, or `give_way` returns without a switch.
 
-The results go into `benchmarks/<name>-esp32-<Git ID>.txt` in the project, with the compiler, the release profile, the board file and the size of the program. The ID ends with `-dirty` if the project has changes, and is `unknown` without Git. A run that panics, restarts or does not end stores nothing. There are no limits and no comparison with an earlier run. There is no `--emulator`, because the emulator counts instructions and measures no time.
+The results go into `benchmarks/<name>-esp32-<Git ID>.txt` in the project, with the compiler, the release profile, the board file and the size of the program. The ID ends with `-dirty` if the repository has changes or new files that are not committed, outside `benchmarks/`, and is `unknown` without Git. A run that panics, restarts or does not end stores nothing. There are no limits and no comparison with an earlier run. There is no `--emulator`, because the emulator counts instructions and measures no time.
 
 ## One at a time
 

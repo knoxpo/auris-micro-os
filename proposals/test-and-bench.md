@@ -91,9 +91,8 @@ stored in benchmarks/clock-esp32-1a2b3c4d5e6f.txt
 The numbers above are made up. `run` is the histogram of `examples/esp32/benchmark`, about
 2 KB of RAM, with one change. That one counts 1,000 steps of 0.1 us and puts all longer samples
 in the last step, so anything over 100 us would have a wrong median and 99%. `bench::run` must
-grow its range instead: a sample that does not fit joins the steps in pairs and doubles their
-width. A step then stays below 1/500 of the longest sample, or 0.1 us. One very long sample
-makes all steps wider. A measurement of a thread switch needs a second thread of the same
+hold any length: it has 32 steps for each power of two, so a step is at most 1/32 of the time in
+it, and one very long sample changes no other. A measurement of a thread switch needs a second thread of the same
 priority that gives way too, or `give_way` returns without a switch. A program may also print
 `result` lines of its own. The file holds what
 `scripts/benchmark.sh` stores: the Git ID of the project (`-dirty` if changed, `unknown` without

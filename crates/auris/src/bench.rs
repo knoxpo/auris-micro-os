@@ -14,7 +14,8 @@
 //! ```
 //!
 //! Times are counted in cycles of the processor, which runs at 240 MHz, and include interrupts and
-//! other threads that run meanwhile, and the few cycles of the counting. One sample has to be shorter
+//! other threads that run meanwhile, and the few cycles of the counting. The median and the 99% are
+//! rounded up, by at most 1/32. One sample has to be shorter
 //! than 17 seconds. [`run`] keeps about 2 KB on the stack of the thread.
 
 mod histogram;
@@ -26,7 +27,7 @@ const CPU_MHZ: u64 = 240;
 /// Calls `sample` this many times, and prints one line with the median, the time that 99% stay below,
 /// and the longest.
 pub fn run(name: &str, samples: u16, mut sample: impl FnMut()) {
-    let mut times = Histogram::new((CPU_MHZ / 10) as u32);
+    let mut times = Histogram::new();
     for _ in 0..samples {
         let start = auris_start_esp32::cycles();
         sample();

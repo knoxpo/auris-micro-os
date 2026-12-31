@@ -1,36 +1,34 @@
-//! How often each time came, in steps that grow wider as the longest sample needs it. tests/bench.rs
-//! tests it on the computer.
+//! How often each time came, in steps that are a fixed share of the time: 32 for each power of two. So
+//! one very long sample does not change what the others say. tests/bench.rs tests it on the computer.
 
-const STEPS: usize = 1000;
+/// How many steps each power of two has.
+const PARTS: u32 = 32;
+/// Every `u32` has a step: those below 32 have one each, and 27 powers of two follow.
+const STEPS: usize = 28 * PARTS as usize;
 
 pub struct Histogram {
     counts: [u16; STEPS],
-    /// Of one step.
-    width: u32,
     longest: u32,
 }
 
 impl Histogram {
-    /// `width` is that of one step until a longer sample comes. It must not be 0.
-    pub const fn new(width: u32) -> Self {
+    pub const fn new() -> Self {
         Self {
             counts: [0; STEPS],
-            width,
             longest: 0,
         }
     }
 
     /// Takes at most 65,535 samples.
     pub fn add(&mut self, time: u32) {
-        while (time / self.width) as usize >= STEPS {
-            // Each pair of steps becomes one of twice the width.
-            for i in 0..STEPS / 2 {
-                self.counts[i] = self.counts[2 * i] + self.counts[2 * i + 1];
+        let step = match time.checked_sub(PARTS) {
+            None => time,
+            Some(_) => {
+                let shift = time.ilog2() - PARTS.ilog2();
+                shift * PARTS + (time >> shift)
             }
-            self.counts[STEPS / 2..].fill(0);
-            self.width *= 2;
-        }
-        self.counts[(time / self.width) as usize] += 1;
+        };
+        self.counts[step as usize] += 1;
         self.longest = self.longest.max(time);
     }
 
@@ -46,11 +44,17 @@ impl Histogram {
         for (step, &count) in self.counts.iter().enumerate() {
             seen += u32::from(count);
             if seen >= wanted {
-                return (step as u32 + 1)
-                    .saturating_mul(self.width)
-                    .min(self.longest);
+                return end_of(step as u32).min(u64::from(self.longest)) as u32;
             }
         }
         self.longest
+    }
+}
+
+/// The first time above those of a step.
+fn end_of(step: u32) -> u64 {
+    match step.checked_sub(PARTS) {
+        None => u64::from(step) + 1,
+        Some(above) => u64::from(PARTS + above % PARTS + 1) << (above / PARTS),
     }
 }
