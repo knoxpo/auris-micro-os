@@ -7,6 +7,7 @@ A **decorator** is a line above a function that says what the function is for. I
 | `fn` or `async fn` | `#[auris::main]` | The first thread of the program. There is one of these |
 | `fn` | `#[auris::thread]` | One more thread |
 | `async fn` | `#[auris::task]` | An async task, which runs inside a thread |
+| `fn` | `#[auris::command]` | A command that somebody can run on the device |
 
 [Hello, line by line](/docs/sdk/hello.md) explains the first one with pictures, and [the auris package](/docs/sdk/package.md#threads) has the rules for all threads.
 
@@ -49,7 +50,7 @@ With the feature `async`, main can be an `async fn` that takes a `Spawner`. `aur
 
 The decorators use `app!`, so a program has either this or `app!`.
 
-[In the code](https://github.com/knoxpo/auris-micro-os/blob/main/crates/auris/src/lib.rs#L108)
+[In the code](https://github.com/knoxpo/auris-micro-os/blob/main/crates/auris/src/lib.rs#L145)
 
 [The supervisor](/docs/sdk/supervisor.md) says what it notices, and how to write a self-test.
 
@@ -65,7 +66,7 @@ Both settings have to be there:
 Each takes a number or a constant. The function takes a `ThreadCx` and never returns, but can
 end with `cx.exit()`. `app!` takes the thread too, as `sensor::THREAD` for a function `sensor`.
 
-[In the code](https://github.com/knoxpo/auris-micro-os/blob/main/crates/auris/src/lib.rs#L149)
+[In the code](https://github.com/knoxpo/auris-micro-os/blob/main/crates/auris/src/lib.rs#L186)
 
 If the compiler warns that the function is never used, the `threads` of main do not list it:
 
@@ -118,7 +119,7 @@ that needs one first has a plain main that ends with `run_tasks`.
 This is the decorator of Embassy's executor, and takes the same settings. With
 `#[auris::task(pool_size = 2)]`, two of the task can run at once.
 
-[In the code](https://github.com/knoxpo/auris-micro-os/blob/main/crates/auris/src/lib.rs#L139)
+[In the code](https://github.com/knoxpo/auris-micro-os/blob/main/crates/auris/src/lib.rs#L176)
 
 ## `Spawner`
 
@@ -126,7 +127,7 @@ Starts async tasks. An async `main` gets one. Needs the feature `async`.
 
 `spawner.spawn(blink().unwrap())` starts the task `blink`. `unwrap` panics if as many of it as `pool_size` run already.
 
-[In the code](https://github.com/knoxpo/auris-micro-os/blob/main/crates/auris/src/lib.rs#L155)
+[In the code](https://github.com/knoxpo/auris-micro-os/blob/main/crates/auris/src/lib.rs#L192)
 
 ## `run_tasks`
 
@@ -155,6 +156,47 @@ async fn blink() {
 ```
 
 [In the code](https://github.com/knoxpo/auris-micro-os/blob/main/crates/auris/src/lib.rs#L50)
+
+## A command for the shell
+
+[The shell](/docs/sdk/shell.md#a-command-of-your-own) shows how a command and an app fit into a program.
+
+## `#[auris::command]`
+
+Makes a function a command, which somebody can run on the device with `auris shell` or in a serial
+terminal. Needs the feature `shell`, and a thread that calls `shell::over_cable`.
+
+```rust
+use core::{fmt::Write, sync::atomic::{AtomicU8, Ordering}};
+use auris::{ThreadCx, shell::{self, Out}};
+
+static LEVEL: AtomicU8 = AtomicU8::new(0);
+
+/// Sets the brightness, 0 to 100.
+#[auris::command]
+fn level(_cx: &ThreadCx, out: &mut Out, percent: u8) -> shell::Result {
+    if percent > 100 {
+        return Err("0 to 100".into());
+    }
+    LEVEL.store(percent, Ordering::Relaxed);
+    writeln!(out, "brightness is {percent}")?;
+    Ok(())
+}
+```
+
+- The name of the function is the name of the command.
+- The comment above it is the help, up to the first empty line. It takes room in the program, and may
+  have only ASCII characters. Name, arguments and help have at most 96 characters together.
+- Behind `out` come the arguments: whole numbers such as `u8` and `i32`, `bool`, which somebody types as
+  `true` or `false`, and `&str`. Text with spaces stands in `"quotes"`, and text cannot have a quote in
+  it. If one is missing, too much or does not fit its type, the command does not run.
+
+It runs if `shell::commands!` or `shell::app!` lists it. The compiler warns about one that is in no list.
+
+**It runs in the thread of the shell,** on its stack. It may block, and the shell waits for it as long as
+it takes. It reaches another thread with a `Queue`, a `Mutex` or an atomic.
+
+[In the code](https://github.com/knoxpo/auris-micro-os/blob/main/crates/auris/src/lib.rs#L107)
 
 ## The packages of Embassy
 

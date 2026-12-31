@@ -10,11 +10,13 @@ Programs get nearly all of these names from the package `auris`. The few that on
 | [`Deadline`](/docs/kernel/reference/time.md#deadline) | How long a call may block. |
 | [`Duration`](/docs/kernel/reference/time.md#duration) | A length of time, counted in whole microseconds. |
 | [`EventFlags`](/docs/kernel/reference/messages.md#eventflags) | 32 flags that threads can wait for. |
+| [`find`](/docs/kernel/reference/threads.md#find) | The thread with this number, as for `info`, if it is one of `threads`. |
 | [`flash_window`](/docs/kernel/reference/system.md#flashwindow) | Runs one flash operation while nothing else uses flash, and tells the listener before and after. |
 | [`FlashWindow`](/docs/kernel/reference/system.md#flashwindow-1) | What a listener hears about a flash operation. |
 | [`Full`](/docs/kernel/reference/messages.md#full) | The queue was full. |
 | [`info`](/docs/kernel/reference/context.md#info) | Describes the thread in slot `index`, or `None` if the slot is free. |
 | [`Instant`](/docs/kernel/reference/time.md#instant) | A point in time, counted in microseconds since the start of the chip. |
+| [`is_alone`](/docs/kernel/reference/threads.md#isalone) | Whether every other thread waits for something. |
 | [`IsrCx`](/docs/kernel/reference/context.md#isrcx) | Proof of running in an interrupt handler. |
 | [`longest_flash_window`](/docs/kernel/reference/system.md#longestflashwindow) | How long the longest flash window so far has lasted. |
 | [`MAX_THREADS`](/docs/kernel/reference/threads.md#maxthreads) | The most threads that can exist at a time, the idle thread included. |
@@ -24,10 +26,12 @@ Programs get nearly all of these names from the package `auris`. The few that on
 | [`NoRoom`](/docs/kernel/reference/threads.md#noroom) | All thread slots are in use. |
 | [`on_flash_window`](/docs/kernel/reference/system.md#onflashwindow) | Sets the function that hears about every flash window, in the thread that opens it. |
 | [`Priority`](/docs/kernel/reference/threads.md#priority) | How urgent a thread is: 1 to 31, and a higher number wins. |
+| [`processor_time`](/docs/kernel/reference/system.md#processortime) | The processor time of the thread in slot `index` so far, in microseconds. |
 | [`Queue`](/docs/kernel/reference/messages.md#queue) | A first-in, first-out queue with room for `N` items. |
 | [`RecursiveMutex`](/docs/kernel/reference/locks.md#recursivemutex) | A mutex that its holder may lock again. |
 | [`run`](/docs/kernel/reference/system.md#run) | Runs async tasks in this thread for good. |
 | [`Semaphore`](/docs/kernel/reference/locks.md#semaphore) | A number of permits that threads can take, give back and wait for. |
+| [`slept`](/docs/kernel/reference/system.md#slept) | The chip slept for `us` microseconds on behalf of the running thread, and the clock was moved on by as much. |
 | [`SLICE`](/docs/kernel/reference/threads.md#slice) | How long threads of equal priority run before taking turns. |
 | [`spawn_raw`](/docs/kernel/reference/threads.md#spawnraw) | Adds a thread from raw parts. |
 | [`Stack`](/docs/kernel/reference/threads.md#stack) | Memory for one thread's stack. |

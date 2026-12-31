@@ -57,4 +57,4 @@ A test cuts the power at every write and erase, with four kinds of damage each t
 
 With the `auris` package, a version confirms itself after it has run for five seconds. The trial notices a panic, and a hang that stops the whole system, for example with interrupts masked. It does not notice threads that loop or wait forever, even if all of them do.
 
-A program with a [supervisor](/docs/sdk/supervisor.md) decides more strictly: its threads have to check in, and its own checks have to pass, within 60 seconds. Otherwise the device goes back. `trial-test` shows it on the ESP32 in Micro and both sizes of Lite.
+A program with a [supervisor](/docs/sdk/supervisor.md) decides more strictly: its threads have to check in, and its own checks have to pass, within 60 seconds. Otherwise the device goes back. A device on trial [does not go to deep sleep](/docs/sdk/sleep.md#what-keeps-it-awake), because the wake-up would look like a failed start. `trial-test` shows it on the ESP32 in Micro and both sizes of Lite.

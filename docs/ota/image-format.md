@@ -40,7 +40,7 @@ The last three are not set while all their bits are 1, as after an erase. Writin
 
 ## Make and check the files
 
-`auris build` makes everything that a project needs. For tests, `auris-pack` works on single files. It never touches a device. In the folder of the repository:
+`auris build` makes everything that a project needs. For tests, `auris-pack` works on single files. It never touches a device. It is not part of a release, so this is for work [in the repository](/docs/contributing/setup.md):
 
 ```bash
 cargo run -p auris-pack -- record micro app.bin 1.2.3 record.bin

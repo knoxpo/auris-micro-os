@@ -52,17 +52,22 @@ One thing that happened, with its time and its thread.
 
 ```rust
 pub enum Event {
-    /// The thread started to run.
     Run,
-    /// It waits for something.
     Block,
-    /// It can run again.
     Wake,
-    /// Its priority is now this, by request or by inheritance.
     Priority(u8),
 }
 ```
 
 What happened to the thread.
+
+**Variants**
+
+| Name | What it is |
+|---|---|
+| `Run` | The thread started to run. |
+| `Block` | It waits for something. |
+| `Wake` | It can run again. |
+| `Priority` | Its priority is now this, by request or by inheritance. |
 
 [In the code](https://github.com/knoxpo/auris-micro-os/blob/main/crates/kernel/src/trace.rs#L9)

@@ -16,7 +16,7 @@ fn hello(cx: ThreadCx) -> ! {
 
 Names the threads of a program that does not use `#[auris::main]`. The system starts all of them once the chip is ready. Use it once, outside any function. More threads than `MAX_APP_THREADS` do not compile. After a `;`, it can name a `Supervisor`: `app!(PUMP; supervisor = SUPERVISOR)`. [The supervisor](/docs/sdk/supervisor.md) says what that does.
 
-[In the code](https://github.com/knoxpo/auris-micro-os/blob/main/crates/auris/src/lib.rs#L255)
+[In the code](https://github.com/knoxpo/auris-micro-os/blob/main/crates/auris/src/lib.rs#L312)
 
 The decorators use it too, so most programs do not name it. It is for threads that are made by hand:
 
@@ -34,7 +34,7 @@ send buffer, which holds 126 bytes. Lines can mix if several threads print at on
 
 It takes the same patterns as the `println!` of Rust: `{}` for a value, and `{:?}` for the details of one.
 
-[In the code](https://github.com/knoxpo/auris-micro-os/blob/main/crates/auris/src/lib.rs#L287)
+[In the code](https://github.com/knoxpo/auris-micro-os/blob/main/crates/auris/src/lib.rs#L360)
 
 ## `board!`
 
@@ -54,14 +54,17 @@ The most threads that `app!` takes. The system keeps two for itself.
 
 That makes 30.
 
-[In the code](https://github.com/knoxpo/auris-micro-os/blob/main/crates/auris/src/lib.rs#L208)
+[In the code](https://github.com/knoxpo/auris-micro-os/blob/main/crates/auris/src/lib.rs#L265)
 
 ## Modules
 
 | Module | What is in it |
 |---|---|
 | `auris::wiring` | The types of [devices and buses](/docs/drivers/reference/devices.md) |
+| `auris::device` | [One interface for each kind of device](/docs/drivers/reference/device-classes.md) of the package `auris-device` |
 | `auris::embedded_hal` | The common traits for pins and buses of the package `embedded-hal` 1.0. A driver that you bring takes these |
+| `auris::embedded_io` | The common traits for [serial lines](/docs/drivers/serial-lines.md#with-other-packages) of the package `embedded-io` 0.7 |
+| `auris::log` | [Log messages](/docs/sdk/reference/log.md) whose texts stay on the computer |
 | `auris::update` | [Signed updates](#update) over the cable |
 | `auris::embassy_time` and two more | [The packages of Embassy](/docs/sdk/reference/decorators.md#the-packages-of-embassy) for async tasks |
 

@@ -4,18 +4,14 @@ These pages are for work on Auris itself. To build a device with it, start with 
 
 | Page | Answers |
 |---|---|
+| [Work from the repository](/docs/contributing/setup.md) | How do I set up the tools and build the command? |
 | [Branches](/docs/contributing/branches.md) | Where does my work start, and how does it get into `main`? |
 | [Sharing the test board](/docs/contributing/test-board.md) | How do several people and agents use the one board? |
 | [Scripts and tests](/docs/contributing/scripts.md) | What do I run before a merge, and what does it need? |
 
 ## Your first change
 
-Changes are welcome, from a corrected word to a new driver.
-
-1. For something large, open an [issue](https://github.com/knoxpo/auris-micro-os/issues) first, so that nobody builds the same thing twice.
-2. Fork the repository, and make the change on a branch.
-3. Run `scripts/check.sh`. It needs no board.
-4. Open a pull request, and say what you changed and how you tested it.
+Changes are welcome, from a corrected word to a new driver. [CONTRIBUTING.md](https://github.com/knoxpo/auris-micro-os/blob/main/CONTRIBUTING.md) goes through it step by step: how to find and take a ticket, set up, check the change, and open a pull request. Many changes need no board.
 
 Auris is under the [Mozilla Public License 2.0](https://github.com/knoxpo/auris-micro-os/blob/main/LICENSING.md). What you send in is under the licence of the files that it belongs to, and you keep the copyright of your work.
 
@@ -25,7 +21,7 @@ This is how those who work on the phases of the roadmap do it.
 
 1. Pick an item from the [roadmap](https://github.com/knoxpo/auris-micro-os/blob/main/docs/roadmap.md). Its "done when" says what has to be shown.
 2. Start a `feature/` branch from the branch of its phase, in a Git worktree of its own.
-3. Install the pinned tools with `scripts/setup.sh`, if they are not there yet.
+3. [Install the pinned tools](/docs/contributing/setup.md) with `scripts/setup.sh`, if they are not there yet.
 4. Write the change and its tests.
 5. Take in the latest phase branch, and run `scripts/check.sh`. It needs no board.
 6. If the change alters what runs on the board, run its [board tests](/docs/contributing/scripts.md#on-the-board) too.

@@ -2,7 +2,7 @@
 
 A program can take a signed update over the serial line, while it runs and prints. [`auris ota install`](/docs/cli/ota.md#auris-ota-install) sends it.
 
-It passed on the ESP32 with the profiles `micro` and `lite`. [What was tested](#what-is-tested) says what ran where. In `micro`, it also survived [6 real power cuts](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/power-cuts-and-clock-esp32.txt).
+It passed on the ESP32 with the profiles `micro` and `lite`. [What was tested](#what-is-tested) says what ran where. In `micro`, it also survived [6 real power cuts](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/power-cuts-and-clock-esp32.txt), and [7 more](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/power-pulls-at-points-esp32.txt), each at a point of its own.
 
 ## Add it to a program
 
@@ -30,11 +30,11 @@ Add `updates` to the `threads` of `#[auris::main]`. Write this first version wit
 
 - `over_cable` never returns, and has the settings to itself. So a program that uses [`auris-storage`](https://github.com/knoxpo/auris-micro-os/blob/main/docs/storage.md) directly may do that only before this thread starts, or in it before the call, and must not use that store afterwards. Nothing checks this. A store that was opened before does not know what the update thread wrote, and its next changes can remove the epoch.
 
-The last argument decides whether the device may update now. Return `Err(NotReady::Busy)`, `Power` or `OutputActive`, and the device refuses. It is asked at the offer, before each part of 1 KiB is written, before the last check, and before the restart. So it has to answer at once.
+The last argument decides whether the device may update now. Return `Err(NotReady::Busy)`, `Power` or `OutputActive`, and the device refuses. It is asked at the offer, before each part of 1 KiB is written, before the last check, and before the restart. So it has to answer at once. For the power, [`board::enough_power()`](/docs/sdk/power.md#before-an-update) does.
 
 A no in the middle keeps what has arrived. `auris ota install` asks again for 30 seconds, then stops, and the same command goes on later. The restart waits for as long as the answer is no. An output that turns on right after a yes can still meet one erase, in which no thread runs for up to 23.8 ms.
 
-- The thread takes **all serial input**. The program cannot read any itself.
+- The thread takes **all serial input**. The program cannot read any itself. If another thread has the cable already, this one prints that and ends. For a [shell](/docs/sdk/shell.md) beside updates, one thread does both.
 - A thread that is more urgent must not work for longer than 80 ms without a pause. Otherwise input gets lost, and the transfer takes longer.
 - A less urgent thread that prints without a pause does not stop the replies. On the ESP32, the transfer took 6 to 8% longer beside such a program.
 - With `nano`, the build stops, because Nano has one slot.
@@ -169,6 +169,7 @@ On the computer, the real `auris` command sends releases over a pseudo terminal 
 - The device restarts in the middle, and the serial line closes.
 - The reply to the finish is lost, and an old reply comes late.
 - The program says no in the middle, or never agrees to the restart.
+- The power service says no, because the made-up voltage falls or there is no battery.
 - These are refused: a wrong key, another product, an older version, a damaged file, and an image that is too large.
 
 The tests of the messages, the frames and the service also run in the layouts of both sizes of `lite`.
@@ -179,4 +180,6 @@ In `micro`, the board was reset 35 times at random moments of updates: during th
 
 In the emulator, `scripts/update_test.sh emulator` runs the whole way with a real program. It [passes](/docs/contributing/scripts.md#updates-over-the-cable) in `micro` and in both sizes of `lite`. The test program says no at the first offer, during the transfer, and for ten seconds before the restart. The emulator says nothing about the speed of the line, or about flash that blocks for a while.
 
-Not tested yet: a real power cut during the check and selection, or in `lite`, more than one board, and Windows or Linux as the computer.
+Two more tests [passed on the ESP32](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/log-and-update-points-esp32.txt) in `micro`. One [stops the device at each of the 11 points](/docs/contributing/scripts.md#a-stop-at-each-of-the-11-points) where the power may go. In the other, the program [asks the power service](/docs/contributing/scripts.md#updates-and-the-power-service). A reset ended the device there and the voltage was made up, so neither says anything about real power. Then a person pulled the cable [at 7 of these points](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/power-pulls-at-points-esp32.txt), once at each, and all passed.
+
+Not tested yet: a real power cut in `lite`, or in the middle of each write of a normal program, more than one board, and Windows or Linux as the computer.

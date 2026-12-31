@@ -17,7 +17,7 @@ The sizes of Micro Plus and Edge are goals for a design. The tests of Nano and L
 ## What you can use
 
 ```bash
-auris new device --profile micro --target esp32-wroom-32 --os-path <the repository>
+auris new device --profile micro --target esp32-wroom-32
 ```
 
 `auris new` and `auris build` accept `micro`, `lite` and `nano`. The others are refused with a message.
@@ -27,7 +27,7 @@ The first target has a module with 4 MB of flash. Auris uses the first 2 MiB of 
 ## Lite
 
 ```bash
-auris new device --profile lite --flash-size 512KB --target esp32-wroom-32 --os-path <the repository>
+auris new device --profile lite --flash-size 512KB --target esp32-wroom-32
 ```
 
 Lite comes in two sizes, and `auris.toml` says which:
@@ -59,7 +59,7 @@ Lite passed its first tests on the ESP32 in both sizes. The store for settings a
 ## Nano
 
 ```bash
-auris new device --profile nano --target esp32-wroom-32 --os-path <the repository>
+auris new device --profile nano --target esp32-wroom-32
 ```
 
 Nano takes 256 KiB. The smaller sizes of the budget are refused, because there is no layout for them. On the ESP32, 32 KiB is out of reach: the bootloader alone takes 27 KiB.

@@ -98,17 +98,15 @@ fn sensor(cx: ThreadCx) -> ! { ... }
 
 ```rust
 fn main() {
-    println!("cargo:rustc-link-arg-bins=-nostartfiles");
-    println!("cargo:rustc-link-arg-bins=-Tauris-kernel.x");
+    println!("cargo:rustc-link-arg=-nostartfiles");
+    println!("cargo:rustc-link-arg=-Tauris-kernel.x");
 }
 ```
 
-## Run it from the repository
+## Run it
 
-The same program is the example `hello`. This builds it, writes it to the board and shows its output for 10 seconds:
+[`auris new`](/docs/cli/new.md) puts this program into each new project. In the project, this builds it, writes it to the board and shows its output:
 
 ```bash
-scripts/run.sh hello 10
+auris flash --monitor
 ```
-
-It overwrites the first 1 MiB of the flash.

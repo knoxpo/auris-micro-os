@@ -1,6 +1,6 @@
 # Where the project stands
 
-The checklist of all phases is the [roadmap](https://github.com/knoxpo/auris-micro-os/blob/main/docs/roadmap.md). It ticks an item only when a test has shown it. This page is a summary from 29 December 2026.
+The checklist of all phases is the [roadmap](https://github.com/knoxpo/auris-micro-os/blob/main/docs/roadmap.md). It ticks an item only when a test has shown it. This page is a summary from 31 December 2026.
 
 | Phase | State | Where |
 |---|---|---|
@@ -8,15 +8,19 @@ The checklist of all phases is the [roadmap](https://github.com/knoxpo/auris-mic
 | M1 Kernel | All 8 items done. One of three points to leave the phase is open | `main` |
 | M2 Radio contract | Done, 6 of 6 items | `main` |
 | M3 Boards and SDK | 6 of 11 items done, the other 5 partly | `main` |
-| M4 Auris OTA core | 7 of 13 items done, 4 partly, and 2 need a second board | `main` |
+| M4 Auris OTA core | 9 of 13 items done, 2 partly. Two need a second board | `main` |
 | Nano and Lite | 5 of 6 items done. Both run on the ESP32 | `main` |
-| M5 to M10 | Not started | |
+| M5 Packages and power | 10 of 19 items done, the other 9 partly | `main` |
+| M6 Connect | Started | `phase/6-connect` |
+| M7 to M10 | Not started | |
 
 A page about something that is finished on a phase branch, but not in `main` yet, says so at its top.
 
 ## Still open in the kernel phase
 
 The kernel tests pass on the computer and on the board. In the emulator, 11 tests are skipped that cannot work there, 5 of them in the kernel test itself. All 11 pass on the board. That includes two new tests, of very short waits and of deadlines that are ages away.
+
+Before commit `737a9ca` of 29 December 2026, the kernel test could pass although some things did not work, such as a thread switch after an interrupt. Those runs have 26 or 28 checks on the board, and the corrected test has 29. It was repaired, and [passed on the ESP32](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/kernel-test-switches-esp32.txt).
 
 The stress test found no fault in a run of 1,800 seconds. The 24-hour run that the roadmap asks for has not been done yet.
 
@@ -40,9 +44,9 @@ An iPhone paired with the [`bluetooth` example](/docs/connect/first-connection.m
 | [Signing](/docs/cli/ota.md) | Works. Missing: a key that is kept in hardware |
 | [Update](/docs/ota/updates.md), also [over the cable](/docs/ota/cable.md) | Works on the ESP32, also after [real power cuts](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/power-cuts-and-clock-esp32.txt) |
 | [Settings](https://github.com/knoxpo/auris-micro-os/blob/main/docs/storage.md) | Work on the ESP32. They were good after real power cuts. The `auris` package does not offer them to programs yet, and only the security epoch uses them |
-| Diagnostics | [Crash records](/docs/kernel/crash-records.md) work on the ESP32. Missing: the compact log |
-| Power cuts at 11 points | Simulated on the computer. On the ESP32, [6 real cuts](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/power-cuts-and-clock-esp32.txt) at four stages passed. Missing: each point by itself |
-| Release format, resume, trial and going back, O0 to O2 and O5 | Work on the ESP32. Missing: a service that knows the power |
+| Diagnostics | Done. [Crash records](/docs/kernel/crash-records.md) and the [compact log](/docs/sdk/log.md) work on the ESP32 |
+| Power cuts at 11 points | Simulated on the computer. On the ESP32 in `micro`, [6 real cuts](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/power-cuts-and-clock-esp32.txt) at four stages passed, and [7 more](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/power-pulls-at-points-esp32.txt), each at [a point of its own](/docs/contributing/scripts.md#a-stop-at-each-of-the-11-points). Missing: many cuts at each point |
+| Release format, resume, trial and going back, O0 to O2 and O5 | Work on the ESP32. A program that also asks the [power service](/docs/sdk/power.md) passes on the ESP32, with a made-up voltage. Missing: a real battery |
 | [Signed start](/docs/ota/signed-start.md), a switch in our bootloader | Works on the ESP32 in Micro. Missing there: updates and recovery with it on, Lite and Nano |
 | Secure boot of the chip | Not finished. [The software](https://github.com/knoxpo/auris-micro-os/blob/main/proposals/secure-boot.md) works in the emulator. It needs a second board |
 | A signed start and a refused start on a chip, U-05 | Shown with signed start. Secure boot of the chip needs a second board |
@@ -59,12 +63,31 @@ An iPhone paired with the [`bluetooth` example](/docs/connect/first-connection.m
 | The [test bench](https://github.com/knoxpo/auris-micro-os/blob/main/docs/bench.md) with seven devices | The program starts, and names each part as missing | The bench itself |
 | The [`auris` command](/docs/cli.md) | All commands on these pages | A normal release |
 
+## In the packages and power phase
+
+| What | State |
+|---|---|
+| [Package metadata](https://github.com/knoxpo/auris-micro-os/blob/main/docs/packages.md) | Done |
+| [Drivers in C](/docs/drivers/c-drivers.md), and one native and one C driver as packages | Done. Tried on the ESP32 with simulated sensors |
+| [UART](/docs/drivers/serial-lines.md), [SPI](/docs/sdk/devices.md#a-device-on-spi), [PWM](/docs/sdk/devices.md#pwm), [pulse inputs](/docs/sdk/devices.md#pulses) and [1-Wire](/docs/sdk/devices.md#a-temperature), also all at once beside I2C | Done on the ESP32 with nothing connected. No real device was tried |
+| [Device shell](/docs/sdk/shell.md) | Works on the ESP32 in Micro, also in a release. Missing: Lite and Nano on a board, and pins, settings and files |
+| [Sleep, schedules](/docs/sdk/sleep-schedules.md) and [the time of day](/docs/sdk/clock.md) | Partly. They work on the ESP32. The current was not measured |
+| [Marketplaces](/docs/cli/marketplace.md), [`auris add`](/docs/cli/add.md) and [`auris publish`](/docs/cli/publish.md) | Partly. Tried on one Mac. No package is published yet |
+| [Power service](/docs/sdk/power.md) | Partly. It starts on the ESP32. No real battery was measured |
+| [Versions of the tools](/docs/cli/tools.md) | Partly. Tried on one Mac with copies of one compiler |
+| [Kinds of devices](/docs/drivers/device-classes.md) | Being built. Simulated only |
+| The same image from two computers | Partly. Shown with two folders on one Mac |
+
+[`auris test` and `auris bench`](/docs/cli/test.md) also came in. They ran [on the ESP32](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/test-and-bench-esp32.txt).
+
 ## What does not exist yet
 
 - **Bluetooth in the `auris` package.** Only [an example](/docs/connect/first-connection.md) can connect to a phone. It stores no keys, and anyone near can pair with it.
+- **A number for the current in sleep.** [Deep sleep](/docs/sdk/sleep.md), [light sleep](/docs/sdk/light-sleep.md) and [sleep by itself](/docs/sdk/sleep-schedules.md) work [on the ESP32](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/sleep-esp32.txt), with nothing wired to it. Nobody has measured how much current they need, and no test ran for a night.
+- **The time of day from a phone or a network.** [The clock](/docs/sdk/clock.md) takes it from the cable, which works on the ESP32, and is ready for others.
 - **Updates from a phone or a network.** Signed updates work [over the USB cable](/docs/ota/cable.md).
 - **The second core.** Auris uses one core of the ESP32.
-- **A normal release.** Previews are on the [releases page](https://github.com/knoxpo/auris-micro-os/releases). If it is empty, projects need a local copy of the repository.
+- **A normal release.** Previews are on the [releases page](https://github.com/knoxpo/auris-micro-os/releases). If it is empty, [build the command yourself](/docs/contributing/setup.md).
 
 ## Computers
 

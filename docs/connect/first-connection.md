@@ -4,7 +4,7 @@ The `bluetooth` example is a device named **Auris** that a phone can see, connec
 
 ## What you need
 
-- The repository with its [tools](/docs/installation.md), and an [ESP32 board](/docs/boards/espressif/esp32-devkit-v1.md)
+- A copy of the repository with its [tools](/docs/contributing/setup.md), because the `auris` package has no Bluetooth yet, and an [ESP32 board](/docs/boards/espressif/esp32-devkit-v1.md)
 - An iPhone with an app that shows Bluetooth LE services. The test used nRF Connect
 
 ## 1. Start the example

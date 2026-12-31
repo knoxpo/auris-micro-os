@@ -168,6 +168,14 @@ Why the device was reset.
 
 [In the code](https://github.com/knoxpo/auris-micro-os/blob/main/crates/crash/src/lib.rs#L27)
 
+### `CrashKind::reason`
+
+```rust
+pub fn reason(self) -> &'static str
+```
+
+For people, in the middle of a sentence.
+
 ## `StackUse`
 
 ```rust

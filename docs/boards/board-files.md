@@ -8,7 +8,22 @@ Each fact has one place:
 |---|---|
 | `targets/<id>.toml` | What the module has: pins, buses, flash, and the faults of its chip |
 | The board file | The wiring, and the target that it is for |
-| `auris.toml` | The [profile](/docs/boards/profiles.md), its flash size if it has several, and which board file the project uses |
+| `auris.toml` | The [profile](/docs/boards/profiles.md), its flash size if it has several, which board file the project uses, and whether packages may [run code on your computer](/docs/cli/build.md#packages-that-it-refuses) |
+
+## auris.toml
+
+| Setting | For |
+|---|---|
+| `schema` | The version of this format, `1` |
+| `[app]`: `profile`, `flash_size`, `board` | The [profile](/docs/boards/profiles.md) and the board file |
+| `build_scripts = "refuse"` | [No package runs code on your computer](/docs/cli/build.md#packages-that-it-refuses) |
+| `[tools]`: `espflash` | [The version of espflash](/docs/cli/tools.md) |
+| `[services.clock]`: `time_zone` | [The time of day](/docs/sdk/clock.md) |
+| `[services.power]`: `source`, `monitor`, `low_mv`, `enough_mv` | [The supply](/docs/sdk/power.md) |
+| `[services.shell]`: `release`, `commands` | [The shell in a release](/docs/sdk/shell.md#in-a-release) |
+| `[services.sleep]`: `mode`, `after`, `wake_every`, `wake_at`, `off_at`, `on_at`, `off_mode` | [Sleep](/docs/sdk/sleep.md) and [schedules](/docs/sdk/sleep-schedules.md) |
+
+## From a file to your program
 
 From a file to a device in your program:
 
@@ -58,22 +73,60 @@ address = 0x29
 | Driver | `bind` | Settings | Type in the module |
 |---|---|---|---|
 | `auris-gpio-button` | `input` | `active_low`, `pull`, `debounce_ms`, `long_press_ms`, `wake`, `edge_interrupt` | [`Button`](/docs/sdk/devices.md#buttons) |
-| `auris-gpio-led` | `output` | `active_low` | [`Light`](/docs/sdk/devices.md#lights) |
-| `auris-mock-indicator` | `output` | `active_low` | [`Indicator`](/docs/sdk/devices.md#lights) |
+| `auris-gpio-led` | `output` | `active_low`, `in_sleep` | [`Light`](/docs/sdk/devices.md#lights) |
 | `auris-vl53l0x` | `bus` | `address`, required, always `0x29` | [`DistanceSensor`](/docs/sdk/devices.md#a-distance) |
 | `auris-adc-voltage` | `input` | `upper_ohms` and `lower_ohms`, `calibration` | [`VoltageInput`](/docs/sdk/devices.md#a-voltage) |
+| `auris-ds18b20` | `bus`, of the type `one-wire` | None | [`TemperatureSensor`](/docs/sdk/devices.md#a-temperature) |
+| `auris-pwm` | `output` | `frequency_hz`, required, `active_low` | [`PwmOutput`](/docs/sdk/devices.md#pwm) |
+| `auris-pulse-input` | `input` | `pull`, `longest_us` | [`PulseInput`](/docs/sdk/devices.md#pulses) |
 | `auris-i2c-device`, for any other device | `bus` | `address`, required, `0x08` to `0x77` | [`I2cDevice`](/docs/sdk/devices.md#any-other-device-on-a-bus) |
+| `auris-spi-device`, for any other device on SPI | `bus`, `cs` | `frequency_hz`, required, 100,000 to 10,000,000, and `mode` (0) | [`SpiDevice`](/docs/sdk/devices.md#a-device-on-spi) |
 
 - `pull` is `"up"`, `"down"` or `"none"`. Without it, there is none.
 - `debounce_ms` is 50 if it is not there, and at most 1000.
 - `long_press_ms` is 1000 if it is not there, and at most 60,000. With 0, there is no long press.
-- `wake` and `edge_interrupt` are read and checked, but nothing uses them yet.
-- A bus needs `frequency_hz`, from 10,000 to 400,000. Without `pull_up_ohms`, the build warns.
+- With `wake = true`, a button wakes the device from [deep sleep](/docs/sdk/sleep.md#what-wakes-it), on the pins that can do it. Without `[services.sleep]` it does nothing. In [light sleep](/docs/sdk/light-sleep.md) every button wakes the device without it.
+- `in_sleep = "keep"` leaves an output as it is [in deep sleep](/docs/sdk/sleep.md#outputs). Without it, or with `"off"`, the output goes off. In light sleep, outputs always stay as they are.
+- `edge_interrupt` is read and checked, but nothing uses it yet.
+- `frequency_hz` of PWM is 10 to 40,000. `longest_us` is 10 to 98,000, and 20,000 if it is not there.
+- An I2C bus needs `frequency_hz`, from 10,000 to 400,000. Without `pull_up_ohms`, the build warns.
 - The other settings are `false` if they are not there.
 
-Each driver is a package in [`drivers/`](https://github.com/knoxpo/auris-micro-os/blob/main/drivers) that knows no chip, no pin and no kernel, only the traits of `embedded-hal` 1.0. Every program compiles all of them, and the linker keeps those that the board file names.
+Each driver is a package in [`drivers/`](https://github.com/knoxpo/auris-micro-os/blob/main/drivers) that knows no chip, no pin and no kernel, only the traits of `embedded-hal` 1.0 and of `auris-one-wire`. `auris-pwm`, `auris-pulse-input`, `auris-i2c-device` and `auris-spi-device` are part of the system. Every program compiles all of them, and the linker keeps those that the board file names.
 
 **No driver has been tried with a real part yet.** [Devices](/docs/sdk/devices.md) says what was tested.
+
+### A driver from a package
+
+The driver can also be in a package that the project has added. Its settings are those that the package names:
+
+```toml
+[devices.lamp]
+class = "light.v1"              # optional: the kind of device that this place needs
+driver = "auris-pwm-led"
+bind = { output = 13 }
+frequency_hz = 1000
+```
+
+| Setting | For |
+|---|---|
+| `class` | Any device. The build stops if the driver does not provide it |
+| `address` | A part on I2C, required. The driver says which ones the part can have |
+| `frequency_hz` | A PWM output, required, 10 to 40,000. All PWM outputs of the device share it |
+| `active_low` | Outputs of any kind. All of the device share it |
+| `pull` | Inputs. All of the device share it |
+| Any other | The options of the driver |
+
+[Kinds of devices](/docs/drivers/device-classes.md#a-driver-from-a-package) shows how a program uses such a device.
+
+## Buses
+
+| `type` | Names | `bind` | Settings |
+|---|---|---|---|
+| `"i2c"` | `i2c0`, `i2c1` | `sda` and `scl` | `frequency_hz`, required, and `pull_up_ohms` |
+| `"uart"` | `uart1`, `uart2` | `tx`, `rx` or both | `baud`, required, `parity` and `stop_bits`. See [serial lines](/docs/drivers/serial-lines.md) |
+| `"spi"` | `spi2`, `spi3` | `sck`, with `mosi`, `miso` or both | None. Each device has its own speed and mode |
+| `"one-wire"` | `onewire0`, `onewire1` | `data` | `pull_up_ohms`, 1000 to 5100. Without it, the build warns |
 
 ## A voltage
 

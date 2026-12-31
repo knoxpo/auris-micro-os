@@ -1,0 +1,196 @@
+# Kinds of devices
+
+A program that blinks a light does not have to know which light it is. It can ask for the **kind** of device, such as "a light". Then the same program works with a light on a pin and with one on a PWM output.
+
+This part is new, and its first version can still change. **It was only simulated:** it passes tests on the computer and in part in an emulator, and no real light and no real light sensor was used.
+
+## One program for every light
+
+```rust
+use auris::device::{Error, light::v1::Light, wait};
+
+fn signal(cx: &ThreadCx, mut lamp: impl Light) -> Result<(), Error> {
+    for _ in 0..3 {
+        wait(lamp.turn(true))?;
+        cx.sleep(Duration::from_millis(200));
+        wait(lamp.turn(false))?;
+        cx.sleep(Duration::from_millis(200));
+    }
+    Ok(())
+}
+```
+
+`impl Light` means: anything that can do what a light can do. The light of the [board module](/docs/sdk/board-module.md) fits, with `in_thread`:
+
+```rust
+signal(&cx, board.light.in_thread(&cx))?;
+```
+
+The program behind `in_thread` sees only a light, and not which part it is. `board.light.set(true)` still works too.
+
+## What there is
+
+| Name | Trait | What it can do | Drivers |
+|---|---|---|---|
+| `light.v1` | `light::v1::Light` | On and off | `auris-gpio-led`, `auris-pwm-led` |
+| `light.dim.v1` | `light::v1::Dim` | A brightness | `auris-pwm-led` |
+| `light.color.v1` | `light::v1::Color` | A colour | None yet |
+| `light.strip.v1`, `light.bank.v1` | `light::v1::Lights` | Many lights in a row, with or without colours | None yet |
+| `sensor.light.v1` | `light_sensor::v1::LightSensor` | One measurement of the light | `auris-bh1750`, `auris-veml7700` |
+| `sensor.light.continuous.v1` | `light_sensor::v1::ContinuousLight` | One measurement after the other | `auris-bh1750`, `auris-veml7700` |
+
+A program lists everything that it needs, such as `impl Light + Dim`. If the part cannot do it, the program does not compile, and the message says what is missing:
+
+```text
+error[E0277]: `Lamp` cannot be dimmed
+   = note: choose a driver that provides `light.dim.v1`
+```
+
+[Kinds of devices in detail](/docs/drivers/reference/device-classes.md) has every method.
+
+## A light with a brightness
+
+The driver `auris-pwm-led` makes a light of a [PWM output](/docs/sdk/devices.md#pwm). It is a package beside `auris`, so [the project adds it](#a-driver-from-a-package) first. The board file then names it:
+
+```toml
+[devices.lamp]
+class = "light.v1"
+driver = "auris-pwm-led"
+bind = { output = 13 }
+frequency_hz = 1000
+```
+
+```rust
+use auris::device::light::v1::{Brightness, Dim};
+
+let mut lamp = board.lamp.in_thread(&cx);
+wait(lamp.set_brightness(Brightness::percent(20)))?;
+signal(&cx, &mut lamp)?;
+```
+
+- `set_brightness` does not turn the light on. The light is full at the start.
+- The brightness is the light that comes out. To the eye, half of it looks much brighter than half.
+- Above 0 a light never becomes dark, however small the brightness is.
+
+## A light sensor
+
+Two drivers can be behind a light sensor: [`auris-bh1750`](https://github.com/knoxpo/auris-micro-os/blob/main/examples/packages/bh1750/README.md) and [`auris-veml7700`](https://github.com/knoxpo/auris-micro-os/blob/main/examples/packages/veml7700/README.md). **Both are only simulated: no real sensor was connected.** The project [adds one of them](#a-driver-from-a-package), and the board file names it:
+
+```toml
+[devices.room]                      [devices.room]
+class = "sensor.light.v1"           class = "sensor.light.v1"
+driver = "auris-bh1750"             driver = "auris-veml7700"
+bind = { bus = "i2c0" }             bind = { bus = "i2c0" }
+address = 0x23                      address = 0x10
+resolution = "half-lux"             gain = "quarter"
+                                    exposure_ms = 200
+```
+
+The two blocks are for two board files. The program is the same for both:
+
+```rust
+use auris::device::{light_sensor::v1::LightSensor, wait};
+
+fn show(mut room: impl LightSensor) {
+    match wait(room.measure_light()) {
+        Ok(light) => println!("{} mlx, {:?}", light.value.millilux, light.quality),
+        Err(error) => println!("no light value: {error:?}"),
+    }
+}
+```
+
+A program gives it the sensor of the board file, with `show(board.room.in_thread(&cx))`.
+
+- A value is in thousandths of a lux. `quality` says `AtLeast` at the end of the range, `AtMost` for what cannot be told from darkness, and `Uncertain` for a value in doubt.
+- What a part can measure differs. `light_limits()` says where its range ends and how long a value takes.
+- [`examples/light.rs`](https://github.com/knoxpo/auris-micro-os/blob/main/examples/light.rs) is this program as a whole. `examples/esp32/light-bh1750` and `light-veml7700` build it, and differ only in the board file and the driver. It ran with both in the emulator, which has no sensor, so every measurement ended in an error there.
+
+## A driver from a package
+
+A board file can name the driver of any package that the `Cargo.toml` of the project names. The driver has to be made for version 2 of the [driver interface](https://github.com/knoxpo/auris-micro-os/blob/main/docs/packages.md#drivers-for-board-files).
+
+```bash
+auris add auris-pwm-led --path ../auris-micro-os/drivers/pwm-led
+```
+
+`--path` is the folder of the package on your computer. From a [registry](/docs/cli/publish.md), it is `auris add` with the name alone, and the board file is the same. `auris add` then also writes the entry for [`auris-device`](/docs/cli/add.md#one-copy-of-auris-device). The drivers of Auris for kinds of devices are not published yet. The whole way was tried with a registry that a test makes on one computer.
+
+- **`class`** says which kind of device this place needs. If the driver does not have it, the build stops and names the line. Without `class`, the program gets everything that the driver provides.
+- **`bind`, `address` and the options** depend on the driver. After you put in another driver, `auris board check` lists everything that has to change, and which options the new one has.
+- **A strip can be one light.** With `class = "light.v1"`, a driver for `light.strip.v1` becomes a single light. No driver for a strip exists yet.
+
+The program gets three ways to such a device:
+
+| | Gives |
+|---|---|
+| `board.lamp.in_thread(&cx)` | The traits of its kind, for a thread |
+| `board.lamp.in_task()` | The same for an [async task](#in-an-async-task) |
+| `board.lamp.part_in_thread(&cx)` | The driver itself, with everything that only this part has |
+
+Each call starts with a new driver, so call it once and keep the result. A program that uses `part_in_thread` can stop to compile with another part:
+
+```rust
+let mut part: board::lamp::Part = board.lamp.part_in_thread(&cx);
+signal(&cx, &mut part)?;
+```
+
+## When something fails
+
+```rust
+match wait(board.light.in_thread(&cx).turn(true)) {
+    Ok(()) => println!("on"),
+    Err(error) => println!("nobody knows what the light shows: {error:?}"),
+}
+```
+
+- All drivers use the same short list of errors, so the program does not depend on the part.
+- After an error, `is_on()` of the trait is `None`. The next call that works brings everything that the program wanted before.
+- `is_on()` is also `None` before the first `turn`, because a light with a chip of its own can still be on from before a restart.
+- Nothing measures the light. `Some(true)` means that the pin or the part took the order.
+
+## In an async task
+
+The methods are async. In a thread, `wait` calls them. The device puts the thread to sleep meanwhile. In an [async task](/docs/kernel/async-tasks.md), write `.await`. A device with a driver from a package has `in_task` for that, with the feature `async` of `auris`:
+
+```rust
+#[auris::task]
+async fn blink(mut lamp: board::lamp::Device) {
+    let mut lamp = lamp.in_task();
+    let done = lamp.turn(true).await;
+    println!("{done:?}");
+}
+```
+
+While a driver waits for its part, the other tasks go on. The I2C bus of the board module is not async yet, so during a transfer all tasks of the thread wait. The devices with a driver inside Auris, such as `auris-gpio-led`, have only `in_thread`.
+
+## Tests on the computer
+
+With the feature `simulated` of `auris`, `auris::device::simulated` has pretended devices. Use it only for tests on the computer. `SimulatedLight` keeps what it was told, and fails if the test wants that. `SimulatedLightSensor` gives the answers that the test prepared.
+
+`auris::device::check` has the tests that every driver of a kind has to pass. A driver of your own can use them too.
+
+## What it costs
+
+ESP32, a release for the smallest size, measured on 30 December 2026. Each row compares two programs that do the same. No program reserves more RAM.
+
+| | Micro | Nano |
+|---|---|---|
+| `Light` through its trait, instead of `set` | 0 bytes of flash | 0 bytes |
+| The same with `in_thread` | 16 bytes | 16 bytes |
+| `auris-pwm-led` from the board file, on and off, instead of `set_duty_cycle` | 0 bytes | 4 bytes less |
+| The same with a brightness | 92 bytes | 80 bytes |
+| A made-up light sensor on I2C from the board file, instead of the same transfer in the program | 92 bytes | 68 bytes |
+
+The two light sensors, measured the same day. Each program reads one value and prints it. "By hand" is the same transfers on the bus in the program, without a driver, so without its checks and, for the VEML7700, without the correction.
+
+| Flash of the whole program | Micro | Nano |
+|---|---|---|
+| BH1750 by hand | 52,140 | 47,888 |
+| The first driver for it, without the class | -68 | -64 |
+| `auris-bh1750` from the board file | +604 | +620 |
+| VEML7700 by hand | 52,228 | 47,976 |
+| `auris-veml7700` from the board file | +2,132 | +2,144 |
+
+The first driver is smaller than the program by hand because it does not set the measurement time of the BH1750, which is two transfers. No program reserves more RAM. On the stack, one measurement takes about 128 bytes more with the BH1750 and 272 with the VEML7700, without what the bus takes below.
+
+The [proposal](https://github.com/knoxpo/auris-micro-os/blob/main/proposals/device-classes.md) says what comes next: the packages in the registry, an RGB LED and a strip.

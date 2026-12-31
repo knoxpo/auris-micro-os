@@ -9,14 +9,24 @@
 | [`auris build`](/docs/cli/build.md) | Compiles the program and its bootloader, and checks both |
 | [`auris flash`](/docs/cli/flash.md) | Builds, writes to the board and restarts it |
 | [`auris monitor`](/docs/cli/monitor.md) | Restarts the board and shows its output |
+| [`auris test`](/docs/cli/test.md) | Runs the tests of the project on the board or in the emulator |
+| [`auris bench`](/docs/cli/test.md#a-measurement) | Measures on the board, and stores the results |
+| [`auris shell`](/docs/cli/shell.md) | Types commands to the program that runs on the board |
 | [`auris ota`](/docs/cli/ota.md) | Makes a key, signs a release, and sends it to a device that runs |
 | [`auris ota recover`](/docs/ota/recovery.md) | Sends a program to a bootloader that has none it can start |
 | [`auris start-key`](/docs/ota/signed-start.md) | Makes the key for signed start |
+| [`auris driver new`, `auris driver test`](/docs/cli/driver.md) | Starts a driver of your own from a template, and runs its tests |
 | `auris board check`, `auris board init` | [Checks](/docs/boards/checks.md) a board file, and starts a new one |
 | `auris inspect pins`, `auris inspect memory` | Shows the wiring of the project, and what takes its flash and memory |
 | [`auris inspect crashes`](/docs/cli/crashes.md) | Reads the crash records from the board |
+| [`auris inspect tasks`](/docs/cli/tasks.md) | Asks the running program for its threads, how deep their stacks went, and their processor time |
+| [`auris inspect power`](/docs/cli/power.md) | Asks the running device how it sleeps, what keeps it awake, and its time |
+| [`auris time set`](/docs/cli/time.md), [`auris time zone`](/docs/cli/time.md#auris-time-zone) | Gives the device the time of this computer, and finds the line of a time zone |
 | `auris explain` | Explains the code of a check, or why something is in the program |
+| [`auris add`](/docs/cli/add.md) | Adds a package to the project, after showing what it brings |
+| [`auris publish`](/docs/cli/publish.md) | Puts a package into a private registry |
 | [`auris doctor`](/docs/cli/doctor.md) | Checks the tools, the project and, if you want, the board |
+| [`auris tools list`, `use`, `remove`](/docs/cli/tools.md) | Shows, chooses and removes versions of the compiler and espflash |
 | `auris completion` | Prints the script for [the Tab key](#the-tab-key) |
 
 From an idea to a running board. Choose a state to see the commands:
@@ -42,17 +52,11 @@ From an idea to a running board. Choose a state to see the commands:
 
 Interactive on the website: The auris command, emulated in the browser, with a board that is emulated too. Its help, completions and messages come from the real command. Write a program to the board, then make it panic or hang.
 
-## Build it
+## Install it
 
-Previews for macOS, Linux and Windows are on the [releases page](https://github.com/knoxpo/auris-micro-os/releases). If it is empty, or to work on Auris itself, build the command in a copy of the repository:
+[One line installs it](/docs/installation.md) on macOS, Linux and Windows. To work on Auris itself, [build it from the repository](/docs/contributing/setup.md#build-the-command).
 
-```bash
-cargo build -p auris-cli
-```
-
-The result is `target/debug/auris`. After an update of the repository, build it again. These pages write `auris` for the full path.
-
-`auris --help` lists the commands, and `auris flash --help` explains one.
+`auris --help` lists the commands. `auris flash --help`, or `auris help flash`, explains one.
 
 ## The Tab key
 
@@ -79,6 +83,8 @@ These also stop all questions: `--no-input`, `AURIS_NO_INPUT=1`, `CI=1`, and out
 | 4 | A [budget](/docs/cli/build-report.md#budgets) for flash or memory is exceeded |
 | 130 | You cancelled a question |
 
+`--locked` makes `build`, `flash`, `test`, `bench`, `explain`, `inspect memory`, `ota sign` and `ota recover` fail if `Cargo.lock` would change.
+
 ## Which port
 
 If exactly one USB serial adapter is connected, `auris` uses it. If there are several, it asks. In a script, choose one:
@@ -87,6 +93,6 @@ If exactly one USB serial adapter is connected, `auris` uses it. If there are se
 auris flash --port /dev/cu.usbserial-0001
 ```
 
-The variable `AURIS_PORT` does the same for `flash`, `monitor`, `ota install` and `ota recover`. `--port` wins over it. `doctor` contacts a board only with `--port`.
+The variable `AURIS_PORT` does the same for `flash`, `monitor`, `shell`, `ota install` and `ota recover`. `--port` wins over it. `doctor` contacts a board only with `--port`.
 
 If another program has the port open, the command stops and names that program.

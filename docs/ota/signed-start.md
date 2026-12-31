@@ -11,7 +11,7 @@ auris start-key                   # once
 auris flash --signed-start on
 ```
 
-`auris start-key` makes a private RSA key in `~/.auris/keys/<project>.start.pem`. From then on, every build of the project on this computer is signed with it. That adds 1,280 bytes to the program.
+`auris start-key` makes a private RSA key in `~/.auris/keys/<project>.start.pem`. From then on, every build of the project on this computer is signed with it, except a development build with an open [shell](/docs/sdk/shell.md). That adds 1,280 bytes to the program.
 
 `auris flash --signed-start on` writes the signed program first, and then a bootloader that has the public half of the key built in. Before it writes, it runs the check of that bootloader on the finished build. If the program would not start, nothing is written.
 
@@ -61,9 +61,10 @@ A signed program also starts on a device where signed start is off.
 - **Somebody with the cable.** The ROM of the chip takes any bootloader over it.
 - **A program that writes flash directly.** The updates, the settings and the crash records of Auris cannot reach the bootloader. But a program with `unsafe` code can write all of flash, so your own signed program has to be one that you trust.
 - **Somebody with wires on the flash chip.** The bootloader reads the program once to check it and again to start it. Whoever can swap or imitate the flash chip in between can start another program.
+- **A key for the shell.** `auris` signs no program with an open [shell](/docs/sdk/shell.md). If you have chosen `release = "signed"`, whoever has that key can use it. No outside expert has reviewed the code for signing in.
 - **An older version that you have signed.** It still starts. Only updates look at the [security epoch](/docs/ota/updates.md#the-security-epoch).
 
-Only the secure boot of the chip closes the first two. It is permanent, and Auris does not offer it. The third stays open even then, because it needs flash encryption, which is not planned for v0.1. [The plan](https://github.com/knoxpo/auris-micro-os/blob/main/proposals/secure-boot.md) says what is missing.
+Only the secure boot of the chip closes the first two. It is permanent, and Auris does not offer it. The third, wires on the flash chip, stays open even then, because it needs flash encryption, which is not planned for v0.1. [The plan](https://github.com/knoxpo/auris-micro-os/blob/main/proposals/secure-boot.md) says what is missing.
 
 ## The key
 

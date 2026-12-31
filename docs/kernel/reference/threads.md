@@ -142,6 +142,30 @@ Most programs do not need it, because `#[auris::main]` starts their threads. In 
 
 [In the code](https://github.com/knoxpo/auris-micro-os/blob/main/crates/kernel/src/thread.rs#L342)
 
+## `find`
+
+```rust
+pub fn find(threads: &[&Thread], index: usize) -> Option<ThreadId>
+```
+
+The thread with this number, as for `info`, if it is one of `threads`. So it is not one of the
+kernel, nor one that `spawn_raw` made.
+
+[In the code](https://github.com/knoxpo/auris-micro-os/blob/main/crates/kernel/src/thread.rs#L434)
+
+## `is_alone`
+
+```rust
+pub fn is_alone() -> bool
+```
+
+Whether every other thread waits for something. The idle thread does not count. For a thread that wants to
+send the chip to sleep, with interrupts masked until it does.
+
+Only in `auris_kernel`, because the ports need it and programs do not.
+
+[In the code](https://github.com/knoxpo/auris-micro-os/blob/main/crates/kernel/src/thread.rs#L446)
+
 ## `NoRoom`
 
 ```rust

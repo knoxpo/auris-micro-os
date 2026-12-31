@@ -33,13 +33,13 @@ None of that is the product, and every product needs it. If each team builds it 
 | React in time | The most urgent thread always runs. A call that could block an interrupt [does not compile](/docs/kernel/interrupts.md) | Works, and is [measured](/docs/kernel/performance.md) |
 | Survive a bad update | A new version gets [one trial](/docs/ota/trial.md). If it fails, the last good one comes back | Works over serial. The transfer by radio is planned |
 | Say what went wrong | A [crash record](/docs/kernel/crash-records.md) survives the reset | Works |
-| Fit | One image with only what the program asks for, and a build that [refuses](/docs/cli/build.md#if-the-program-is-too-big) what is too big | Works. Optional services are planned |
+| Fit | One image with only what the program asks for, and a build that [refuses](/docs/cli/build.md#if-the-program-is-too-big) what is too big | Works. A project adds the [clock](/docs/sdk/clock.md), [power](/docs/sdk/power.md) and [sleep](/docs/sdk/sleep.md) services in `auris.toml`, and the [shell](/docs/sdk/shell.md) as a feature. Other services are planned |
 | Move to the next chip | The kernel reaches the chip only through [one small interface](/docs/kernel/ports.md) | Works for the ESP32. The kernel also builds for RISC-V |
 | Be pleasant to use | [One command](/docs/cli.md) creates, builds, writes and watches a project | Works on Apple silicon Macs. On Linux and Windows, [not with a board yet](/docs/status.md#computers) |
 
 ## When it is not for you yet
 
-There is no normal release, only [previews](https://github.com/knoxpo/auris-micro-os/releases) or a local copy of [the repository](https://github.com/knoxpo/auris-micro-os). If you need Bluetooth in your own program, Wi-Fi, updates by radio or another chip today, Auris does not have it yet. An iPhone has paired with [an example](/docs/connect/first-connection.md), but the `auris` package has no Bluetooth. [Where the project stands](/docs/status.md) keeps the list, and [the comparison](https://auris.knoxpo.com/compare/) shows Auris beside Ariel OS, FreeRTOS, ESP-IDF, Zephyr and others.
+There is no normal release, only previews, and [the first one](/docs/installation.md) is not out yet. If you need Bluetooth in your own program, Wi-Fi, updates by radio or another chip today, Auris does not have it yet. An iPhone has paired with [an example](/docs/connect/first-connection.md), but the `auris` package has no Bluetooth. [Where the project stands](/docs/status.md) keeps the list, and [the comparison](https://auris.knoxpo.com/compare/) shows Auris beside Ariel OS, FreeRTOS, ESP-IDF, Zephyr and others.
 
 ## What it has today
 
@@ -49,6 +49,10 @@ There is no normal release, only [previews](https://github.com/knoxpo/auris-micr
 - **[Crash records](/docs/kernel/crash-records.md)** that survive a reset and say which thread failed, and why.
 - **[Board files](/docs/boards/board-files.md)** that say what is wired to which pin. The build checks them, and your program names a [device](/docs/sdk/devices.md), never a pin.
 - **One package for programs**, [`auris`](/docs/sdk/package.md), and the [`auris` command](/docs/cli.md), which creates, builds and flashes a project.
+- **[Light and deep sleep](/docs/sdk/light-sleep.md)**, [schedules](/docs/sdk/sleep-schedules.md) and [the time of day](/docs/sdk/clock.md).
+- **A [shell](/docs/sdk/shell.md)** on the running device, and a [log](/docs/sdk/log.md) with short messages on the cable.
+- **Serial lines, SPI, PWM, pulse inputs and 1-Wire**, tried on the ESP32 with nothing connected.
+- **[Tests and measurements](/docs/cli/test.md)** of a project on the board.
 - **The groundwork for [Bluetooth](/docs/connect.md)**: a radio driver, a host and an example that a phone can pair with. It is not in the `auris` package yet.
 
 Only a program with the radio links a package from Espressif: the closed libraries of the Bluetooth controller, which have no public source code. A script checks that for the bootloader and for every example.

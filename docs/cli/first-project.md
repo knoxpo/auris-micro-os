@@ -7,7 +7,7 @@ auris new
 In a terminal, this asks for the name, the profile and the board. The same without questions:
 
 ```bash
-auris new device --profile micro --target esp32-wroom-32 --os-path <the repository>
+auris new device --profile micro --target esp32-wroom-32
 ```
 
 ```text
@@ -27,7 +27,7 @@ Next: cd device && auris build
 | `Cargo.lock` | The exact versions that Auris was tested with |
 | `build.rs` | Tells the linker which script to use |
 | `.cargo/config.toml` | Builds for the ESP32 by default |
-| `rust-toolchain.toml` | Selects Espressif's Rust compiler |
+| `rust-toolchain.toml` | Names the [version of the ESP32 compiler](/docs/cli/tools.md), with its GCC |
 | `.gitignore` | Leaves out `target` |
 
 You change `src/main.rs`, the board file when you connect something, and `Cargo.toml` when you add a package. Commit all of them, `Cargo.lock` too.

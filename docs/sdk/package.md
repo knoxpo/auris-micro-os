@@ -4,7 +4,7 @@
 
 ```toml
 [dependencies]
-auris = { path = "<the repository>/crates/auris", features = ["esp32"] }
+auris = { git = "https://github.com/knoxpo/auris-micro-os", tag = "v0.1.0-preview.1", features = ["esp32"] }
 ```
 
 [`auris new`](/docs/cli/new.md) writes this line. Programs do not depend on how the port to a chip is made, so a new port will not change them.
@@ -22,15 +22,40 @@ auris = { path = "<the repository>/crates/auris", features = ["esp32"] }
 | `Supervisor`, `CheckIn` | The [supervisor](/docs/sdk/supervisor.md) of the threads, and the self-test after an update |
 | `crash_record`, `CrashRecord` | Reads the [crash records](/docs/kernel/crash-records.md) |
 | `update` | [Signed updates over the cable](/docs/ota/cable.md#add-it-to-a-program), with the feature `update` |
+| `shell` | [Commands on the running device](/docs/sdk/shell.md), in a release only for the owner of a key, with the feature `shell` |
+| `sleep`, `#[auris::kept]` | [Light sleep](/docs/sdk/light-sleep.md) and wake locks, [deep sleep](/docs/sdk/sleep.md), [sleep by itself](/docs/sdk/sleep-schedules.md), and data that survives it, with `[services.sleep]` in `auris.toml` |
+| `clock` | [The time of day](/docs/sdk/clock.md), set by whatever connects, and time zones, with `[services.clock]` in `auris.toml` |
+| `power`, `board.power` | [The supply](/docs/sdk/power.md), with `[services.power]` in `auris.toml` |
+| `log` | [Log messages](/docs/sdk/log.md) whose texts stay on the computer, with the feature `log` |
+| `#[auris::command]` | [A command of your own](/docs/sdk/shell.md#a-command-of-your-own) for the shell, with the feature `shell` |
+| `test`, `bench` | [Tests and measurements](/docs/sdk/reference/test.md) that `auris test` and `auris bench` run |
 | `println!` | Prints a line on the serial port |
 | `Thread`, `Stack`, `Priority`, `ThreadCx`, `ThreadId` | [Threads](/docs/kernel/threads.md) |
 | `Instant`, `Duration`, `Deadline`, `TimedOut` | [Time](/docs/kernel/time.md) |
 | `Semaphore`, `Mutex`, `RecursiveMutex`, `Queue`, `EventFlags`, `Wait` | [Primitives](/docs/kernel/primitives.md) |
 | `board!`, `wiring` | [The board module](/docs/sdk/board-module.md) and the types of its [devices](/docs/sdk/devices.md) |
+| `device` | [One interface for each kind of device](/docs/drivers/device-classes.md), such as a light |
 | `embedded_hal` | The common traits for pins and buses, for drivers that you bring |
+| `embedded_io` | The common traits for [serial lines](/docs/drivers/serial-lines.md#with-other-packages) |
 | `info`, `ThreadInfo` | What a thread is doing, and how much stack it has used |
 | `spawn_raw`, `IsrCx`, `MAX_THREADS`, `MAX_APP_THREADS`, `SLICE` | For special cases |
 | `Full`, `NoRoom`, `MutexGuard` | What some calls return |
+
+## Features
+
+A project names these in `Cargo.toml`, beside the chip:
+
+| Feature | Brings |
+|---|---|
+| `panic-handler` | On by default. Without it, the program brings its own panic handler |
+| `update` | [Signed updates over the cable](/docs/ota/cable.md) |
+| `shell` | [The shell](/docs/sdk/shell.md) |
+| `task-times` | The shell, and the [processor time of each thread](/docs/cli/tasks.md) |
+| `log` | [Log messages](/docs/sdk/log.md) |
+| `async` | [Async tasks](/docs/kernel/async-tasks.md) |
+| `simulated` | [Pretended devices](/docs/drivers/testing/simulated.md), for tests on the computer only |
+
+The clock, sleep and the flash layouts of Lite and Nano are features too. `auris build` turns them on from `auris.toml`, so a project does not name them.
 
 ## Threads
 
