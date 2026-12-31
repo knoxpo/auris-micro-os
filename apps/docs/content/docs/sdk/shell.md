@@ -161,7 +161,7 @@ lamp> threads
 | `power` | How the device sleeps, what keeps it awake, and [the time](clock.md). [`auris inspect power`](../cli/power.md) shows an example |
 | `priority <thread> <1 to 30>` | Gives a thread another priority, until the next restart. The number of the thread is in `threads` |
 | `restart` | Switches the outputs off, as a panic does, and restarts |
-| `threads` | Each thread, with its priority, what it does now, and how deep its stack went |
+| `threads` | Each thread, with its priority, what it does now, and how deep its stack went. With the feature `task-times`, also its [processor time](../cli/tasks.md) |
 | `uptime` | How long the device has run |
 | `version` | Which version runs, and whether it is on trial |
 

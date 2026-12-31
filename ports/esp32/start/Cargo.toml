@@ -11,6 +11,8 @@ publish.workspace = true
 panic-handler = []
 # Answers commands over the serial line.
 shell = ["dep:auris-link", "dep:auris-shell"]
+# The shell also shows the processor time of each thread.
+task-times = ["shell", "auris-kernel/times", "auris-shell/times"]
 # The time of day.
 clock = ["dep:auris-clock", "dep:auris-link", "dep:auris-sleep"]
 # Deep sleep.

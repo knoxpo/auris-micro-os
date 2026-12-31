@@ -63,6 +63,9 @@ pub struct Thread {
     /// The most stack that it has ever used.
     pub stack_used: usize,
     pub stack_size: usize,
+    /// The processor time it has had, in microseconds.
+    #[cfg(feature = "times")]
+    pub ran: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -266,6 +269,7 @@ fn describe(out: &mut Out, call: [&str; 3], help: &str) {
     let _ = out.write_str("\n");
 }
 
+#[cfg(not(feature = "times"))]
 fn threads(call: &mut Call, _: Numbers) -> Done {
     let out = &mut *call.out;
     let _ = writeln!(
@@ -287,6 +291,41 @@ fn threads(call: &mut Call, _: Numbers) -> Done {
             Bytes(thread.stack_size),
         );
     });
+    Ok(())
+}
+
+/// The same with the processor time of each thread, and then the time that they all share.
+#[cfg(feature = "times")]
+fn threads(call: &mut Call, _: Numbers) -> Done {
+    let out = &mut *call.out;
+    let _ = writeln!(
+        out,
+        " #  NAME              PRIORITY  STATE    PROCESSOR TIME  MOST STACK USED"
+    );
+    call.device.threads(&mut |number, thread| {
+        let activity = match thread.activity {
+            Activity::Running => "running",
+            Activity::Ready => "ready",
+            Activity::Waiting => "waiting",
+        };
+        let _ = writeln!(
+            out,
+            "{number:>2}  {:<16}  {:>8}  {activity:<7}  {:>8}.{:03} s      {} of {}",
+            thread.name,
+            thread.priority,
+            (thread.ran / 1_000_000) as u32,
+            (thread.ran % 1_000_000) as u32 / 1000,
+            Bytes(thread.stack_used),
+            Bytes(thread.stack_size),
+        );
+    });
+    let up = call.device.uptime();
+    let _ = writeln!(
+        out,
+        "since the start: {}.{:03} s",
+        (up / 1_000_000) as u32,
+        (up % 1_000_000) as u32 / 1000
+    );
     Ok(())
 }
 

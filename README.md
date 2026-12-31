@@ -164,6 +164,7 @@ Most of these commands need no board, and those about board files no compiler ei
 | `auris inspect pins` | Shows which pins are used and which are free |
 | `auris inspect memory` | Builds, and shows what takes the memory |
 | `auris inspect crashes` | Reads the crash records from the board, which has to be connected, and restarts it |
+| `auris inspect tasks` | Asks the running program for its threads, how deep their stacks went and, with the feature `task-times`, their processor time |
 | `auris inspect power` | Asks the running device how it sleeps, what keeps it awake, and its time, and when it sleeps by itself. The program needs the shell |
 | `auris time set` | Gives the running device the time of this computer. `auris flash`, `auris monitor` and `auris shell` do that by themselves |
 | `auris time zone <place>` | Prints the line of a time zone for `auris.toml` |

@@ -826,34 +826,54 @@ fn it_says_when_nobody_knows_if_the_command_ran() {
 }
 
 #[test]
+fn inspect_tasks_asks_for_the_threads() {
+    let board = Running::new(Chip::new());
+    let output = inspect(&board, &["tasks"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(text(&output.stdout).lines().count(), 10, "{output:?}");
+    // The stand-in counts no time, as a program without the feature.
+    assert!(
+        text(&output.stderr).contains("add \"task-times\" to the features"),
+        "{output:?}"
+    );
+    let output = inspect(&board, &["tasks", "--json"]);
+    assert!(
+        text(&output.stdout).contains("MOST STACK USED"),
+        "{output:?}"
+    );
+}
+
+/// `auris inspect` on this board.
+fn inspect(board: &Running, more: &[&str]) -> std::process::Output {
+    let command = command(&board.board, &[]);
+    let args: Vec<_> = command.get_args().map(ToOwned::to_owned).collect();
+    assert_eq!(args[0], "shell");
+    let mut again = Command::new(command.get_program());
+    again.arg("inspect").args(more).args(&args[1..]);
+    for (key, value) in command.get_envs() {
+        match value {
+            Some(value) => again.env(key, value),
+            None => again.env_remove(key),
+        };
+    }
+    again.current_dir(command.get_current_dir().unwrap());
+    run(again)
+}
+
+#[test]
 fn inspect_power_asks_the_device() {
     let board = Running::new(Chip::new());
-    let inspect = |more: &[&str]| {
-        let mut command = command(&board.board, &[]);
-        let args: Vec<_> = command.get_args().map(ToOwned::to_owned).collect();
-        assert_eq!(args[0], "shell");
-        let mut again = Command::new(command.get_program());
-        again.args(["inspect", "power"]).args(&args[1..]).args(more);
-        for (key, value) in command.get_envs() {
-            match value {
-                Some(value) => again.env(key, value),
-                None => again.env_remove(key),
-            };
-        }
-        again.current_dir(command.get_current_dir().unwrap());
-        command = again;
-        run(command)
-    };
+    let power = |more: &[&str]| inspect(&board, &[&["power"], more].concat());
     let expected = "sleep      deep, when the program asks for it, and wakes every 15 min 0 s
 woken by   the time
 awake for  calibration, 14 s of 120 s
 ";
-    assert_ends(&inspect(&[]), 0, expected, "");
-    let json = text(&inspect(&["--json"]).stdout);
+    assert_ends(&power(&[]), 0, expected, "");
+    let json = text(&power(&["--json"]).stdout);
     assert!(json.contains("calibration, 14 s of 120 s"), "{json}");
     // Asleep.
     board.chip().has_none = true;
-    let output = inspect(&[]);
+    let output = power(&[]);
     assert_eq!(output.status.code(), Some(3), "{output:?}");
     assert!(
         text(&output.stderr).contains("Or the device is asleep"),

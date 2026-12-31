@@ -9,6 +9,8 @@ mod sched;
 mod sync;
 mod thread;
 mod time;
+#[cfg(feature = "times")]
+mod times;
 #[cfg(feature = "trace")]
 pub mod trace;
 mod window;
@@ -20,6 +22,8 @@ pub use thread::{
     spawn_raw, stack_check, start,
 };
 pub use time::{Deadline, Duration, Instant, TimedOut};
+#[cfg(feature = "times")]
+pub use times::processor_time;
 pub use window::{FlashWindow, flash_window, longest_flash_window, on_flash_window};
 
 pub const NAME: &str = "Auris Micro OS";

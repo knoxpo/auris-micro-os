@@ -1,7 +1,7 @@
 """Talks to the shell of examples/esp32/shell-test: with the real `auris` command, in frames, and as somebody
 types in any terminal. Then to a release of it, whose shell runs only what is signed, and with the real command to
-examples/esp32/apps. At last, `auris time set` with a release. shell_test.sh starts it. Arguments: all, or time for
-only the last part, `auris`, the folder with the programs and keys, and then
+examples/esp32/apps. At last, `auris time set` with a release. shell_test.sh starts it. Arguments: all, or time or
+tasks for only that part, `auris`, the folder with the programs and keys, and then
 either the port of the board, or the emulator, the size of the profile, and an image that starts on trial or
 nothing.
 It ends by itself after LIMIT seconds, whatever the device does."""
@@ -933,10 +933,73 @@ def development_build():
     check("nothing else crashed or restarted", good, (starts, panics))
 
 
+def inspect_tasks(*options):
+    """Exit code and output of `auris inspect tasks`."""
+    command, env = auris_command()
+    command[1:2] = ["inspect", "tasks"]
+    done = subprocess.run([*command, *options], env=env, capture_output=True, text=True, errors="replace",
+                          timeout=400, stdin=subprocess.DEVNULL)
+    device.is_lent = False
+    return done.returncode, done.stdout, done.stderr
+
+
+def times(text):
+    """The processor time of each thread in milliseconds, by its name, and that since the start."""
+    rows = re.finditer(r"^ *\d+  (\S.*?) +\d+  \w+ +(\d+)\.(\d{3}) s +[\d,]+ of [\d,]+$", text, re.M)
+    since = re.search(r"^since the start: (\d+)\.(\d{3}) s$", text, re.M)
+    return {m[1]: int(m[2] + m[3]) for m in rows}, int(since[1] + since[2]) if since else 0
+
+
+def processor_times():
+    """A program with the feature `task-times`. Its main thread never sleeps."""
+    global everything
+    everything = b""
+    device.open(reset=True)
+    start = listen(120, lambda data: ms(data) >= 3000)
+    check("processor time: the program runs", ms(start) >= 3000, start)
+    status, out, err = inspect_tasks()
+    first, since = times(out)
+    good = status == 0 and {"text", "console"} <= first.keys() and "task-times" not in err
+    check("auris inspect tasks: the threads with their processor time", good, (status, out, err))
+    time.sleep(3)
+    status, out, err = inspect_tasks()
+    second, later = times(out)
+    spent = {name: second.get(name, 0) - first.get(name, 0) for name in first}
+    passed = later - since
+    # A row is read a little before the last line is, and not always by as much.
+    check(f"the thread that never sleeps had {spent.get('text')} of {passed} ms, the shell {spent.get('console')} ms",
+          passed >= 1000 and passed // 2 < spent.get("text", 0) <= passed + 100
+          and spent.get("console", passed) < passed // 2,
+          (first, second, out))
+    used, size = (int(n.replace(",", "")) for n in re.search(r" console .* ([\d,]+) of ([\d,]+)$", out, re.M).groups())
+    check(f"the shell used {used} of {size} bytes of stack, and a quarter is left", used <= size * 3 / 4)
+    total = sum(second.values())
+    check(f"all threads together had {total} of {later} ms", later // 2 < total <= later, out)
+
+
+def processor_times_signed():
+    """The same program as a release: only the owner of the key sees it."""
+    global everything
+    everything = b""
+    device.open(reset=True)
+    start = listen(120, lambda data: ms(data) > 0)
+    check("processor time, release: the program runs", ms(start) > 0, start)
+    if isinstance(device, Emulator):
+        pretends(1)
+    status, out, err = inspect_tasks("--key", f"{work}/home/keys/foreign.key")
+    check("auris inspect tasks: a foreign key sees nothing", status == 1 and not times(out)[0], (status, out, err))
+    device.open()
+    nothing = ask(RUN, 90, SESSION + b"threads")
+    check("without a signature, threads does not run", not [m for m in nothing if m[0] == OUTPUT], nothing)
+    status, out, err = inspect_tasks()
+    check("auris inspect tasks: the owner sees them", status == 0 and "text" in times(out)[0], (status, out, err))
+
+
 TESTS = [("test", development_build), ("release", signed_release), ("off", without_shell), ("apps", two_apps),
          ("log", lambda: with_log(False)), ("log-release", lambda: with_log(True))]
 TIME_TESTS = [("clock", signed_time), ("signed", without_clock), ("clock-off", clock_without_shell)]
-for image, test in (TESTS if which == "all" else []) + TIME_TESTS:
+TASK_TESTS = [("times", processor_times), ("times-signed", processor_times_signed)]
+for image, test in {"all": TESTS + TIME_TESTS + TASK_TESTS, "time": TIME_TESTS, "tasks": TASK_TESTS}[which]:
     device = start_with(f"{work}/{image}/all.img")
     try:
         test()

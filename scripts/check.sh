@@ -14,6 +14,9 @@ host() {
     cargo clippy --locked --all-targets --features auris-kernel/trace --target-dir target/host -- -D warnings &&
     cargo test --locked --features auris-kernel/trace --target-dir target/host &&
     cargo test --locked -p auris-kernel --features near-wraps --target-dir target/host &&
+    # The processor time of each thread, which is off in the runs above, also in the shell.
+    cargo clippy --locked -p auris-kernel -p auris-shell --all-targets --features auris-kernel/times,auris-shell/times --target-dir target/host -- -D warnings &&
+    cargo test --locked -p auris-kernel -p auris-shell --features auris-kernel/times,auris-shell/times --target-dir target/host &&
     # The update core once more in both layouts of Lite. The first run has that of Micro.
     cargo test --locked -p auris-ota -p auris-ota-link --features auris-chip-esp32/lite-1m --target-dir target/host &&
     cargo test --locked -p auris-ota -p auris-ota-link --features auris-chip-esp32/lite-512k --target-dir target/host &&
