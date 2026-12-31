@@ -2,15 +2,18 @@ import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { Index } from 'flexsearch';
 import { loader, type StaticSource } from 'fumadocs-core/source';
+import meta from '../content/docs/meta.json';
 import { markdownPath, type Page } from '../src/model';
 import { snippets } from '../src/snippets';
-import { type GuideFile, guideFiles, type PageData, versionsOf } from './guides';
+import { folderOf, type GuideFile, guideFiles, type PageData, versionsOf } from './guides';
 import { highlightInner } from './highlight';
+import { llmsFull, llmsList } from './llms';
 import { docsDir } from './paths';
 
 /**
  * Render every page to `.source`, which Vite serves as it is: `reference.json` for the site, a
- * Markdown version of each page, and `llms.txt`, the list of them for AI agents.
+ * Markdown version of each page, and for AI agents `llms.txt`, the list of them, and
+ * `llms-full.txt`, all of them in one file.
  */
 const source = loader({
   source: {
@@ -70,20 +73,31 @@ await writeFile(
     ),
   }),
 );
-for (const page of entries) {
-  const file = join(output, markdownPath(page.url));
+/** The module of each page, from the folder that `guides.ts` gives it. */
+const folders = new Map(meta.modules.map((module) => [folderOf(module), module.title]));
+const agentPages = source.getPages().map((page) => ({
+  url: page.url,
+  title: page.data.title,
+  description: page.data.description,
+  module: folders.get(page.path.split('/')[0]),
+  markdown: page.data.markdown.replace(
+    /\]\((\/docs[^)#\s]*)/g,
+    (_, url: string) => `](${markdownAddress(url)}`,
+  ),
+}));
+for (const { url, markdown } of agentPages) {
+  const file = join(output, markdownPath(url));
   await mkdir(dirname(file), { recursive: true });
-  await writeFile(
-    file,
-    page.markdown.replace(/\]\((\/docs[^)#\s]*)/g, (_, url: string) => `](${markdownAddress(url)}`),
-  );
+  await writeFile(file, markdown);
 }
-await writeFile(
-  join(output, 'llms.txt'),
-  `# Auris Micro OS\n\n${entries
-    .map((page) => `- [${page.title}](${markdownAddress(page.url)}): ${page.description}`)
-    .join('\n')}\n`,
+// The order of the sidebar, with the change log at the end.
+const order = [...JSON.stringify(meta.modules).matchAll(/[[,]"([a-z][a-z0-9/-]*)"(?=[,\]])/g)].map(
+  ([, page]) => `/docs/${page}`.replace(/\/?index$/, ''),
 );
+const place = ({ url }: { url: string }) => (order.indexOf(url) + 1 || order.length + 1);
+agentPages.sort((a, b) => place(a) - place(b));
+await writeFile(join(output, 'llms.txt'), llmsList(agentPages));
+await writeFile(join(output, 'llms-full.txt'), llmsFull(agentPages));
 
 /** What a system needs to install the site as an app. */
 const appIcons = [

@@ -1,0 +1,24 @@
+name: Idea
+description: Something that Auris should do, or do better
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: The [board](https://github.com/orgs/knoxpo/projects/2) shows what is planned already.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you want to do, and what is in the way
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: How we would see that it works
+      description: A test or a result. Leave it empty if you do not know.

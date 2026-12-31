@@ -179,11 +179,8 @@ agents share the board, put `<this folder>/scripts/board.sh` in front of `auris 
 
 ## Contributing
 
-Changes are welcome, from a corrected word to a new driver. For something large, open an
-[issue](https://github.com/knoxpo/auris-micro-os/issues) first, so that nobody builds the same thing
-twice. Then fork the repository, make the change on a branch, run `scripts/check.sh`, and open a
-pull request. The check needs no board. [Contributing](apps/docs/content/docs/contributing/index.md)
-explains the rest.
+Changes are welcome, from a corrected word to a new driver, and many need no board.
+[Contributing](CONTRIBUTING.md) says how to find a ticket, make the change and send it in.
 
 Whatever you send in is under the licence of the files that it belongs to. You keep the copyright of
 your work.

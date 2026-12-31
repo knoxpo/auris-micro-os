@@ -1,0 +1,42 @@
+name: Something does not work
+description: A fault in Auris, the auris command or the documentation
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "**Is it a security fault?** Do not write it here, because everybody can read this. [Report it privately](https://github.com/knoxpo/auris-micro-os/blob/main/SECURITY.md)."
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: The steps that lead to it, and the messages you saw.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: input
+    id: board
+    attributes:
+      label: Board
+      placeholder: ESP32 DevKit V1, or none
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: From `auris --version`. If you built it yourself, also the commit, from `git rev-parse --short HEAD`.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of auris doctor
+      description: It can show folders with your user name. Change those if you do not want them to be public. If it does not run, say so.
+      render: text
+    validations:
+      required: true
