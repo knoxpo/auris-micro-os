@@ -103,6 +103,14 @@ const drawings: Record<string, ReactNode> = {
       <rect className="core" x="29" y="8" width="10" height="10" rx="3" />
     </>
   ),
+  // The versions in a row, with the newest on top.
+  Changelog: (
+    <>
+      <path d="M26 13h14M26 26h14M26 38h10M13 21v13" />
+      <circle cx="13" cy="38" r="4" />
+      <rect className="core" x="8" y="8" width="10" height="10" rx="3" />
+    </>
+  ),
 };
 
 /** The mark of a module. It fills its parent. */

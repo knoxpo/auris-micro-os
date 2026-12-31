@@ -225,22 +225,18 @@ function Documentation({ data }: { data: Data }) {
       // Only for the header. The sidebar has nothing but the pages of the docs.
       links={actions.map((link) => ({ ...link, on: 'nav' as const }))}
       slots={{ themeSwitch: ThemeButton, searchTrigger }}
-      // The modules are a row of tabs in the header, on every screen.
+      // The modules and the change log are a row of tabs in the header, on every screen.
       tabMode="navbar"
-      // The change log is below the version menu, and is not a part of the system to choose.
       tabs={{
-        transform: (option, node) =>
-          node.name === 'Changelog'
-            ? null
-            : {
-                ...option,
-                title: (
-                  <>
-                    <span className="au-tab-mark">{option.icon}</span>
-                    {String(node.name).replace(/^Auris /, '')}
-                  </>
-                ),
-              },
+        transform: (option, node) => ({
+          ...option,
+          title: (
+            <>
+              <span className="au-tab-mark">{option.icon}</span>
+              {String(node.name).replace(/^Auris /, '')}
+            </>
+          ),
+        }),
       }}
       sidebar={{
         // In place of what Fumadocs has there: a second choice of modules, which the tabs are for.

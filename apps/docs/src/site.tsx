@@ -2,14 +2,13 @@ import { Popover, PopoverContent, PopoverTrigger } from 'fumadocs-ui/components/
 import { type LinkItemType, resolveLinkItems } from 'fumadocs-ui/layouts/shared';
 import { useTheme } from 'fumadocs-ui/provider/base';
 import { flushSync } from 'react-dom';
-import { Menu, Monitor, Moon, Sun } from 'lucide-react';
+import { ChevronDown, Monitor, Moon, Sun } from 'lucide-react';
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Link, NavLink, useLocation } from 'react-router';
 import dark from '../../../brand/logos/auris-micro-os-dark.svg';
 import light from '../../../brand/logos/auris-micro-os-light.svg';
 import { glide } from './glide';
 import { LivingLogo } from './logo';
-import { ModuleMark } from './marks';
 import { MicroOsMenu } from './menu';
 import { domains, installPage, parts, products, repository } from './products';
 import { VersionTag } from './versions';
@@ -17,12 +16,17 @@ import { VersionTag } from './versions';
 const entry = ({ name, url }: { name: string; url: string }) => ({ text: name.replace(/^Auris /, ''), url });
 
 /** What follows Micro OS in the menu at the top of every page. */
-const others = [...domains.slice(1).map(entry), { text: 'Docs', url: '/docs' }].map((link) => ({
-  ...link,
-  active: 'nested-url' as const,
-}));
+const others = [
+  ...domains.slice(1).map((product) => {
+    const { text, url } = entry(product);
+    if (!('chip' in product)) return { text, url };
+    const badge = <span className="au-chip au-nav-chip">{product.chip}</span>;
+    return { text: <>{text} {badge}</>, url };
+  }),
+  { text: 'Docs', url: '/docs' },
+].map((link) => ({ ...link, active: 'nested-url' as const }));
 
-/** The same menu where it is a list, behind the arrow outside the docs. The docs have `SiteMenu`. */
+/** The same menu where it is a list, behind the arrow outside the docs. `SiteMenu` is its twin in the docs. */
 export const list: LinkItemType[] = [
   { ...entry(domains[0]), type: 'menu', on: 'menu', items: parts.map(entry) },
   ...others.map((link) => ({ ...link, on: 'menu' as const })),
@@ -33,9 +37,6 @@ export const bar: LinkItemType[] = [
   { type: 'custom', on: 'nav', children: <MicroOsMenu as="li" /> },
   ...others.map((link) => ({ ...link, on: 'nav' as const })),
 ];
-
-/** Only in the menu of a small screen. Elsewhere the footer and the version menu of the docs lead there. */
-export const changelog: LinkItemType = { text: 'Changelog', url: '/docs/changelog', on: 'menu' };
 
 /** At the right end of the header: GitHub, then the way to get Auris. */
 export const actions: LinkItemType[] = [
@@ -88,16 +89,18 @@ export function ThemeButton({ className = '' }: ComponentProps<'div'>) {
   );
 }
 
-/** The menu of the site as a window, for the header of the docs on a narrow screen. */
+/** The menu behind the arrow in the header of the docs, which looks as the one outside them. */
 export function SiteMenu() {
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
+  const [github] = actions;
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger className="au-theme au-site-button" aria-label="Menu of the site">
-        <Menu aria-hidden="true" />
+        <ChevronDown aria-hidden="true" />
       </PopoverTrigger>
-      <PopoverContent className="au-site-menu" align="end" collisionPadding={12}>
+      {/* From the button to the lower edge of the header. */}
+      <PopoverContent className="au-site-menu" align="end" sideOffset={9} collisionPadding={0}>
         <nav aria-label="Main">
           <NavLink to={domains[0].url} end onClick={close}>
             {entry(domains[0]).text}
@@ -105,7 +108,6 @@ export function SiteMenu() {
           <div>
             {parts.map((part) => (
               <NavLink key={part.url} to={part.url} onClick={close}>
-                <ModuleMark name={part.name} />
                 {entry(part).text}
               </NavLink>
             ))}
@@ -117,14 +119,13 @@ export function SiteMenu() {
           ))}
         </nav>
         <footer>
-          <Link to="/docs/changelog" onClick={close}>
-            Changelog
-          </Link>
-          <a href={repository}>GitHub</a>
-          <ThemeButton />
+          <a href={repository} className="au-theme" aria-label="GitHub">
+            {'icon' in github && github.icon}
+          </a>
           <Link to={installPage.url} onClick={close}>
             <span className="au-install-link">Install</span>
           </Link>
+          <ThemeButton />
         </footer>
       </PopoverContent>
     </Popover>

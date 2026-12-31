@@ -72,6 +72,7 @@ export const products = [
   {
     name: 'Auris OS',
     url: '/os',
+    chip: 'Coming soon',
     docs: '/micro-os',
     title: 'Auris OS: coming soon',
     description:

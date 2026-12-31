@@ -1162,6 +1162,16 @@ button.au-part:hover,
   outline-offset: 2px;
 }
 
+/* Beside a name in the menu, on every screen. */
+.au-chip.au-nav-chip {
+  display: inline-block;
+  margin-inline-start: 0.25rem;
+  padding: 0.0625rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.6875rem;
+  vertical-align: 0.0625rem;
+}
+
 /* Micro OS in the header, with the window of its parts. The open name is a tab of that window. */
 .au-menu {
   --ground: var(--color-fd-popover);
@@ -1283,6 +1293,7 @@ li.au-menu .au-menu-tab > * {
 }
 .au-menu-window .au-chip {
   padding-block: 0.0625rem;
+  border-radius: 999px;
   font-size: 0.6875rem;
 }
 .au-menu-window small {
@@ -1603,78 +1614,77 @@ a:has(> .au-install-link):hover {
   outline-offset: 2px;
 }
 
-/* The menu of the site for the docs on a narrow screen, behind a button beside the search. */
+/* The menu of the site in the docs on a narrow screen. It comes out of the header, and has the
+   rows and sizes of the one that Fumadocs has outside the docs. */
 .au-site-button {
   align-self: center;
-}
-.au-site-menu {
-  width: min(22rem, calc(100vw - 1.5rem));
-  padding: 0;
-  background: var(--color-fd-popover);
-}
-.au-site-menu nav {
-  display: grid;
-  padding: 0.5rem;
-}
-.au-site-menu nav a {
-  display: flex;
-  align-items: center;
-  gap: 0.625rem;
-  min-height: 2.75rem;
-  padding-inline: 0.75rem;
-  border-radius: var(--auris-radius-control);
   color: var(--color-fd-foreground);
-  font-size: 0.9375rem;
-  font-weight: 500;
 }
-.au-site-menu nav a:hover {
+.au-site-button svg {
+  width: 1.375rem;
+  height: 1.375rem;
+  transition: transform 300ms;
+}
+.au-site-button:is([data-state="open"], [data-popup-open]) {
   background: color-mix(in oklab, var(--color-fd-accent) 50%, transparent);
 }
-.au-site-menu nav a[aria-current] {
-  background: var(--color-fd-accent);
+.au-site-button:is([data-state="open"], [data-popup-open]) svg {
+  transform: rotate(180deg);
 }
+.au-site-menu {
+  width: 100vw;
+  max-width: none;
+  padding: 1rem;
+  border-width: 0 0 1px;
+  border-radius: 0 0 1rem 1rem;
+  background: color-mix(in oklab, var(--color-fd-background) 80%, transparent);
+  font-size: 1rem;
+}
+.au-site-menu nav,
 .au-site-menu nav > div {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  margin-bottom: 0.5rem;
-  padding-bottom: 0.5rem;
-  border-bottom: 1px solid var(--color-fd-border);
 }
-.au-site-menu .au-mark {
-  flex: none;
-  width: 1.5rem;
+.au-site-menu nav a {
+  padding-block: 0.375rem;
+  transition: color 150ms;
+}
+.au-site-menu nav > div > a {
+  padding-inline-start: 0.875rem;
+  border-inline-start: 1px solid var(--color-fd-border);
+  color: var(--color-fd-muted-foreground);
+}
+.au-site-menu nav a:hover {
+  color: var(--color-fd-muted-foreground);
+}
+.au-site-menu nav a[aria-current] {
+  color: var(--color-fd-primary);
+  font-weight: 500;
 }
 .au-site-menu footer {
   display: flex;
   align-items: center;
-  gap: 1rem;
-  padding: 0.625rem 0.75rem 0.625rem 1.25rem;
-  border-top: 1px solid var(--color-fd-border);
-  color: var(--color-fd-muted-foreground);
+  gap: 0.25rem;
+  margin: 0.5rem 0 0 -0.4375rem;
 }
-.au-site-menu footer > a:hover {
-  color: var(--color-fd-foreground);
-}
-.au-site-menu footer > a:last-child {
+.au-site-menu footer > a:has(> .au-install-link) {
   display: flex;
   align-items: center;
+}
+.au-site-menu footer > button {
   margin-inline-start: auto;
-  color: var(--color-fd-primary-foreground);
 }
 /* On a phone the header has no room for the theme. It has two of the button, one for each search. */
 @media (max-width: 47.99rem) {
-  .au-site-menu footer > .au-theme {
-    margin-inline-start: auto;
-  }
-  .au-site-menu footer > .au-theme + a {
-    margin-inline-start: 0;
-  }
   [data-search-full] + .au-site-button {
     display: none;
   }
 }
 @media (min-width: 48rem) {
-  .au-site-menu footer > .au-theme {
+  /* The edge of the header there. */
+  .au-site-menu {
+    padding-inline: 1.5rem;
+  }
+  .au-site-menu footer > button {
     display: none;
   }
 }
@@ -1683,14 +1693,35 @@ a:has(> .au-install-link):hover {
     display: none;
   }
 }
-.au-site-menu a:focus-visible {
+.au-site-menu nav a:focus-visible {
+  border-radius: 0.25rem;
   outline: 2px solid var(--color-fd-ring);
-  outline-offset: -2px;
 }
 /* The drawer is only the pages. The theme is in the menu of the site. */
 #nd-sidebar-mobile > div:has(> .au-theme):not(:first-child),
 #nd-sidebar [aria-controls="nd-sidebar-mobile"] {
   display: none;
+}
+
+/* Beside the drawer, on the page behind it, which closes it too. The drawer leaves 15% of the width,
+   and the button is in the middle of that, 3rem wide at least on a phone of 320 pixels. */
+#nd-sidebar-mobile [aria-controls="nd-sidebar-mobile"] {
+  position: absolute;
+  inset-block-start: 1rem;
+  inset-inline-end: 100%;
+  width: 2.5rem;
+  height: 2.5rem;
+  margin-inline-end: clamp(0.25rem, 7.5vw - 1.25rem, 0.75rem);
+  border: 1px solid var(--color-fd-border);
+  background: var(--color-fd-background);
+  color: var(--color-fd-foreground);
+}
+#nd-sidebar-mobile [aria-controls="nd-sidebar-mobile"]:hover {
+  background: var(--color-fd-accent);
+}
+/* Else it stays at the edge of the window until the drawer is gone. */
+#nd-sidebar-mobile[data-state="closed"] [aria-controls="nd-sidebar-mobile"] {
+  opacity: 0;
 }
 
 /* The same order in the docs as elsewhere: theme, GitHub, Install. */
