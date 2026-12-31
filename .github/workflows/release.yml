@@ -1,6 +1,7 @@
 # Builds the `auris` command for every system and tests the installers, without publishing.
 # With `publish` on a version tag, it then makes a draft release and hands the packages to npm. Both
-# stay hidden until a person publishes the draft and approves the packages on npm.
+# stay hidden until a person publishes the draft and approves the packages on npm. The last two jobs
+# publish on GitHub Packages and crates.io. Each waits for its own approval, and then publishes at once.
 # Only starts by hand. It is not CI. The button on GitHub appears once this file is on main.
 # `scripts/release.sh publish` starts it on the tag. How a release is made: docs/releasing.md
 name: Release
@@ -8,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Make a draft release and hand the packages to npm. Only works on a version tag
+        description: Make the release, after your approval of each step. Only works on a version tag
         type: boolean
         default: false
 permissions:
@@ -98,10 +99,16 @@ jobs:
           python3 -I scripts/release_test.py
           python3 -I scripts/release_steps_test.py
           scripts/install_test.sh
+      - name: Build from the packed crates alone
+        run: |
+          rustup toolchain install
+          python3 -I scripts/release.py test-crates
       - name: Show what would be published, and what is in the way
         run: |
           python3 -I scripts/release.py draft
           python3 -I scripts/release.py publish
+          python3 -I scripts/release.py github
+          python3 -I scripts/release.py crates
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: release
@@ -134,6 +141,9 @@ jobs:
       - name: Stop if anything is in the way
         run: |
           python3 -I scripts/release.py check
+          rustup toolchain install
+          python3 -I scripts/release.py crates | tee "$RUNNER_TEMP/crates"
+          if grep "^in the way" "$RUNNER_TEMP/crates"; then exit 1; fi
           cd target/release-files/github && sha256sum --check --strict SHA256SUMS
       # Both steps can run again: they go on with what an earlier start left behind.
       - name: Make a draft release
@@ -145,3 +155,57 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: python3 -I scripts/release.py publish --yes
+
+  github-packages:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: read
+      packages: write # the npm packages of this repository on GitHub
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          registry-url: https://npm.pkg.github.com
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: release
+          path: target/release-files
+      # Skips what is there already, so it can run again.
+      - name: Publish on GitHub Packages
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/release.py github --yes
+
+  crates:
+    # After the other one, so that each has an approval of its own.
+    needs: github-packages
+    runs-on: ubuntu-24.04
+    # crates.io takes 5 new crates at once, and then one every 10 minutes. The first release needs 5 hours.
+    timeout-minutes: 350
+    environment: release
+    permissions:
+      contents: read
+      id-token: write # signs in to crates.io without a stored token
+    env:
+      HAS_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      # Works only for crates that exist and trust this workflow. New ones need the stored token.
+      - name: Sign in to crates.io
+        id: crates-io
+        if: env.HAS_TOKEN != 'true'
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+      # Skips what is there already, so it can run again.
+      - name: Publish on crates.io
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN || steps.crates-io.outputs.token }}
+        run: python3 -I scripts/release.py crates --yes

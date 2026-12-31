@@ -1,10 +1,12 @@
 [package]
 name = "auris-crash"
+description = "The records that Auris Micro OS keeps of a crash, and how they are read"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-publish.workspace = true
+repository.workspace = true
+publish = ["crates-io"]
 
 [dependencies]
 auris-boot.workspace = true

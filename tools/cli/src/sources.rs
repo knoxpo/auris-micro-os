@@ -420,7 +420,7 @@ mod tests {
         json!({
             "packages": [
                 package("device", None, "/home", script),
-                package("auris", None, "/os/crates", script),
+                package("auris-os", None, "/os/crates", script),
                 package("auris-macros", None, "/os/crates", "proc-macro"),
                 package("auris-board", None, "/os/tools", "lib"),
                 package("auris-sample", None, "/os/examples/packages", script),
@@ -430,8 +430,8 @@ mod tests {
                 package("patched", patched, "/registry", script),
             ],
             "resolve": {"root": "device", "nodes": [
-                node("device", &["auris", "auris-sample", "syn", "tool", "quiet", "patched"]),
-                node("auris", &["auris-macros", "patched"]),
+                node("device", &["auris-os", "auris-sample", "syn", "tool", "quiet", "patched"]),
+                node("auris-os", &["auris-macros", "patched"]),
                 node("auris-macros", &["auris-board"]),
                 node("auris-board", &["syn"]),
                 node("tool", &["syn"]),
@@ -500,20 +500,20 @@ mod tests {
         let other = "path+file:///a/b/auris#1.0.0";
         let units = json!({"units": [
             unit(other, "custom-build", &[]),
-            unit("auris", "custom-build", &[]),
-            unit("auris", "lib", &[1]),
+            unit("auris-os", "custom-build", &[]),
+            unit("auris-os", "lib", &[1]),
             unit("device", "custom-build", &[0]),
             unit("device", "bin", &[2, 3, 5]),
             std,
         ]});
         let all = compiled(&units, &metadata(None));
         let names: Vec<_> = list(&all, "packages").map(|p| text(p, "id")).collect();
-        assert_eq!(names, ["device", "auris", other]);
+        assert_eq!(names, ["device", "auris-os", other]);
         let code: Vec<_> = with_code(&all, list(&all, "packages")).collect();
         assert_eq!(code.len(), 1);
         assert_eq!(text(code[0].0, "id"), other);
         assert_eq!(users(&all, other), ["device"]);
-        assert_eq!(users(&all, "auris"), ["device"]);
+        assert_eq!(users(&all, "auris-os"), ["device"]);
     }
 
     #[test]
@@ -523,7 +523,7 @@ mod tests {
         };
         let from = format!("source = \"{CRATES_IO}\"\n");
         let lock = [
-            package("auris", "dependencies = [\"toml_datetime\"]\n"),
+            package("auris-os", "dependencies = [\"toml_datetime\"]\n"),
             package(
                 "toml_datetime",
                 &format!("{from}dependencies = [\"serde_core 1.0.0\"]\n"),

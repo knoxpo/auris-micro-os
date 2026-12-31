@@ -89,7 +89,7 @@ impl Test {
     /// The project uses the Auris in this folder. `source` is JSON.
     fn metadata(&self, system: &str, source: &str) {
         let text = format!(
-            r#"{{"packages":[{{"id":"auris","name":"auris","version":"0.0.9","source":{source},"manifest_path":"{system}/crates/auris/Cargo.toml"}}]}}"#
+            r#"{{"packages":[{{"id":"auris","name":"auris-os","version":"0.0.9","source":{source},"manifest_path":"{system}/crates/auris/Cargo.toml"}}]}}"#
         );
         write(&self.folder.join("metadata.json"), &text);
     }
@@ -237,7 +237,7 @@ fn problems_in_the_project_are_named() {
     let test = Test::new("project");
     let cargo = |says: &str| test.run("device", &[], &[("FAKE_CARGO", says)]);
     let output = cargo(
-        "error: failed to get `auris` as a dependency of package `device`\n\nCaused by:\n  unable to update https://me:secret@host/auris?tag=v0.1.0\n\nCaused by:\n  failed to authenticate\n",
+        "error: failed to get `auris-os` as a dependency of package `device`\n\nCaused by:\n  unable to update https://me:secret@host/auris?tag=v0.1.0\n\nCaused by:\n  failed to authenticate\n",
     );
     let message = "Cargo cannot get Auris: unable to update https://***@host/auris?tag=v0.1.0: failed to authenticate. Check the auris line in Cargo.toml, your network, and that you may read the repository";
     let (source, release) = (["Auris source"], ["Auris release"]);

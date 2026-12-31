@@ -1,7 +1,14 @@
 # Releasing
 
 A release is two commands and a few clicks. The system and the `auris` command share one version, in
-`Cargo.toml`. The [change log](../CHANGELOG.md) holds the text of each release.
+`Cargo.toml`. The [change log](../CHANGELOG.md) holds the text of each release. It goes to four places:
+
+| Place | What | Public after |
+|---|---|---|
+| Release page of GitHub | The programs and the installers | You publish the draft |
+| npmjs.com | `@auris-os/auris`, and a package for each of four systems | You approve them there |
+| GitHub Packages | The same five as `@knoxpo/auris…` | You approve the job `github-packages` |
+| crates.io | [35 crates](#which-crates) | You approve the job `crates` |
 
 ```bash
 scripts/release.sh prepare 0.1.0-preview.2   # the version and its text, as a pull request
@@ -36,7 +43,8 @@ The documentation site shows the change log as a page. It changes only with
 
 1. **Prepare.** `scripts/release.sh prepare`, with a version or without one: then it suggests some. Read
    the pull request, run `scripts/check.sh` on its branch, and merge it.
-2. **npm token.** Each release gets a new one, because step 7 deletes it.
+2. **Tokens.** Each release gets a new one for npm, because step 9 deletes it. crates.io needs one only
+   for [the first release there](#the-first-release-on-cratesio). GitHub Packages needs none.
    [On npmjs.com](https://docs.npmjs.com/creating-and-viewing-access-tokens), your picture,
    *Access Tokens*, *Generate New Token*:
 
@@ -59,7 +67,7 @@ The documentation site shows the change log as a page. It changes only with
 3. **Publish.** On `main`, `scripts/release.sh publish`. It pushes the tag, starts the workflow
    [Release](../.github/workflows/release.yml) on it, and prints the address of the run. The workflow
    builds and tests everything, and then waits for you. Pushing a tag alone starts nothing.
-4. **Allow the last job.** Open the run, [*Review deployments*](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/review-deployments),
+4. **Allow the job `publish`.** Open the run, [*Review deployments*](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/review-deployments),
    `release`, *Approve and deploy*. It makes a draft on GitHub, and *stages* the packages on npm. From
    then on, the names of the packages are public on npm, with an empty version `0.0.0-stage`. The
    programs are not.
@@ -69,17 +77,42 @@ The documentation site shows the change log as a page. It changes only with
 6. **Approve on npm.** On npmjs.com, *Staged Packages* in your account: five packages, each with the tag
    `preview`, or `latest` for a normal release. `@auris-os/auris` comes last, because it needs the
    others. For the first preview, [look at the tags](#the-first-preview-on-npm) in between.
-7. **Clean up.** Delete the token on npmjs.com, and the secret on GitHub:
+7. **Allow `github-packages`**, in the same run and in the same way. It publishes at once. GitHub asks for
+   it as soon as `publish` is done, so leave it until the draft is public.
+8. **Allow `crates`**, which comes after that. It publishes at once too, and **a version on crates.io can
+   never be replaced or deleted**. Before the first upload, it checks all crates and compares what is
+   there already.
+9. **Clean up.** Delete the token on npmjs.com, and the secret on GitHub:
 
    ```bash
    gh secret delete NPM_TOKEN --env release --repo knoxpo/auris-micro-os
    ```
 
-8. **Write down the date.** `scripts/release.sh publish` again. It sees that the release is out, and opens
-   a pull request with its date. Merge it, and publish the site.
+10. **Write down the date.** Once the run is done, `scripts/release.sh publish` again. It sees that the
+    release is out, and opens a pull request with its date. Merge it, and publish the site.
 
 npm needs this way. From January 2027, a token [can no longer publish directly](https://docs.npmjs.com/about-access-tokens),
 and a package that does not exist yet [can be staged](https://docs.npmjs.com/staged-publishing).
+
+## Which crates
+
+A crate goes to crates.io if its `Cargo.toml` says `publish = ["crates-io"]`. The workspace says
+`publish = false`, so a new crate stays here until somebody decides otherwise. The script refuses one that
+is not in `crates/`, `drivers/`, `ports/` or `tools/`, and one that needs a crate that stays here. What is
+only for tests, examples or benches stays here, and so does the bootloader, which nobody can use as a crate.
+
+- The main crate is `auris-os`, because `auris` belongs to somebody else. Programs still write `auris::`.
+- All have the version of the release, apart from `auris-device`, which has its own. If its code changes,
+  raise its version. If that was forgotten, the job `publish` stops before anything goes out.
+- `cargo install auris-cli` builds the command as a release. For a preview it needs `--version`.
+  But `auris build` accepts Auris only from its Git tag, so projects of `auris new` do not use the crates.
+  They are for plain Cargo.
+
+```bash
+. scripts/env.sh
+python3 -I scripts/release.py crates        # what would be published, and what is in the way
+python3 -I scripts/release.py test-crates   # builds a program and the command from the packed crates
+```
 
 ## Rehearse
 
@@ -129,16 +162,62 @@ npm login
 npm dist-tag add @auris-os/auris@0.0.0-stage latest
 ```
 
+## The first release on crates.io
+
+A crate that is not there yet can only be published with a token. After that, crates.io trusts the workflow
+itself. All 35 names were free on 31 December 2026, and nobody has reserved them.
+
+Before step 3:
+
+1. On [crates.io](https://crates.io/settings/profile), check that your account has a verified email address.
+   Without one, it takes no crate.
+2. Under *Account Settings*, *API Tokens*, make a token that expires after 7 days, with the scopes
+   `publish-new` and `publish-update`, for the crates `auris-*`. The names on that page may differ.
+3. Store it on GitHub. This asks for it and does not show it:
+
+   ```bash
+   gh secret set CARGO_REGISTRY_TOKEN --env release --repo knoxpo/auris-micro-os
+   ```
+
+In step 8, the job takes about 5 hours: crates.io takes 5 new crates at once, and then one every 10
+minutes. The job waits by itself. Later releases take some minutes.
+
+After step 8:
+
+1. Delete the token on crates.io, and on GitHub:
+
+   ```bash
+   gh secret delete CARGO_REGISTRY_TOKEN --env release --repo knoxpo/auris-micro-os
+   ```
+
+2. For each of the 35 crates, open *Settings*, *Trusted Publishing* on crates.io and add GitHub, with the
+   owner `knoxpo`, the repository `auris-micro-os`, the workflow `release.yml` and the environment
+   `release`. Until that is done for all of them, a release needs a token again.
+
+A new crate in a later release needs a token again too, for the same reason.
+
+## The first release on GitHub Packages
+
+The job signs in by itself. Afterwards, open *Packages* on the page of the repository, and check that all
+five packages are there and public. GitHub's documentation does not say clearly whether they start as
+private. If they do, change it in the settings of each package. A public one cannot become private again.
+Even for a public package, GitHub asks for a token to install it, so npmjs.com stays the place that
+[the guide](install.md) names.
+
 ## If something goes wrong
 
 - **A job failed.** `scripts/release.sh publish` offers to start the failed jobs again, with the same
   files. It does so also when the release is public already, because npm comes after the draft. After
   30 days it starts the whole workflow again. If the token has expired by then, store a new one first.
-- **The last job ran twice.** It fills a draft that is there already, leaves a public release as it is,
+- **The job `publish` ran twice.** It fills a draft that is there already, leaves a public release as it is,
   and skips packages that npm has or that wait there. If npm refuses one, it goes on with the others and
   names it at the end.
+- **`github-packages` or `crates` stopped halfway.** Start the failed jobs again. Each skips what is there
+  already, and goes on in the same order. If something is there with other contents, it stops and names it.
+  A stored token for crates.io may have expired. Without one, the sign-in lasts 30 minutes, and another
+  start gets a new one.
 - **The tag is on GitHub, and the code is wrong.** Correct it on `main`, delete the draft if there is one,
-  and prepare the next version. A version that was ever on npm cannot be used again.
+  and prepare the next version. A version that was ever on npm or crates.io cannot be used again.
 
 `python3 -I scripts/release.py check` names everything that is in the way of a release, and without a
 command the script explains itself. `scripts/check.sh` tests all this without a network.

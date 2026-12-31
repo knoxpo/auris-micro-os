@@ -3,7 +3,10 @@
 
 use auris_board::{Board, Power, is_driver};
 
-use crate::{packages::Package, program};
+use crate::{
+    packages::{Package, SYSTEM},
+    program,
+};
 
 pub struct Extra {
     pub name: &'static str,
@@ -118,7 +121,7 @@ impl Extra {
             let asks = |(user, features): &(String, Vec<String>)| {
                 user == root && features.iter().any(|f| f == "update")
             };
-            let auris = packages.iter().filter(|p| p.auris && p.name == "auris");
+            let auris = packages.iter().filter(|p| p.auris && p.name == SYSTEM);
             if auris.flat_map(|p| &p.used_by).any(asks) {
                 asked_by.push("the feature update of auris in Cargo.toml".into());
             }
@@ -129,7 +132,7 @@ impl Extra {
             asked_by.extend(devices.map(|d| format!("the device {}", d.name)));
             // Its sessions need random numbers, and without the radio those come from the ADC.
             let has = |p: &Package, feature| p.features.iter().any(|f| f == feature);
-            let auris = |p: &&Package| p.auris && p.name == "auris";
+            let auris = |p: &&Package| p.auris && p.name == SYSTEM;
             if packages
                 .iter()
                 .find(auris)
@@ -333,7 +336,7 @@ mod tests {
         ] {
             let auris = Package {
                 used_by: vec![(user.into(), vec![feature.into()])],
-                ..package("auris", true, "")
+                ..package(SYSTEM, true, "")
             };
             let packages = [auris, package("auris-ota", true, "auris-start-esp32")];
             let extra = EXTRAS.iter().find(|e| e.name == "update").unwrap();
@@ -352,7 +355,7 @@ mod tests {
         ] {
             let auris = Package {
                 features: features.iter().map(|f| (*f).into()).collect(),
-                ..package("auris", true, "battery-lamp")
+                ..package(SYSTEM, true, "battery-lamp")
             };
             let packages = [auris, package("auris-kernel-esp32", true, "auris")];
             let extra = EXTRAS.iter().find(|e| e.name == "ADC").unwrap();

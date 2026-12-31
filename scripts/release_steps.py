@@ -294,25 +294,31 @@ def runs_of(tag):
 
 
 def token():
-    """Whether npm's token is stored: a reason against going on, and a remark. Never its value."""
+    """Whether the tokens are stored: a reason against going on, and a remark. Never their values."""
     names = gh("secret", "list", "--env", "release", "--json", "name,updatedAt")
-    stored = next((one["updatedAt"][:10] for one in names if one["name"] == "NPM_TOKEN"), None)
-    if not stored:
+    dates = {one["name"]: one["updatedAt"][:10] for one in names}
+    if "NPM_TOKEN" not in dates:
         return "GitHub has no NPM_TOKEN in the environment `release`. docs/releasing.md says how to make one", ""
-    return None, (f"The npm token was stored on {stored}." +
-                  (" That is a week or more ago, so it may have expired" if days_since(stored) >= 7 else ""))
+    remarks = [f"The {place} token was stored on {dates[name]}" +
+               (", a week or more ago, so it may have expired" if days_since(dates[name]) >= 7 else "")
+               for name, place in (("NPM_TOKEN", "npm"), ("CARGO_REGISTRY_TOKEN", "crates.io")) if name in dates]
+    if "CARGO_REGISTRY_TOKEN" not in dates:
+        remarks.append("There is no token for crates.io, so each crate has to be there already and trust the workflow")
+    return None, ". ".join(remarks)
 
 
 def what_next(version, url, waiting=True):
     """What only a person can do."""
     steps = []
     if waiting:
-        steps.append(f"Wait for the builds, then approve the last job: {url}\n     "
+        steps.append(f"Wait for the builds, then approve the job `publish`: {url}\n     "
                      "*Review deployments*, `release`, *Approve and deploy*")
     steps += [
         f"Read the draft, and publish it if it is not public yet: {REPOSITORY}/releases",
         "On npmjs.com, under *Staged Packages*, approve the packages of the systems, and `@auris-os/auris` last",
-        "Delete the npm token, on npmjs.com and on GitHub",
+        "In the same run, approve `github-packages`, and then `crates`. Each publishes at once, and a version on "
+        "crates.io can never be replaced",
+        "Delete the tokens, on npmjs.com, on crates.io and on GitHub",
         "Run `scripts/release.sh publish` again. It puts the date into the change log",
     ]
     print("\nWhat you do next, with the details in docs/releasing.md:")
@@ -427,13 +433,13 @@ def finish(version, there):
     """The release is out. What is left is its date in the change log."""
     text, line = release.log(), changelog.released(there["publishedAt"])
     print(f"{version} is out: {there['url']}")
-    # The draft is made before the packages go to npm, so it can be out although npm refused them.
+    # The draft is made before the packages go to the registries, so it can be out although one refused them.
     runs = runs_of(f"v{version}")
     if runs and runs[0]["status"] != "completed":
-        print(f"But its release workflow is still running, and may still have packages for npm: {runs[0]['url']}")
+        print(f"But its release workflow is still running, and may still have packages to publish: {runs[0]['url']}")
         return what_next(version, runs[0]["url"])
     if runs and runs[0]["conclusion"] != "success":
-        if start_again(version, runs[0], f"But its last run did not succeed, so npm may not have all packages: "
+        if start_again(version, runs[0], f"But its last run did not succeed, so packages may be missing: "
                        f"{runs[0]['url']}\nRead there why.", stop=False):
             return
         print("The packages stay as they are.")

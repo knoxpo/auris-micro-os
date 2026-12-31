@@ -280,7 +280,9 @@ fn read_project(folder: &Path) -> Result<Value, Failure> {
     let _ = fs::remove_dir_all(&copy);
     metadata?.map_err(|said| {
         let reason = cargo_reason(&said);
-        Failure::failed(if said.contains("dependency `auris`") || said.contains("get `auris`") {
+        let system = format!("`{}`", crate::packages::SYSTEM);
+        let about = |words: &str| said.contains(&format!("{words} {system}"));
+        Failure::failed(if about("dependency") || about("get") {
             format!(
                 "Cargo cannot get Auris: {reason}. Check the auris line in Cargo.toml, your network, and that you may read the repository"
             )
@@ -521,7 +523,7 @@ mod tests {
 
     #[test]
     fn the_reason_of_cargo_is_short() {
-        let said = "    Updating git repository `https://h/a`\nerror: failed to get `auris` as a dependency of package `device v0.1.0 (/p)`\n\nCaused by:\n  failed to load source for dependency `auris`\n\nCaused by:\n  unable to update https://h/a?tag=v0.1.0\n\nCaused by:\n  failed to clone into: /c\n\nCaused by:\n  failed to authenticate when downloading repository\n\n  * attempted to find username/password\n";
+        let said = "    Updating git repository `https://h/a`\nerror: failed to get `auris-os` as a dependency of package `device v0.1.0 (/p)`\n\nCaused by:\n  failed to load source for dependency `auris`\n\nCaused by:\n  unable to update https://h/a?tag=v0.1.0\n\nCaused by:\n  failed to clone into: /c\n\nCaused by:\n  failed to authenticate when downloading repository\n\n  * attempted to find username/password\n";
         assert_eq!(
             cargo_reason(said),
             "unable to update https://h/a?tag=v0.1.0: failed to authenticate when downloading repository"

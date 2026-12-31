@@ -6,6 +6,10 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 ## Unreleased
 
+### Breaking changes
+
+- The package `auris` is called `auris-os` now, because `auris` belongs to somebody else on crates.io. Programs still write `auris::`. In the `Cargo.toml` of a project, add the new name: `auris = { package = "auris-os", git = ... }`. Reports and `Cargo.lock` show the new name.
+
 ### Documentation
 
 - The guides start with the install script, and need no copy of the repository. Work on Auris itself has [a page of its own](apps/docs/content/docs/contributing/setup.md).
@@ -15,6 +19,7 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 ### Command line
 
+- A release also goes to crates.io and GitHub Packages. `cargo install auris-cli` builds the command from source, and needs `--version` for a preview. `auris build` still takes Auris only from its Git tag. See [releasing](docs/releasing.md#which-crates).
 - `auris new` and `auris board init` no longer offer `esp32-bench`, which was only for the tests of Auris. A project that was made with it still builds, once its board file names `auris-gpio-led` in place of `auris-mock-indicator`.
 - `auris driver new` starts a driver of your own from a template: a light, a light with a brightness, a light sensor, any other part on I2C or SPI, or code in C. The package has a pretended part, tests that pass, and a README that says how a project uses it. `auris driver test` runs the tests on your computer. No real part was tried with them. See [auris driver](apps/docs/content/docs/cli/driver.md).
 - `auris test` runs the tests of a project, which are whole programs in `tests/`, on the board or with `--emulator` in Espressif's emulator. `auris bench` measures with those in `benches/` and stores the results in `benchmarks/`. New in the package `auris`: `test::check`, `test::skip`, `test::done`, `bench::run` and `bench::done`. A project that was made before needs `cargo:rustc-link-arg=` in `build.rs`, in place of `cargo:rustc-link-arg-bins=`. Both ran on the ESP32 from a Mac, and the tests also in the emulator. See [auris test](apps/docs/content/docs/cli/test.md).

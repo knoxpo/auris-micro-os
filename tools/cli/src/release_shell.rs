@@ -19,7 +19,7 @@ const CHOSEN: [&str; 3] = ["shell-signed", "shell-control", "shell-off"];
 /// development build would have another shell than anybody expects.
 pub fn check_features(packages: &Packages) -> Result<(), Failure> {
     let named = CHOSEN.iter().find(|feature| {
-        let mut both = ["auris", "auris-start-esp32"].iter();
+        let mut both = [crate::packages::SYSTEM, "auris-start-esp32"].iter();
         both.any(|package| packages.has_feature(package, feature))
     });
     match named {

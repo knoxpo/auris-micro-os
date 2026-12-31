@@ -167,7 +167,7 @@ lower_ohms = 100000`,
   dependency: {
     language: 'toml',
     code: `[dependencies]
-auris = { path = "../auris-micro-os/crates/auris", features = ["esp32"] }
+auris = { package = "auris-os", path = "../auris-micro-os/crates/auris", features = ["esp32"] }
 heapless = "0.9"`,
   },
   boardFile: { language: 'toml', code: boardFile },

@@ -6,11 +6,11 @@ code: [crates/auris/src/lib.rs, ports/esp32/start/src/lib.rs]
 
 # The auris package
 
-`auris` is the only package that a program names. The chip is a feature of it:
+`auris` is the only package that a program names. Its full name is `auris-os`, because `auris` belongs to somebody else on crates.io. The chip is a feature of it:
 
 ```toml
 [dependencies]
-auris = { git = "https://github.com/knoxpo/auris-micro-os", tag = "v0.1.0-preview.1", features = ["esp32"] }
+auris = { package = "auris-os", git = "https://github.com/knoxpo/auris-micro-os", tag = "v0.1.0-preview.1", features = ["esp32"] }
 ```
 
 [`auris new`](../cli/new.md) writes this line. Programs do not depend on how the port to a chip is made, so a new port will not change them.

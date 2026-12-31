@@ -13,7 +13,7 @@ test = false
 bench = false
 
 [dependencies]
-auris = { {auris}, features = ["{chip}"] }
+auris = { package = "auris-os", {auris}, features = ["{chip}"] }
 
 # Drivers from the registry use the auris-device of Auris, so that there is one copy of it.
 {device}
