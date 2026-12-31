@@ -228,7 +228,7 @@ panicked or restarted without saying so, the last line did not come in time, or 
             flag(
                 "--emulator",
                 "",
-                "run in Espressif's emulator, without a board. A pass there is not one of the\nhardware. `auris setup emulator` installs it",
+                "run in Espressif's emulator, without a board.\nA pass there is not one of the hardware. `auris setup emulator` installs it",
             ),
             LIMIT,
             LOCKED,
