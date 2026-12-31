@@ -8,7 +8,7 @@ use std::{fs, process::Output};
 
 use common::{
     ENTER, Terminal, UP,
-    registry::{ADDRESS, METADATA, World, manifest, private, run, write},
+    registry::{ADDRESS, METADATA, OFFICIAL, World, manifest, private, run, write},
 };
 use serde_json::{Value, json};
 
@@ -189,6 +189,13 @@ fn a_marketplace_that_must_not_be_added_leaves_nothing() {
             format!("{}private = \"yes\"\n", values("other-", OTHER)),
             "true or false",
         ),
+        (
+            values(
+                "other-",
+                "sparse+https://raw.githubusercontent.com/acme/p/main/index/",
+            ),
+            "not in a repository of the owner of other/p",
+        ),
     ] {
         repository(&world, "other/p", &values);
         fails(
@@ -316,11 +323,20 @@ fn a_private_marketplace_is_read_from_its_clone() {
         .unwrap()
         .replace("\n\n[source.auris-mp-", "\n\n\n[source.auris-mp-");
     fs::write(&settings, changed).unwrap();
-    passes(&world, &["marketplace", "remove", "other/p", "--discard"]);
-    assert_eq!(
-        fs::read_to_string(&settings).unwrap().trim_end(),
-        before.1.trim_end()
+    // Also comments of somebody, under and between the tables, with the line ends of Windows.
+    let changed = fs::read_to_string(&settings).unwrap().replacen(
+        "\nreplace-with = \"auris-mp-",
+        "\n# why\nreplace-with = \"auris-mp-",
+        1,
     );
+    let changed = format!("{changed}# after\n[http]\n# last\n").replace('\n', "\r\n");
+    fs::write(&settings, changed).unwrap();
+    passes(&world, &["marketplace", "remove", "other/p", "--discard"]);
+    let left = fs::read_to_string(&settings).unwrap();
+    for kept in ["# why\r\n", "# after\r\n[http]\r\n# last\r\n"] {
+        assert!(left.contains(kept), "{left}");
+    }
+    assert!(!left.contains("auris-mp-"), "{left}");
     assert!(!world.0.join(CLONE).exists());
     // The project stays.
     assert_eq!(world.files()[1], lock);
@@ -413,4 +429,90 @@ fn without_a_network_the_clone_is_used() {
         1,
         "cannot pull with --ff-only",
     );
+}
+
+#[test]
+fn an_add_that_was_stopped_is_cleaned_up_by_remove() {
+    let world = world("market-stopped");
+    repository(
+        &world,
+        "other/p",
+        &format!("{}private = true\n", values("other-", INSIDE)),
+    );
+    let before = fs::read_to_string(world.0.join("cargo/config.toml")).unwrap();
+    // This one stops `auris` where it asks Cargo about the new lines.
+    let rustup = world.0.join("bin/rustup");
+    let works = fs::read_to_string(&rustup).unwrap();
+    write(
+        rustup.clone(),
+        &works.replace("cargo) shift 3;", "cargo) kill -KILL $PPID; exit 1;"),
+    );
+    let output = auris(&world, &["marketplace", "add", "other/p", "--yes"]);
+    assert_eq!(output.status.code(), None, "{output:?}");
+    let left = fs::read_to_string(world.0.join("cargo/config.toml")).unwrap();
+    assert!(left.contains("[source.auris-mp-"), "{left}");
+    write(rustup, &works);
+    fails(
+        &world,
+        &["marketplace", "add", "other/p", "--yes"],
+        1,
+        "is added already",
+    );
+    passes(&world, &["marketplace", "remove", "other/p"]);
+    assert_eq!(
+        fs::read_to_string(world.0.join("cargo/config.toml")).unwrap(),
+        before
+    );
+    assert!(!world.0.join(CLONE).exists());
+    passes(&world, &["marketplace", "add", "other/p", "--yes"]);
+}
+
+#[test]
+fn a_marketplace_that_says_something_else_stops_and_can_be_added_again() {
+    let world = world("market-changed");
+    let id = "knoxpo/auris-packages";
+    let clone = world.0.join("auris/marketplaces").join(id);
+    let right = values("auris-", OFFICIAL);
+    repository(&world, "other/p", &values("other-", INSIDE));
+    repository(&world, id, &right);
+    passes(&world, &["marketplace", "add", "other/p", "--yes"]);
+    passes(&world, &["marketplace", "add", id, "--yes"]);
+
+    repository(&world, "other/p", &values("else-", INSIDE));
+    let project = world.files();
+    fails(
+        &world,
+        &["add", "other-none"],
+        1,
+        "has another prefix, address or `private`",
+    );
+    assert_eq!(world.files(), project);
+
+    // The official one too: its clone is gone, or says something else.
+    fs::remove_dir_all(&clone).unwrap();
+    fails(
+        &world,
+        &["add", "auris-none"],
+        1,
+        "Remove the marketplace and add it again",
+    );
+    passes(&world, &["marketplace", "remove", id]);
+    passes(&world, &["marketplace", "add", id, "--yes"]);
+    repository(&world, id, &format!("{right}private = true\n"));
+    fails(
+        &world,
+        &["add", "auris-none"],
+        1,
+        "has another prefix, address or `private`",
+    );
+    passes(&world, &["marketplace", "remove", id]);
+    assert!(!clone.exists());
+    fails(
+        &world,
+        &["marketplace", "remove", id],
+        1,
+        "cannot be removed",
+    );
+    let (out, _) = passes(&world, &["marketplace", "list"]);
+    assert!(out.contains(id) && out.contains("built in"), "{out}");
 }

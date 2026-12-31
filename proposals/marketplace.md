@@ -132,7 +132,9 @@ a new computer with plain `cargo`, with nothing added. The two light sensor pack
 The trials above show that these are not warnings. `add` checks them, and again after each pull.
 
 - **An address** that is not `https`, or is the official one, crates.io in any form, or that of another
-  added marketplace. `knoxpo/auris-packages` alone has the official one. An address outside the added
+  added marketplace. `knoxpo/auris-packages` alone has the official one. An address that GitHub shows to be of
+  somebody else (`raw.githubusercontent.com` outside the repository, or `github.com` and `github.io` of
+  another owner) is refused. Any other address outside the added
   repository is shown, and `add` asks whether it is a domain of that owner. Auris cannot check the answer.
 - **A prefix** that is the same as, starts with, or is the start of another added one. Also `auris-`,
   `crates-io-`, and one that starts the name of a crate that Auris itself brings, such as `embedded-`,
@@ -142,7 +144,7 @@ The trials above show that these are not warnings. `add` checks them, and again 
 ## Names
 
 - Each marketplace has one prefix: small letters, digits and `-`, ending in `-`. `auris-` belongs to
-  `knoxpo/auris-packages`, which is built into Auris and cannot be removed.
+  `knoxpo/auris-packages`, which is built into Auris and stays. `remove` only takes away its clone and settings.
 - **A marketplace owns only the names with its prefix.** Other names in its index are ignored. This is
   narrower than today, where the registry also owns every name in its index.
 - `auris add <name>` looks in the marketplace whose prefix fits, and else on crates.io. Today it looks in

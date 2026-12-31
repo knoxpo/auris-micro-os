@@ -53,16 +53,17 @@ The address goes into the `Cargo.toml` and `Cargo.lock` of every project, so tak
 | A prefix that is the same as, starts with, or is the start of the prefix of another added one | Both would own the same names |
 | A prefix that starts the name of a crate that Auris brings, such as `embedded-` or `esp-` | It would own that crate |
 | The address of crates.io, of the official marketplace or of another added one | One address can only be one marketplace |
+| An address at `raw.githubusercontent.com` that is not the raw files of the repository itself, or at `github.com` or `github.io` of another owner | GitHub itself says that it is not from this owner |
 
 `auris add` and `auris publish` pull the clone first, with `--ff-only`. Without a network they say that what they know can be old. If the pull fails for another reason, such as a rewritten history or a deleted repository, they stop. If `marketplace.toml` has other values than when you added it, they stop too. Then remove the marketplace and add it again, which shows the values. Somebody else can take a name of an owner or a repository that was freed on GitHub.
 
 ## A private one
 
-With `private = true`, Cargo cannot fetch the files over the web, so it reads them from the clone. `add` shows two `[source]` tables, and after "Yes" writes them into the settings of Cargo, `~/.cargo/config.toml`. It never overwrites a table: with a mirror for this address already, it stops. If Cargo does not work with the new lines, they are taken out again. `remove` takes them out.
+With `private = true`, Cargo cannot fetch the files over the web, so it reads them from the clone. `add` shows two `[source]` tables, and after "Yes" writes them into the settings of Cargo, `~/.cargo/config.toml`. It never overwrites a table: with a mirror for this address already, it stops. If Cargo does not work with the new lines, they are taken out again. `remove` takes them out, and leaves your comments there. If you have added something else to those two tables, it stops and asks you to take them out yourself. If `add` is stopped half way, `remove` cleans up.
 
 ## Remove one
 
-`remove` deletes the entry, the clone and the settings of a private one. Your projects and their `Cargo.lock` stay as they are. A clone with commits or changes that are not pushed is deleted only with `--discard`, because they are lost then. The official marketplace cannot be removed, also not after you have added it to publish into it.
+`remove` deletes the entry, the clone and the settings of a private one. Your projects and their `Cargo.lock` stay as they are. A clone with commits or changes that are not pushed is deleted only with `--discard`, because they are lost then. The official marketplace is built in and stays. After you have added it, `remove` takes away its clone and its settings, so you can also use it when that clone is broken or says something else.
 
 ## What is not there
 

@@ -278,6 +278,27 @@ fn a_project_cannot_put_something_else_behind_the_address() {
         &["puts another source in the place of the address of acme/auris-packages"],
     );
     assert_eq!(world.files(), before);
+    // Also from a file that the settings take in, and from one that this one takes in.
+    let tables = fs::read_to_string(&settings).unwrap();
+    let extra = world.0.join("device/.cargo/extra.toml");
+    write(world.0.join("device/.cargo/more.toml"), &tables);
+    for include in [
+        "include = [\"extra.toml\"]\n",
+        "include = [{ path = \"extra.toml\", optional = true }]\n",
+    ] {
+        write(settings.clone(), include);
+        write(extra.clone(), "include = [\"more.toml\", \"extra.toml\"]\n");
+        world.add_fails(&["acme-x"], 1, &["more.toml puts another source"]);
+    }
+    // The address written another way, and a table that only Auris writes.
+    for table in [
+        tables.replace("/index/", "/x/../index/"),
+        tables.replace("/index/", "/x/%2e%2E/index/"),
+        "[source.auris-mp-000000]\nreplace-with = \"theirs\"\n".into(),
+    ] {
+        write(settings.clone(), &table);
+        world.add_fails(&["acme-x"], 1, &["puts another source"]);
+    }
     // What the project says about the name has no say, and the address goes into Cargo.toml.
     write(
         settings,

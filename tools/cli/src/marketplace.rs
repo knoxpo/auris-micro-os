@@ -4,8 +4,9 @@
 //! proposals/marketplace.md.
 
 use std::{
+    collections::HashSet,
     fs, io,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
 };
 
 use sha2::{Digest, Sha256};
@@ -198,33 +199,88 @@ impl Markets {
     /// Cargo.lock. So a project of somebody else must not do that with a marketplace.
     pub fn check_project_settings(&self, project: &Path) -> Result<(), Failure> {
         let own = toolchain::cargo_home()?.canonicalize().ok();
+        let mut open = Vec::new();
         for folder in project.ancestors() {
             let settings = folder.join(".cargo");
-            if settings.canonicalize().ok() == own {
+            if settings.canonicalize().ok() != own {
+                open.extend(["config", "config.toml"].map(|name| settings.join(name)));
+            }
+        }
+        let mut seen = HashSet::new();
+        while let Some(file) = open.pop() {
+            if !file.canonicalize().is_ok_and(|real| seen.insert(real)) {
                 continue;
             }
-            for name in ["config", "config.toml"] {
-                let file = settings.join(name);
-                let Ok(text) = fs::read_to_string(&file) else {
-                    continue;
-                };
-                // Cargo says what is wrong with a file that cannot be read.
-                let Ok(text) = text.parse::<DocumentMut>() else {
-                    continue;
-                };
-                for market in &self.0 {
-                    if has_source_for(&text, &market.address) {
-                        return Err(Failure::failed(format!(
-                            "{} puts another source in the place of the address of {}, so the packages could be from anybody. Nothing was added",
-                            file.display(),
-                            market.id
-                        )));
-                    }
-                }
+            let Ok(text) = fs::read_to_string(&file) else {
+                continue;
+            };
+            // Cargo says what is wrong with a file that cannot be read.
+            let Ok(text) = text.parse::<DocumentMut>() else {
+                continue;
+            };
+            // Cargo reads these too, from the folder of the file that names them.
+            let folder = file.parent().unwrap_or(project);
+            for other in included(&text) {
+                let other = folder.join(other);
+                open.push(without_dots(&other));
+                open.push(other);
             }
+            // Only Auris writes such a table, and only into the settings of the person.
+            let sources = text.get("source").and_then(Item::as_table_like);
+            let ours = sources.is_some_and(|s| s.iter().any(|(n, _)| n.starts_with(TABLE)));
+            let market = self.0.iter().find(|m| has_source_for(&text, &m.address));
+            let what = match market {
+                Some(market) => format!("the address of {}", market.id),
+                None if ours => "an added marketplace".into(),
+                None => continue,
+            };
+            return Err(Failure::failed(format!(
+                "{} puts another source in the place of {what}, so the packages could be from anybody. Nothing was added",
+                visible(&file.display().to_string())
+            )));
         }
         Ok(())
     }
+}
+
+/// The files that a settings file of Cargo takes in: one, or a list, each a path or a table with it.
+fn included(settings: &DocumentMut) -> Vec<String> {
+    fn path(value: &toml_edit::Value) -> Option<&str> {
+        let table = value.as_inline_table();
+        value.as_str().or_else(|| table?.get("path")?.as_str())
+    }
+    let Some(include) = settings.get("include") else {
+        return Vec::new();
+    };
+    let found: Vec<_> = match include {
+        Item::Value(toml_edit::Value::Array(list)) => list.iter().filter_map(path).collect(),
+        Item::Value(value) => path(value).into_iter().collect(),
+        Item::ArrayOfTables(tables) => tables
+            .iter()
+            .filter_map(|t| t.get("path")?.as_str())
+            .collect(),
+        other => other
+            .get("path")
+            .and_then(Item::as_str)
+            .into_iter()
+            .collect(),
+    };
+    found.into_iter().map(str::to_owned).collect()
+}
+
+/// The path with its `.` and `..` taken out by the words alone, which can differ behind a link.
+fn without_dots(path: &Path) -> PathBuf {
+    let mut plain = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                plain.pop();
+            }
+            part => plain.push(part),
+        }
+    }
+    plain
 }
 
 fn list_file() -> Result<PathBuf, Failure> {
@@ -410,6 +466,11 @@ fn check_values(id: &str, values: &Values, markets: &Markets) -> Result<(), Fail
             "its prefix {prefix} starts the name of {name}, which Auris itself brings from crates.io"
         ));
     }
+    if is_of_another_owner(id, address) {
+        return refuse(format!(
+            "its address {address} is on GitHub, and not in a repository of the owner of {id}"
+        ));
+    }
     for other in markets.0.iter().filter(|m| m.added) {
         if prefix.starts_with(&other.prefix) || other.prefix.starts_with(prefix) {
             return refuse(format!(
@@ -430,6 +491,26 @@ fn is_inside(id: &str, address: &str) -> bool {
     address.to_ascii_lowercase().starts_with(&start)
 }
 
+/// Whether GitHub itself says by the address that it is not from the owner of the repository.
+fn is_of_another_owner(id: &str, address: &str) -> bool {
+    let Some((host, path)) = address_parts(address) else {
+        return false;
+    };
+    let host = host.split(':').next().unwrap_or(host);
+    let path = path.to_ascii_lowercase();
+    let owner = id.split('/').next().unwrap_or(id);
+    match host {
+        "raw.githubusercontent.com" => !is_inside(id, address),
+        "github.com" => !path.starts_with(&format!("{owner}/")),
+        _ => host
+            .strip_suffix(".github.io")
+            .is_some_and(|name| name != owner),
+    }
+}
+
+/// How the names of the tables of Auris in the settings of Cargo start.
+const TABLE: &str = "auris-mp-";
+
 /// The two tables that make Cargo read a private marketplace from its clone.
 struct Settings {
     file: PathBuf,
@@ -448,7 +529,7 @@ impl Settings {
         };
         let hash = Sha256::digest(address.as_bytes());
         let hash: String = hash.iter().take(3).map(|b| format!("{b:02x}")).collect();
-        let name = format!("auris-mp-{hash}");
+        let name = format!("{TABLE}{hash}");
         let block = format!(
             "[source.{name}]\nregistry = {}\nreplace-with = \"{name}-clone\"\n\n[source.{name}-clone]\nlocal-registry = {}\n",
             string(address),
@@ -473,11 +554,11 @@ impl Settings {
         Ok(())
     }
 
+    /// Never leaves half a file behind: the new one takes the place of the old one in one step.
     fn write(&self, text: &str) -> Result<(), Failure> {
-        let done = match text.is_empty() {
+        let done = match text.is_empty() && !self.file.is_symlink() {
             true => fs::remove_file(&self.file),
-            false => fs::create_dir_all(self.file.parent().expect("it is in a folder"))
-                .and_then(|()| fs::write(&self.file, text)),
+            false => replace(&self.file, text),
         };
         done.map_err(|e| Failure::failed(format!("cannot write {}: {e}", self.file.display())))
     }
@@ -504,14 +585,25 @@ impl Settings {
 
     fn remove(&self) -> Result<(), Failure> {
         let text = self.read()?;
-        let rest = match text.find(&self.block) {
+        let exact = text.find(&self.block).filter(|start| {
+            // A line that somebody has added under the last table belongs to it.
+            let mut after = text[start + self.block.len()..].lines().map(str::trim);
+            let next = after.find(|line| !line.is_empty() && !line.starts_with('#'));
+            next.is_none_or(|line| line.starts_with('['))
+        });
+        let rest = match exact {
             Some(start) => {
                 let before = &text[..start];
                 let before = before.strip_suffix('\n').unwrap_or(before);
                 format!("{before}{}", &text[start + self.block.len()..])
             }
-            // Somebody has changed them. Each goes from its first line to the next table.
-            None => without_tables(&text, &self.name),
+            None => without_tables(&text, &self.name).ok_or_else(|| {
+                Failure::failed(format!(
+                    "Auris cannot take the tables [source.{0}] and [source.{0}-clone] out of {1} without touching what else is there. Take them out yourself, and run the command again",
+                    self.name,
+                    self.file.display()
+                ))
+            })?,
         };
         if rest == text {
             return Ok(());
@@ -520,28 +612,125 @@ impl Settings {
     }
 }
 
-/// The settings without the tables `[source.<name>]` and `[source.<name>-clone]`.
-fn without_tables(text: &str, name: &str) -> String {
-    let headers = [format!("[source.{name}]"), format!("[source.{name}-clone]")];
-    let mut skip = false;
-    let kept = text.split_inclusive('\n').filter(|line| {
-        if line.trim_start().starts_with('[') {
-            skip = headers.iter().any(|header| line.trim() == header);
+/// Writes a file beside this one, and gives it the name of this one. A link stays a link.
+fn replace(file: &Path, text: &str) -> io::Result<()> {
+    let mut target = file.to_owned();
+    // As many links as a system follows.
+    for _ in 0..40 {
+        let Ok(to) = fs::read_link(&target) else {
+            break;
+        };
+        target = target.parent().unwrap_or(Path::new("")).join(to);
+    }
+    let folder = target.parent().expect("it is in a folder");
+    fs::create_dir_all(folder)?;
+    let new = folder.join(format!(".auris-{}.new", std::process::id()));
+    let done = fs::write(&new, text)
+        .and_then(|()| match fs::metadata(&target) {
+            Ok(old) => fs::set_permissions(&new, old.permissions()),
+            Err(_) => Ok(()),
+        })
+        .and_then(|()| fs::rename(&new, &target));
+    if done.is_err() {
+        let _ = fs::remove_file(&new);
+    }
+    done
+}
+
+/// The settings without the tables `[source.<name>]` and `[source.<name>-clone]`, which somebody has
+/// changed. Only their first lines and the lines of Auris go, so comments stay. `None` if more would
+/// have to go.
+fn without_tables(text: &str, name: &str) -> Option<String> {
+    let clone = format!("{name}-clone");
+    let is_there = |settings: &DocumentMut| {
+        let sources = settings.get("source").and_then(Item::as_table_like);
+        sources.is_some_and(|s| s.contains_key(name) || s.contains_key(&clone))
+    };
+    let mut ours = false;
+    let mut kept = String::new();
+    for line in text.split_inclusive('\n') {
+        let words = line.trim();
+        if words.starts_with('[') {
+            // However its name is written.
+            ours = words
+                .parse::<DocumentMut>()
+                .is_ok_and(|header| is_there(&header));
+            if ours {
+                continue;
+            }
+        } else if ours && !words.is_empty() && !words.starts_with('#') {
+            let key = words.split('=').next().unwrap_or_default().trim();
+            if ["registry", "replace-with", "local-registry"].contains(&key) {
+                continue;
+            }
+            return None;
         }
-        !skip
-    });
-    kept.collect()
+        kept.push_str(line);
+    }
+    let rest = kept.parse::<DocumentMut>().ok()?;
+    (!is_there(&rest)).then_some(kept)
 }
 
 /// Whether a `[source]` table replaces or names this address.
 fn has_source_for(settings: &DocumentMut, address: &str) -> bool {
-    let plain = |address: &str| address.trim_end_matches('/').to_ascii_lowercase();
     let sources = settings.get("source").and_then(Item::as_table_like);
     sources
         .into_iter()
         .flat_map(|sources| sources.iter())
         .filter_map(|(_, table)| table.get("registry")?.as_str())
-        .any(|found| plain(found) == plain(address))
+        .any(|found| same_place(found) == same_place(address))
+}
+
+/// An address in one way of writing it, as far as Cargo takes others for the same. It takes out more
+/// than Cargo does, which only refuses more.
+fn same_place(address: &str) -> String {
+    let written: Vec<u8> = address
+        .bytes()
+        .filter(|b| !b.is_ascii_whitespace() && !b.is_ascii_control())
+        .collect();
+    let mut plain = Vec::new();
+    let mut rest = written.as_slice();
+    while let [first, after @ ..] = rest {
+        let hex = |b: &u8| char::from(*b).to_digit(16);
+        let escaped = match (first, after) {
+            (b'%', [high, low, ..]) => hex(high).zip(hex(low)),
+            _ => None,
+        };
+        match escaped {
+            Some((high, low)) => {
+                plain.push((high * 16 + low) as u8);
+                rest = &after[2..];
+            }
+            None => {
+                plain.push(*first);
+                rest = after;
+            }
+        }
+    }
+    let plain = String::from_utf8_lossy(&plain)
+        .to_ascii_lowercase()
+        .replace('\\', "/");
+    let plain = plain.split(['?', '#']).next().unwrap_or_default();
+    let (scheme, rest) = plain.split_once("://").unwrap_or(("", plain));
+    let mut parts = rest.split('/');
+    let host = parts.next().unwrap_or_default();
+    let host = match host.rsplit_once(':') {
+        Some((name, port)) if port.parse() == Ok(443u16) => name,
+        _ => host,
+    };
+    let mut path: Vec<&str> = Vec::new();
+    for part in parts {
+        match part {
+            "" | "." => {}
+            ".." => {
+                path.pop();
+            }
+            part => path.push(part),
+        }
+    }
+    let path = path.join("/");
+    let path = path.strip_suffix(".git").unwrap_or(&path);
+    format!("{scheme}://{host}/{path}")
 }
 
 fn id_of(options: &Options) -> Result<String, Failure> {
@@ -663,21 +852,21 @@ fn add_from(
     let kept: Vec<_> = markets.0.iter().filter(|m| m.added).collect();
     let cannot = |e: io::Error| Failure::failed(format!("cannot write {}: {e}", folder.display()));
     fs::create_dir_all(folder.parent().expect("it is in a folder")).map_err(cannot)?;
-    fs::rename(&clone, folder).map_err(cannot)?;
-    let done = match &settings {
-        Some(settings) => settings
-            .add()
-            .and_then(|()| check_cargo(work))
-            .and_then(|()| write_list(&[&kept[..], &[&market]].concat()))
-            .map_err(|failure| match settings.remove() {
-                Ok(()) => failure.with_hint("The settings of Cargo are as before"),
-                Err(e) => failure.with_hint(e.message()),
-            }),
-        None => write_list(&[&kept[..], &[&market]].concat()),
-    };
-    if let Err(failure) = done {
+    // The list comes first: whatever stops this from here on, `remove` can clean up.
+    write_list(&[&kept[..], &[&market]].concat())?;
+    if let Err(e) = fs::rename(&clone, folder) {
+        write_list(&kept)?;
+        return Err(cannot(e));
+    }
+    if let Some(settings) = &settings
+        && let Err(failure) = settings.add().and_then(|()| check_cargo(work))
+    {
+        if let Err(e) = settings.remove() {
+            return Err(failure.with_hint(e.message()));
+        }
+        write_list(&kept)?;
         remove_clone(folder);
-        return Err(failure);
+        return Err(failure.with_hint("The settings of Cargo are as before"));
     }
     if json {
         return Ok(object(&fields(&market)));
@@ -774,20 +963,18 @@ pub fn list(_: &Options, json: bool) -> Result<String, Failure> {
 /// Returns what to print.
 pub fn remove(options: &Options, json: bool) -> Result<String, Failure> {
     let id = id_of(options)?;
-    if id == OFFICIAL {
-        return Err(Failure::failed(format!(
-            "{OFFICIAL} is built into Auris and cannot be removed"
-        )));
-    }
     let markets = Markets::load()?;
     let market = markets
         .0
         .iter()
         .find(|m| m.added && m.id == id)
         .ok_or_else(|| {
-            Failure::failed(format!(
-                "{id} is not added. `auris marketplace list` shows those that are"
-            ))
+            Failure::failed(match id == OFFICIAL {
+                true => format!("{OFFICIAL} is built into Auris and cannot be removed"),
+                false => {
+                    format!("{id} is not added. `auris marketplace list` shows those that are")
+                }
+            })
         })?;
     let folder = market.folder()?;
     if folder.exists() && !options.has("--discard") && has_own_work(&folder)? {
@@ -809,8 +996,12 @@ pub fn remove(options: &Options, json: bool) -> Result<String, Failure> {
     if json {
         return Ok(object(&[("ok", "true".into()), ("name", string(&id))]));
     }
+    let stays = match id == OFFICIAL {
+        true => ". It stays built in, without a clone",
+        false => "",
+    };
     Ok(format!(
-        "Removed {id}. Projects and their Cargo.lock stay as they are"
+        "Removed {id}{stays}. Projects and their Cargo.lock stay as they are"
     ))
 }
 
@@ -939,6 +1130,62 @@ mod tests {
     }
 
     #[test]
+    fn github_says_whose_an_address_is() {
+        for (address, another) in [
+            ("raw.githubusercontent.com/me/p/main/index/", false),
+            ("raw.githubusercontent.com/me/other/main/index/", true),
+            ("raw.githubusercontent.com/acme/p/main/index/", true),
+            ("raw.githubusercontent.com:8443/me/p/main/index/", true),
+            ("github.com/Me/p/raw/main/index/", false),
+            ("github.com/acme/p/raw/main/index/", true),
+            ("me.github.io/index/", false),
+            ("acme.github.io/index/", true),
+            ("acme.example.com/index/", false),
+        ] {
+            let address = format!("sparse+https://{address}");
+            assert_eq!(is_of_another_owner("me/p", &address), another, "{address}");
+        }
+    }
+
+    #[test]
+    fn what_somebody_wrote_into_the_tables_or_beside_them_stays() {
+        let name = "auris-mp-1";
+        let found = |text: &str| without_tables(text, name);
+        assert_eq!(
+            found("a = 1\r\n[source.\"auris-mp-1\"] # mine\r\n# why\r\nregistry = \"x\"\r\n\r\n[source.auris-mp-1-clone]\r\nlocal-registry = \"y\"\r\n# then\r\n[http]\r\n")
+                .as_deref(),
+            Some("a = 1\r\n# why\r\n\r\n# then\r\n[http]\r\n")
+        );
+        // Another key of theirs would move to the table above.
+        assert_eq!(found("[source.auris-mp-1]\nbranch = \"x\"\n"), None);
+        // Written so that no line is the start of a table.
+        assert_eq!(found("source.auris-mp-1.registry = \"x\"\n"), None);
+        assert_eq!(found("[http]\n").as_deref(), Some("[http]\n"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_the_settings_stays_a_link() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let folder = std::env::temp_dir().join(format!("auris-test-link-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(folder.join("real")).unwrap();
+        let (file, link) = (folder.join("real/mine.toml"), folder.join("config.toml"));
+        fs::write(&file, "old").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+        symlink("real/mine.toml", &link).unwrap();
+        replace(&link, "new").unwrap();
+        assert!(link.is_symlink());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "new");
+        assert_eq!(
+            fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert_eq!(fs::read_dir(folder.join("real")).unwrap().count(), 1);
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
     fn only_the_raw_files_of_the_repository_are_inside_it() {
         let raw = "sparse+https://raw.githubusercontent.com/";
         assert!(is_inside("me/p", &format!("{raw}Me/P/main/index/")));
@@ -995,5 +1242,24 @@ mod tests {
             &settings,
             "sparse+https://example.com/other/"
         ));
+        for written in [
+            "example.com/x/../index/",
+            "example.com/x/%2E%2e/index/",
+            "example.com/./index",
+            "example.com//index/",
+            "example.com:0443/index/",
+            "example.com/%69ndex/",
+            "example.com/index.git/",
+            "example.com/ind\\tex/ ",
+        ] {
+            let settings = format!("[source.x]\nregistry = \"sparse+https://{written}\"\n");
+            assert!(
+                has_source_for(
+                    &settings.parse().unwrap(),
+                    "sparse+https://example.com/index/"
+                ),
+                "{written}"
+            );
+        }
     }
 }

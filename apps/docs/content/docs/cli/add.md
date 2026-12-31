@@ -94,7 +94,7 @@ These end with exit code 1, and your project stays as it is:
 | A package from an added marketplace that its clone does not have, with the same checksum | The address answers with something else than the repository has |
 | A package that does not fit the chip or the profile of the project, or has wrong metadata | [`auris build`](build.md) would refuse it too |
 | A package that runs code, if the project says `build_scripts = "refuse"` | The project does not want any. This is stricter than [`auris build`](build.md#packages-that-it-refuses): it counts also for a package that only a test or another system needs. `--allow-build-scripts` does not change that |
-| A project whose own `.cargo` settings put another source behind the address of a marketplace | `Cargo.lock` would still show the right address |
+| A project whose own `.cargo` settings, or a file that they include, put another source behind the address of a marketplace, or have a table that starts with `auris-mp-` | `Cargo.lock` would still show the right address |
 | A project that is only one part of a larger Cargo workspace | Its `Cargo.toml` alone does not say everything. Use `cargo add` there |
 
 If a registry changes while the question is open, Cargo can choose something that you have not seen. `auris add` then puts `Cargo.toml` and `Cargo.lock` back and tells you.
