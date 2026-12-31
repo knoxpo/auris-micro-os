@@ -16529,6 +16529,7 @@ Source: https://auris.knoxpo.com/docs/contributing/branches
 - One feature, one branch, one agent or developer. Features of a phase can run side by side, each in its own Git worktree.
 - A finished feature merges right away. Before that, it takes in the latest phase branch, and [`scripts/check.sh`](https://auris.knoxpo.com/docs/contributing/scripts.md) passes.
 - If a feature changes what runs on the board, its board tests pass too.
+- A pull request to `main` needs two approvals and the checks `description`, `code` and `docs`, which GitHub runs. A new push removes the approvals. Nobody pushes to `main` directly. Only the project owner can override this.
 - Every change worth telling users about adds a line under `## Unreleased` in [CHANGELOG.md](https://github.com/knoxpo/auris-micro-os/blob/main/CHANGELOG.md), in the same pull request.
 - Merged branches stay. Only the project owner removes old ones.
 
@@ -16588,7 +16589,7 @@ Source: https://auris.knoxpo.com/docs/contributing/scripts
 |---|---|
 | `scripts/setup.sh` | [Installs the tools](https://auris.knoxpo.com/docs/contributing/setup.md) |
 | `scripts/check.sh` | Tests on this computer, builds for every target, builds a new project, takes a package through marketplaces, compiles the `auris` command for other systems, and tests the installers With names of parts, such as `scripts/check.sh project registry`, only those, one after the other |
-| `scripts/registry_test.sh` | Makes marketplaces of its own, publishes a driver, adds it to a new project, builds that and runs it in the emulator. Then it yanks a version and changes a package. Uses no network. Without the emulator, it says `SKIPPED` for that part. Part of `check.sh` |
+| `scripts/registry_test.sh` | Makes marketplaces of its own, publishes a driver, adds it to a new project, builds that and runs it in the emulator. Then it yanks a version and changes a package. Downloads what is missing first, and then uses no network. Without the emulator, it says `SKIPPED` for that part. Part of `check.sh` |
 | `scripts/own_code.sh` | Checks that no ESP32 program holds an Espressif package, except the closed libraries in one with the [radio driver](https://auris.knoxpo.com/docs/connect/radio-copy.md). Part of `check.sh` |
 | `examples/tested` | A project with tests for [`auris test`](https://auris.knoxpo.com/docs/cli/test.md). `scripts/project_test.sh` runs them on a stand-in for the board and in the emulator |
 | `scripts/emulator.sh <example> <seconds> [text]` | Runs an example in the emulator |

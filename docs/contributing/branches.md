@@ -11,6 +11,7 @@
 - One feature, one branch, one agent or developer. Features of a phase can run side by side, each in its own Git worktree.
 - A finished feature merges right away. Before that, it takes in the latest phase branch, and [`scripts/check.sh`](/docs/contributing/scripts.md) passes.
 - If a feature changes what runs on the board, its board tests pass too.
+- A pull request to `main` needs two approvals and the checks `description`, `code` and `docs`, which GitHub runs. A new push removes the approvals. Nobody pushes to `main` directly. Only the project owner can override this.
 - Every change worth telling users about adds a line under `## Unreleased` in [CHANGELOG.md](https://github.com/knoxpo/auris-micro-os/blob/main/CHANGELOG.md), in the same pull request.
 - Merged branches stay. Only the project owner removes old ones.
 
