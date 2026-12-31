@@ -1,0 +1,42 @@
+# Publishes the documentation site at https://auris.knoxpo.com/ after each change on main.
+# It runs the same command as a person does: `bun run publish-site` in apps/docs. If a check
+# fails, the site stays as it was.
+name: Publish site
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions: {}
+# One at a time, so that an older version never replaces a newer one.
+concurrency:
+  group: publish-site
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write # For the branch gh-pages
+      pages: write
+    defaults:
+      run:
+        working-directory: apps/docs
+    steps:
+      # Keeps its token for the push at the end.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile
+      - name: Check, build and push to gh-pages
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          bun run publish-site
+      # GitHub builds no pages for a push with the token of a workflow, so ask for it.
+      - name: Let GitHub Pages take the new version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds"
