@@ -1,41 +1,69 @@
 //! The checks of a board file against its target. The codes are those of the product plan.
 
+use std::cell::OnceCell;
+
 use crate::{
-    Problem,
+    Dependency, Problem, Sources,
+    clock::Clock,
     drivers::{
-        ACTIVE_LOW, ADDRESS, Bind, CALIBRATION, DRIVERS, Driver, EDGE, LOWER, PULL, Setting, UPPER,
+        ACTIVE_LOW, ADDRESS, Bind, CALIBRATION, DRIVERS, Driver, EDGE, FREQUENCY, I2C, IN_SLEEP,
+        LOWER, ONE_WIRE, PULL, SPI, Setting, UART, UPPER,
     },
+    power::Power,
+    sleep::Sleep,
     target::Target,
     toml::{File, Section},
 };
+
+mod outside;
+
+pub(crate) use outside::I2C_BUS;
+pub use outside::Outside;
 
 /// The wiring, with everything checked.
 #[derive(Debug)]
 pub struct Board {
     pub buses: Vec<Bus>,
     pub devices: Vec<Device>,
+    /// `None` if the service is off.
+    pub clock: Option<Clock>,
+    /// `None` if the service is off.
+    pub power: Option<Power>,
+    /// `None` if the service is off.
+    pub sleep: Option<Sleep>,
 }
 
 #[derive(Debug)]
 pub struct Bus {
     pub name: String,
     pub line: Option<usize>,
-    pub sda: u8,
-    pub scl: u8,
-    pub frequency_hz: u32,
+    /// Such as i2c.
+    pub kind: &'static str,
+    /// What `bind` calls each pin, such as sda, and its number. In the order of the driver.
+    pub pins: Vec<(&'static str, u8)>,
+    /// With its unit. `None` if the bus has only one, or if each device has its own.
+    pub speed: Option<(u32, &'static str)>,
+    /// Name and value, as Rust code, of what the function in `auris::wiring` takes after its number.
+    pub fields: Vec<(&'static str, String)>,
 }
 
 #[derive(Debug)]
 pub struct Device {
     pub name: String,
     pub line: Option<usize>,
-    pub driver: &'static str,
-    /// Its type in `auris::wiring`.
+    pub driver: String,
+    /// Its type in `auris::wiring`. Empty if its driver is a package of the project.
     pub kind: &'static str,
     /// Where it is connected, such as GPIO23 or i2c0.
     pub place: String,
+    /// What `bind` calls each pin, such as output, and its number.
+    pub pins: Vec<(String, u8)>,
     /// Name and value, as Rust code. Its type takes the values in this order.
     pub fields: Vec<(&'static str, String)>,
+    /// If its driver is a package of the project.
+    pub outside: Option<Outside>,
+    /// An output that does not go off in deep sleep.
+    pub keeps_in_sleep: bool,
 }
 
 impl Device {
@@ -76,6 +104,10 @@ fn highest_pull_up(frequency_hz: u32) -> u32 {
     }
 }
 
+/// Datasheets of 1-Wire devices, such as that of the DS18B20, ask for about 5 kOhm. They sink 4 mA
+/// at 0.4 V, so `LOWEST_PULL_UP` fits them too.
+const HIGHEST_ONE_WIRE_PULL_UP: u32 = 5100;
+
 struct Claim {
     pin: u8,
     by: String,
@@ -87,15 +119,20 @@ struct Checker<'a> {
     claims: Vec<Claim>,
     /// Every number in the file that could be a pin, so that no advice names one of them.
     mentioned: Vec<i64>,
+    /// Whether a release has a shell that asks for signatures. It takes random numbers from the ADC.
+    signed_shell: bool,
     warnings: &'a mut Vec<Problem>,
-    open: &'a dyn Fn(&str) -> Result<String, String>,
+    sources: &'a Sources<'a>,
+    /// Asked for at the first driver that is not one of Auris.
+    dependencies: OnceCell<Result<Vec<Dependency>, String>>,
 }
 
-/// Reports one problem at most for each bus and device. `None` if the file cannot be used.
+/// Reports one problem at most for each bus, and for each device with a driver of Auris. `None` if the file cannot be used.
 pub fn board(
     file: &File,
-    open: &dyn Fn(&str) -> Result<String, String>,
+    sources: &Sources,
     target: &Target,
+    signed_shell: bool,
     problems: &mut Vec<Problem>,
     warnings: &mut Vec<Problem>,
 ) -> Option<Board> {
@@ -130,29 +167,37 @@ pub fn board(
         target,
         claims: console.collect(),
         mentioned,
+        signed_shell,
         warnings,
-        open,
+        sources,
+        dependencies: OnceCell::new(),
     };
 
+    let mut later = Later::default();
     let mut buses = Vec::new();
     for section in &bus_sections {
-        match checker.bus(section) {
+        match checker.bus(section, &mut later) {
             Ok(bus) => buses.push(bus),
             Err(problem) => keep(problem),
         }
     }
     let mut devices = Vec::new();
-    let mut later = Later::default();
     for section in &device_sections {
         match checker.device(section, &bus_sections, &mut later) {
             Ok(device) => devices.push(device),
-            Err(problem) => keep(problem),
+            Err(all) => all.into_iter().for_each(&mut keep),
         }
     }
-    if later.adc {
+    if later.adc || signed_shell {
         checker.warnings.append(&mut later.glitches);
     }
-    Some(Board { buses, devices })
+    Some(Board {
+        buses,
+        devices,
+        clock: None,
+        power: None,
+        sleep: None,
+    })
 }
 
 /// What only several devices together can break.
@@ -163,6 +208,10 @@ struct Later {
     /// Group, pin, name of the device.
     edges: Vec<([u8; 2], u8, String)>,
     adc: bool,
+    /// The frequency of each PWM output, and each different one.
+    pwm: Vec<u32>,
+    pwm_frequencies: Vec<u32>,
+    pulse_inputs: usize,
     /// Warnings that count only if something uses the ADC.
     glitches: Vec<Problem>,
 }
@@ -184,8 +233,13 @@ fn about(root: &Section) -> Result<(), Problem> {
 }
 
 impl Checker<'_> {
-    fn bus(&mut self, section: &Section) -> Result<Bus, Problem> {
-        section.only(&["type", "bind", "frequency_hz", PULL_UPS])?;
+    fn bus(&mut self, section: &Section, later: &mut Later) -> Result<Bus, Problem> {
+        section.only(match section.word("type") {
+            Some(UART) => &["type", "bind", "baud", "parity", "stop_bits"],
+            Some(SPI) => &["type", "bind"],
+            Some(ONE_WIRE) => &["type", "bind", PULL_UPS],
+            _ => &["type", "bind", FREQUENCY, PULL_UPS],
+        })?;
         let name = short_name(section);
         let kind = section.text("type")?;
         let buses = &self.target.buses;
@@ -201,31 +255,145 @@ impl Checker<'_> {
             );
             return Err(section.problem("type", Some("HW-008"), text));
         };
-        let frequency_hz = section.number(
-            "frequency_hz",
-            port.min_frequency_hz..=port.max_frequency_hz,
-        )?;
-        let bind = bindings(section, &["sda", "scl"], &format!("the bus {name}"))?;
-        let bus = Bus {
-            sda: self.pin(&bind, "sda", &name, Use::BusLine)?,
-            scl: self.pin(&bind, "scl", &name, Use::BusLine)?,
-            name,
-            line: section.line,
-            frequency_hz,
+        let owner = format!("the bus {name}");
+        let speed = |key| match &port.frequency_hz {
+            Some(range) => section.number(key, range.clone()),
+            None => Err(section.problem("type", None, format!("{name} has no speed"))),
         };
-        self.pull_ups(section, &bus)?;
+        let mut bus = Bus {
+            name: name.clone(),
+            line: section.line,
+            kind: I2C,
+            pins: Vec::new(),
+            speed: None,
+            fields: Vec::new(),
+        };
+        match kind {
+            I2C => {
+                bus.speed = Some((speed(FREQUENCY)?, "Hz"));
+                let bind = bindings(section, &["sda", "scl"], &[], &owner)?;
+                self.lines(
+                    &bind,
+                    &mut bus,
+                    &[("sda", Use::BusLine), ("scl", Use::BusLine)],
+                )?;
+                self.pull_ups(section, &bus)?;
+            }
+            ONE_WIRE => {
+                bus.kind = ONE_WIRE;
+                let bind = bindings(section, &["data"], &[], &owner)?;
+                self.lines(&bind, &mut bus, &[("data", Use::BusLine)])?;
+                self.pull_ups(section, &bus)?;
+            }
+            UART => {
+                bus.kind = UART;
+                let baud = speed("baud")?;
+                bus.speed = Some((baud, "baud"));
+                let parity = match section.has("parity").then(|| section.word("parity")) {
+                    None | Some(Some("none")) => "None",
+                    Some(Some("even")) => "Even",
+                    Some(Some("odd")) => "Odd",
+                    Some(_) => {
+                        let text = "parity has to be \"none\", \"even\" or \"odd\"".into();
+                        return Err(section.problem("parity", None, text));
+                    }
+                };
+                let stop_bits = match section.has("stop_bits") {
+                    true => section.number("stop_bits", 1..=2)?,
+                    false => 1,
+                };
+                let bind = bindings(section, &[], &["tx", "rx"], &owner)?;
+                self.lines(&bind, &mut bus, &[("tx", Use::Output), ("rx", Use::Input)])?;
+                self.glitch(&bind, "rx", &name, later);
+                bus.fields.extend([
+                    ("baud", baud.to_string()),
+                    ("parity", format!("::auris::wiring::Parity::{parity}")),
+                    ("stop_bits", stop_bits.to_string()),
+                ]);
+            }
+            SPI => {
+                bus.kind = SPI;
+                let bind = bindings(section, &["sck"], &["mosi", "miso"], &owner)?;
+                let lines = [
+                    ("sck", Use::Output),
+                    ("mosi", Use::Output),
+                    ("miso", Use::Input),
+                ];
+                self.lines(&bind, &mut bus, &lines)?;
+                self.glitch(&bind, "miso", &name, later);
+            }
+            _ => {
+                let text = format!("Auris knows no bus of the type {kind}");
+                return Err(section.problem("type", Some("HW-008"), text));
+            }
+        }
         Ok(bus)
     }
 
-    /// The resistors that pull both lines of a bus up.
+    /// Checks the pins of a bus. The code gets `Some` or `None` for those that can be missing.
+    fn lines(
+        &mut self,
+        bind: &Section,
+        bus: &mut Bus,
+        lines: &[(&'static str, Use)],
+    ) -> Result<(), Problem> {
+        for &(key, how) in lines {
+            let needed = matches!(key, "sck") || how == Use::BusLine;
+            let value = if needed || bind.has(key) {
+                let pin = self.pin(bind, key, &bus.name, how)?;
+                bus.pins.push((key, pin));
+                let pin = match bus.kind {
+                    UART => code(pin),
+                    _ => format!("::auris::wiring::__pin({pin})"),
+                };
+                match needed {
+                    true => pin,
+                    false => format!("::core::option::Option::Some({pin})"),
+                }
+            } else {
+                "::core::option::Option::None".into()
+            };
+            bus.fields.push((key, value));
+        }
+        Ok(())
+    }
+
+    /// Warns of an input that the ADC disturbs, if the board turns out to use the ADC or a release has a signed
+    /// shell.
+    fn glitch(&self, bind: &Section, key: &str, name: &str, later: &mut Later) {
+        let pin = bind.integer(key).and_then(|n| u8::try_from(n).ok());
+        if let Some(pin) = pin.filter(|pin| self.target.pins.adc_glitch.contains(pin)) {
+            let user = if self.signed_shell {
+                "the signed shell of a release uses the ADC while the radio is off"
+            } else {
+                "this board uses the ADC"
+            };
+            let text = format!(
+                "{name} is on GPIO{pin}, which sees a short false pulse when the ADC powers up, and {user}{}",
+                self.advice(Use::Input)
+            );
+            later.glitches.push(bind.problem(key, Some("HW-102"), text));
+        }
+    }
+
+    /// The resistors that pull the lines of a bus up.
     fn pull_ups(&mut self, section: &Section, bus: &Bus) -> Result<(), Problem> {
-        let Bus {
-            name, frequency_hz, ..
-        } = bus;
-        let highest = highest_pull_up(*frequency_hz);
+        let name = &bus.name;
+        let (highest, at, each) = match bus.speed {
+            Some((hz, _)) => (
+                highest_pull_up(hz),
+                format!(" at {hz} Hz"),
+                "lines up. Those inside the chip are far too weak. If the devices bring none, put 4700 ohm from each line",
+            ),
+            None => (
+                HIGHEST_ONE_WIRE_PULL_UP,
+                String::new(),
+                "line up. The one inside the chip is far too weak. If the devices bring none, put 4700 ohm from the line",
+            ),
+        };
         if !section.has(PULL_UPS) {
             let text = format!(
-                "{name} does not say which resistors pull its lines up. Those inside the chip are far too weak. If the devices bring none, put 4700 ohm from each line to 3.3 V, and write {PULL_UPS} = 4700"
+                "{name} does not say which resistors pull its {each} to 3.3 V, and write {PULL_UPS} = 4700"
             );
             self.warnings
                 .push(section.problem(PULL_UPS, Some("HW-103"), text));
@@ -240,7 +408,7 @@ impl Checker<'_> {
             return Ok(());
         };
         let text = format!(
-            "{ohms} ohm is {reason} for {name} at {frequency_hz} Hz. Use {LOWEST_PULL_UP} to {highest} ohm, such as 4700. Resistors of several devices on one bus count together, and are lower than each alone"
+            "{ohms} ohm is {reason} for {name}{at}. Use {LOWEST_PULL_UP} to {highest} ohm, such as 4700. Resistors of several devices on one bus count together, and are lower than each alone"
         );
         Err(section.problem(PULL_UPS, Some("HW-009"), text))
     }
@@ -250,67 +418,143 @@ impl Checker<'_> {
         section: &Section,
         buses: &[Section],
         later: &mut Later,
-    ) -> Result<Device, Problem> {
+    ) -> Result<Device, Vec<Problem>> {
+        let one = |problem| vec![problem];
         let name = short_name(section);
-        check_name(section, &name, buses)?;
-        let driver = self.driver(section)?;
-        let (bind_name, bind_type) = driver.bind;
-        let mut known = vec!["driver", "bind"];
+        check_name(section, &name, buses).map_err(one)?;
+        let driver = section.text("driver").map_err(one)?;
+        match DRIVERS.iter().find(|d| d.name == driver) {
+            Some(driver) => self
+                .own_device(section, name, driver, buses, later)
+                .map_err(one),
+            // Left out, without a problem.
+            None if self.sources.dependencies.is_none() => Err(Vec::new()),
+            None => self.outside(section, name, driver, buses, later),
+        }
+    }
+
+    /// A device with a driver of Auris.
+    fn own_device(
+        &mut self,
+        section: &Section,
+        name: String,
+        driver: &Driver,
+        buses: &[Section],
+        later: &mut Later,
+    ) -> Result<Device, Problem> {
+        self.supports_chip(section, driver)?;
+        let mut known = vec!["driver", "class", "bind"];
         known.extend(driver.settings.iter().map(|(name, _)| *name));
-        if bind_type == Bind::Input {
+        if let [(_, Bind::Input | Bind::Pulse)] = driver.bind {
             known.push(PULL);
         }
+        if let [(_, Bind::Output)] = driver.bind {
+            known.push(IN_SLEEP);
+        }
         section.only(&known)?;
-        let bind = bindings(section, &[bind_name], driver.name)?;
+        if section.has("class") {
+            let provides: Vec<_> = driver.provides.iter().map(|&p| p.into()).collect();
+            self.given(section, &name, driver.name, &provides)?;
+        }
+        let names: Vec<_> = driver.bind.iter().map(|(name, _)| *name).collect();
+        let bind = bindings(section, &names, &[], driver.name)?;
 
-        let (place, bound) = match bind_type {
-            Bind::Input => {
-                let pin = self.pin(&bind, bind_name, &name, Use::Input)?;
-                let pull = self.pull(section, pin)?;
-                if self.target.pins.adc_glitch.contains(&pin) {
-                    let text = format!(
-                        "{name} is on GPIO{pin}, which sees a short false pulse when the ADC powers up, and this board uses the ADC{}",
-                        self.advice(Use::Input)
-                    );
-                    later
-                        .glitches
-                        .push(bind.problem(bind_name, Some("HW-102"), text));
+        let mut place = None;
+        let mut pins = Vec::new();
+        let mut fields = Vec::new();
+        for &(key, what) in driver.bind {
+            let how = match what {
+                Bind::Bus(kind) => {
+                    let bus = bus_name(&bind, key, driver.name, kind, buses)?;
+                    fields.push((key, bus.clone()));
+                    place = Some(bus);
+                    continue;
                 }
-                (
-                    format!("GPIO{pin}"),
-                    format!("::auris::wiring::Input::new({}, {pull})", code(pin)),
-                )
-            }
-            Bind::Output => {
-                let pin = self.pin(&bind, bind_name, &name, Use::Output)?;
-                let off = section.has(ACTIVE_LOW) && section.flag(ACTIVE_LOW)?;
-                (
-                    format!("GPIO{pin}"),
-                    format!("::auris::wiring::Output::new({}, {off})", code(pin)),
-                )
-            }
-            Bind::Analog => {
-                let pin = self.pin(&bind, bind_name, &name, Use::Analog)?;
-                later.adc = true;
-                (
-                    format!("GPIO{pin}"),
-                    format!(
+                Bind::Input | Bind::Pulse => Use::Input,
+                Bind::Output | Bind::ChipSelect | Bind::Pwm => Use::Output,
+                Bind::Analog => Use::Analog,
+            };
+            let pin = self.pin(&bind, key, &name, how)?;
+            pins.push((key.to_owned(), pin));
+            place.get_or_insert_with(|| format!("GPIO{pin}"));
+            match what {
+                Bind::Input => {
+                    let pull = self.pull(section, pin)?;
+                    self.glitch(&bind, key, &name, later);
+                    let code = format!("::auris::wiring::Input::new({}, {pull})", code(pin));
+                    fields.push((key, code));
+                }
+                Bind::Output | Bind::ChipSelect => {
+                    let off = what == Bind::ChipSelect
+                        || section.has(ACTIVE_LOW) && section.flag(ACTIVE_LOW)?;
+                    let code = format!("::auris::wiring::Output::new({}, {off})", code(pin));
+                    fields.push((key, code));
+                }
+                Bind::Analog => {
+                    later.adc = true;
+                    let code = format!(
                         "const {{ ::auris::wiring::AnalogPin::new(::auris::wiring::__pin({pin})) }}"
-                    ),
-                )
+                    );
+                    fields.push((key, code));
+                }
+                Bind::Pwm => {
+                    // Before it takes one of the few places.
+                    let (_, setting) = driver
+                        .settings
+                        .iter()
+                        .find(|(key, _)| *key == FREQUENCY)
+                        .expect("a PWM output has a frequency");
+                    let Setting::Range { min, max, .. } = *setting else {
+                        unreachable!("the frequency of PWM has a range")
+                    };
+                    let hz = section.number(FREQUENCY, min..=max)?;
+                    let (output, timer) = self.pwm(section, &name, hz, later)?;
+                    fields.extend([
+                        (key, code(pin)),
+                        ("number of the output", output.to_string()),
+                        ("number of the frequency", timer.to_string()),
+                    ]);
+                }
+                Bind::Pulse => {
+                    let pull = self.pull(section, pin)?;
+                    self.glitch(&bind, key, &name, later);
+                    let number = later.pulse_inputs;
+                    let most = self.target.shared.pulse_inputs;
+                    if number == most {
+                        let text = format!(
+                            "{name} would be pulse input {} of this board, but the chip can only measure {most} at once. Leave one out",
+                            number + 1
+                        );
+                        return Err(section.problem("", Some("HW-010"), text));
+                    }
+                    later.pulse_inputs += 1;
+                    fields.extend([
+                        (key, code(pin)),
+                        (PULL, pull.into()),
+                        ("number of the input", number.to_string()),
+                    ]);
+                }
+                Bind::Bus(_) => {}
             }
-            Bind::Bus(kind) => {
-                let bus = bus_name(&bind, bind_name, driver, kind, buses)?;
-                (bus.clone(), bus)
-            }
-        };
+        }
+        let place = place.unwrap_or_default();
 
-        let mut fields = vec![(bind_name, bound)];
         for &(key, setting) in driver.settings {
             let value = match setting {
                 Setting::Flag => (section.has(key) && section.flag(key)?).to_string(),
                 Setting::Number { default, .. } if !section.has(key) => default.to_string(),
                 Setting::Number { max, .. } => section.number(key, 0..=max)?.to_string(),
+                Setting::Range {
+                    default: Some(default),
+                    ..
+                } if !section.has(key) => default.to_string(),
+                Setting::Range { min, max, .. } => section.number(key, min..=max)?.to_string(),
+                Setting::BusFrequency => {
+                    let port = self.target.buses.iter().find(|p| p.name == place);
+                    let range = port.and_then(|p| p.frequency_hz.clone());
+                    let range = range.unwrap_or(1..=u32::MAX);
+                    section.number(key, range)?.to_string()
+                }
                 Setting::Calibration => match section.has(key) {
                     true => self.calibration(section)?,
                     false => "::core::option::Option::None".into(),
@@ -329,24 +573,75 @@ impl Checker<'_> {
             };
             fields.push((key, value));
         }
+        let keeps_in_sleep = match section.has(IN_SLEEP) {
+            true => match section.text(IN_SLEEP)? {
+                "off" => false,
+                "keep" => true,
+                other => {
+                    let text = format!("{IN_SLEEP} is {other}. Use off or keep");
+                    return Err(section.problem(IN_SLEEP, None, text));
+                }
+            },
+            false => false,
+        };
         resistors(section, &name)?;
-        self.edge(section, &bind, bind_name, &name, later)?;
+        self.edge(section, &bind, names[0], &name, later)?;
         address(section, &place, &name, later)?;
         Ok(Device {
             name,
             line: section.line,
-            driver: driver.name,
+            driver: driver.name.into(),
             kind: driver.kind,
             place,
+            pins,
             fields,
+            outside: None,
+            keeps_in_sleep,
         })
+    }
+
+    /// The number of the PWM output and that of the frequency, which outputs with the same one share.
+    fn pwm(
+        &self,
+        section: &Section,
+        name: &str,
+        hz: u32,
+        later: &mut Later,
+    ) -> Result<(usize, usize), Problem> {
+        let shared = &self.target.shared;
+        let output = later.pwm.len();
+        if output == shared.pwm_outputs {
+            let text = format!(
+                "{name} would be PWM output {} of this board, but the chip has only {}. Leave one out",
+                output + 1,
+                shared.pwm_outputs
+            );
+            return Err(section.problem("", Some("HW-010"), text));
+        }
+        let known = later.pwm_frequencies.iter().position(|&other| other == hz);
+        let timer = known.unwrap_or(later.pwm_frequencies.len());
+        if timer == shared.pwm_frequencies {
+            let others: Vec<_> = later.pwm_frequencies.iter().map(u32::to_string).collect();
+            let text = format!(
+                "{hz} Hz would be PWM frequency {} of this board, but the chip can only make {} different ones. Use one of: {}",
+                timer + 1,
+                shared.pwm_frequencies,
+                others.join(", ")
+            );
+            return Err(section.problem(FREQUENCY, Some("HW-010"), text));
+        }
+        if known.is_none() {
+            later.pwm_frequencies.push(hz);
+        }
+        later.pwm.push(hz);
+        Ok((output, timer))
     }
 
     /// The two points of a calibration, as Rust code. They are in a file of their own, because they
     /// belong to one board and not to all boards with the same wiring.
     fn calibration(&self, section: &Section) -> Result<String, Problem> {
         let path = section.text(CALIBRATION)?;
-        let file = File::open(path, self.open)?;
+        let file = File::open(path, self.sources.open)?;
         let root = file.root();
         root.only(&["schema", "low", "high"])?;
         let point = |name| {
@@ -363,16 +658,8 @@ impl Checker<'_> {
         Ok(format!("::core::option::Option::Some([{low:?}, {high:?}])"))
     }
 
-    fn driver(&self, section: &Section) -> Result<&'static Driver, Problem> {
-        let name = section.text("driver")?;
-        let Some(driver) = DRIVERS.iter().find(|d| d.name == name) else {
-            let known: Vec<_> = DRIVERS.iter().map(|d| d.name).collect();
-            let text = format!(
-                "there is no driver {name}. The drivers are: {}",
-                known.join(", ")
-            );
-            return Err(section.problem("driver", Some("HW-008"), text));
-        };
+    fn supports_chip(&self, section: &Section, driver: &Driver) -> Result<(), Problem> {
+        let name = driver.name;
         let chip = &self.target.chip;
         if !driver.chips.contains(&chip.as_str()) {
             let text = format!(
@@ -381,7 +668,7 @@ impl Checker<'_> {
             );
             return Err(section.problem("driver", Some("HW-008"), text));
         }
-        Ok(driver)
+        Ok(())
     }
 
     /// Checks one pin of a binding, and keeps it for `owner`.
@@ -545,14 +832,16 @@ fn resistors(section: &Section, name: &str) -> Result<(), Problem> {
     Ok(())
 }
 
-/// `bind`, with all of these names and no others.
+/// `bind`, with all of these names, at least one of `some` if there are any, and no others.
 fn bindings<'a>(
     section: &Section<'a>,
     names: &[&str],
+    some: &[&str],
     owner: &str,
 ) -> Result<Section<'a>, Problem> {
     let example = names
         .iter()
+        .chain(some)
         .map(|n| format!("{n} = ..."))
         .collect::<Vec<_>>();
     let example = format!("Write `bind = {{ {} }}`", example.join(", "));
@@ -573,7 +862,12 @@ fn bindings<'a>(
             format!("{owner} also needs the binding {name}"),
         );
     }
-    if let Some(key) = bind.keys().find(|key| !names.contains(key)) {
+    if !some.is_empty() && !some.iter().any(|name| bind.has(name)) {
+        let text = format!("{owner} also needs at least one of: {}", some.join(", "));
+        return refuse(&bind, some[0], text);
+    }
+    let known = |key: &&str| names.contains(key) || some.contains(key);
+    if let Some(key) = bind.keys().find(|key| !known(key)) {
         return refuse(&bind, key, format!("{owner} has no binding {key}"));
     }
     Ok(bind)
@@ -583,7 +877,7 @@ fn bindings<'a>(
 fn bus_name(
     bind: &Section,
     key: &str,
-    driver: &Driver,
+    driver: &str,
     kind: &str,
     buses: &[Section],
 ) -> Result<String, Problem> {
@@ -595,13 +889,18 @@ fn bus_name(
         return Ok(name.into());
     }
     let there = match known[..] {
-        [] => format!("There is none yet, so add one, such as [buses.{kind}0]"),
+        [] => {
+            let such_as = match kind {
+                ONE_WIRE => "onewire0",
+                SPI => "spi2",
+                UART => "uart1",
+                _ => "i2c0",
+            };
+            format!("There is none yet, so add one, such as [buses.{such_as}]")
+        }
         _ => format!("Use one of: {}", known.join(", ")),
     };
-    let text = format!(
-        "{key} of {} has to be the name of a bus of the type {kind}. {there}",
-        driver.name
-    );
+    let text = format!("{key} of {driver} has to be the name of a bus of the type {kind}. {there}");
     Err(bind.problem(key, Some("HW-007"), text))
 }
 

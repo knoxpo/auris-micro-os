@@ -1,0 +1,19 @@
+# A BH1750 on the first I2C bus. Its pin ADDR is low.
+schema = 1
+
+[board]
+name = "A light sensor BH1750"
+target = "esp32-wroom-32"
+test_only = true
+
+[buses.i2c0]
+type = "i2c"
+bind = { sda = 21, scl = 22 }
+frequency_hz = 100000
+
+[devices.room]
+class = "sensor.light.v1"
+driver = "auris-bh1750"
+bind = { bus = "i2c0" }
+address = 0x23
+resolution = "half-lux"

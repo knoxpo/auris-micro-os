@@ -1,16 +1,27 @@
 //! The `auris` command. It runs on your computer and reaches a board only through a serial port.
 
+mod add;
 mod board;
 mod build;
+mod choice;
+mod clock;
 mod commands;
+mod compiler;
 mod completion;
 mod crashes;
+mod device_crate;
 mod doctor;
+mod emulator;
 mod explain;
 mod extras;
 mod flash;
+mod frames;
 mod full_screen;
 mod inspect;
+mod links;
+mod lock;
+mod log;
+mod marketplace;
 mod menu;
 mod monitor;
 mod new;
@@ -21,12 +32,18 @@ mod port;
 mod program;
 mod project;
 mod prompt;
+mod publish;
 mod recover;
+mod release_shell;
 mod report;
 mod serial;
 mod setup;
+mod shell;
+mod sources;
 mod start_key;
+mod testing;
 mod toolchain;
+mod tools;
 mod ui;
 mod wiring;
 
@@ -42,6 +59,9 @@ pub const IS_RELEASE: bool = match option_env!("AURIS_RELEASE") {
 };
 
 fn main() -> ExitCode {
+    if let Some(done) = compiler::run() {
+        return done;
+    }
     let words: Vec<_> = env::args_os()
         .skip(1)
         .map(|arg| arg.to_string_lossy().into_owned())

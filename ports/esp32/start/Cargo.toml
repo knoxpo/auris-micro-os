@@ -9,8 +9,29 @@ publish.workspace = true
 
 [features]
 panic-handler = []
+# Answers commands over the serial line.
+shell = ["dep:auris-link", "dep:auris-shell"]
+# The shell also shows the processor time of each thread.
+task-times = ["shell", "auris-kernel/times", "auris-shell/times"]
+# The time of day.
+clock = ["dep:auris-clock", "dep:auris-link", "dep:auris-sleep"]
+# Deep sleep.
+sleep = ["dep:auris-sleep", "auris-chip-esp32/sleep", "auris-kernel-esp32/sleep"]
+# Light sleep in the idle time, if the settings of the program say so.
+light-sleep = ["sleep", "auris-chip-esp32/light-sleep", "auris-kernel-esp32/light-sleep"]
+# Wakes, goes off and comes on by the time of day.
+schedule = ["clock", "sleep"]
+pretended-sleep = ["sleep", "auris-chip-esp32/pretended-sleep"]
+# Sends log messages over the serial line.
+log = ["dep:auris-link", "dep:auris-log", "auris-kernel-esp32/log"]
+# The shell of a release: it runs only what is signed, and has only the built-in commands that change nothing.
+shell-signed = ["shell", "dep:auris-signature"]
+# With `shell-signed`: also the built-in commands that change something.
+shell-control = ["shell"]
+# A release without the shell of the program. It wins over the others.
+shell-off = ["shell"]
 # Takes signed updates over the serial line.
-update = ["dep:auris-ota", "dep:auris-ota-link"]
+update = ["dep:auris-link", "dep:auris-ota", "dep:auris-ota-link"]
 # Starts the Bluetooth radio.
 bluetooth = ["dep:auris-radio-esp32"]
 nano = ["auris-chip-esp32/nano"]
@@ -24,11 +45,17 @@ doctest = false
 [dependencies]
 auris-boot.workspace = true
 auris-chip-esp32.workspace = true
+auris-clock = { workspace = true, optional = true }
 auris-crash.workspace = true
 auris-kernel.workspace = true
 auris-kernel-esp32.workspace = true
+auris-link = { workspace = true, optional = true }
+auris-log = { workspace = true, optional = true }
 auris-ota = { workspace = true, optional = true }
 auris-ota-link = { workspace = true, optional = true }
 auris-radio-esp32 = { workspace = true, optional = true }
 auris-runtime-esp32.workspace = true
+auris-shell = { workspace = true, optional = true }
+auris-sleep = { workspace = true, optional = true }
+auris-signature = { workspace = true, optional = true }
 auris-supervisor.workspace = true

@@ -1,7 +1,8 @@
-//! A light on a pin, on or off. Uses no heap and no buffer.
+//! A light on a pin, on or off. Uses no heap and no buffer. It provides `light.v1`.
 #![no_std]
 #![forbid(unsafe_code)]
 
+use auris_device::{Error, light::v1::Light};
 use embedded_hal::digital::OutputPin;
 
 #[derive(Debug)]
@@ -9,6 +10,8 @@ pub struct Led<P> {
     output: P,
     active_low: bool,
     on: bool,
+    /// Whether the last `set` of the program worked. `false` before the first one.
+    accepted: bool,
 }
 
 impl<P: OutputPin> Led<P> {
@@ -18,14 +21,18 @@ impl<P: OutputPin> Led<P> {
             output,
             active_low,
             on: false,
+            accepted: false,
         };
         led.set(false)?;
+        led.accepted = false;
         Ok(led)
     }
 
     pub fn set(&mut self, on: bool) -> Result<(), P::Error> {
+        self.accepted = false;
         self.output.set_state((on != self.active_low).into())?;
         self.on = on;
+        self.accepted = true;
         Ok(())
     }
 
@@ -35,8 +42,19 @@ impl<P: OutputPin> Led<P> {
     }
 }
 
+impl<P: OutputPin> Light for Led<P> {
+    async fn turn(&mut self, on: bool) -> Result<(), Error> {
+        self.set(on).map_err(Error::pin)
+    }
+
+    fn is_on(&self) -> Option<bool> {
+        self.accepted.then_some(self.on)
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use auris_device::check;
     use embedded_hal::digital::{ErrorKind, ErrorType};
 
     use super::*;
@@ -79,6 +97,24 @@ mod tests {
                 led.set(on).unwrap();
                 assert!(led.is_on() == on && led.output.high == (on != active_low));
             }
+        }
+    }
+
+    #[test]
+    fn it_passes_the_checks_of_its_class() {
+        for active_low in [false, true] {
+            let new = || {
+                let pin = Pin {
+                    high: active_low,
+                    broken: false,
+                };
+                Led::new(pin, active_low).unwrap()
+            };
+            check::light(
+                new,
+                |led, broken| led.output.broken = broken,
+                |led| (led.output.high != active_low).into(),
+            );
         }
     }
 

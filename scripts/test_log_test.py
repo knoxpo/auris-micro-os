@@ -40,6 +40,7 @@ crashes("words inside a line", START + b"pass a panic in thread two is stored\n"
 crashes("crash-test crashes on purpose", START + b"\npanic: once\n" + START, [], b"crash tests done")
 crashes("second-core-test crashes on purpose", START + b"\npanic: once\n" + START, [], b"second core tests done")
 crashes("start-test crashes on purpose", START + b"\npanic: once\n" + START, [], b"start tests done")
+crashes("panic-test crashes on purpose", START + b"\npanic: once\n" + START, [], b"panic tests done")
 
 # Old bytes may come before the reset. A crash right after it must not be cut off with them.
 new = POWER + START + b"\npanic: early\n" + SOFTWARE + START

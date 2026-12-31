@@ -8,7 +8,7 @@ use std::sync::{
     mpsc,
 };
 
-use auris_kernel::{IsrCx, MAX_THREADS, Priority, ThreadCx, ThreadId, port, spawn_raw};
+use auris_kernel::{IsrCx, MAX_THREADS, Priority, Thread, ThreadCx, ThreadId, port, spawn_raw};
 
 struct Baton {
     mine: Mutex<bool>,
@@ -254,20 +254,36 @@ fn finish(result: Result<(), String>) {
 /// Boots the kernel, runs `test` in a thread of priority 1 and returns when it is over.
 /// There is one kernel per process, so each test file calls this once.
 pub fn boot(test: impl FnOnce(&ThreadCx) + Send + 'static) {
-    // Long, because a busy computer can need 20 seconds for a test that does not hang.
-    boot_for(120, test);
+    boot_with(&[], test);
 }
 
 /// The same, for a test that may need more seconds than others.
 pub fn boot_for(seconds: u64, test: impl FnOnce(&ThreadCx) + Send + 'static) {
+    run(seconds, &[], test);
+}
+
+/// The same as [`boot`], with these threads beside it.
+pub fn boot_with(
+    threads: &'static [&'static Thread],
+    test: impl FnOnce(&ThreadCx) + Send + 'static,
+) {
+    // Long, because a busy computer can need 20 seconds for a test that does not hang.
+    run(120, threads, test);
+}
+
+fn run(
+    seconds: u64,
+    threads: &'static [&'static Thread],
+    test: impl FnOnce(&ThreadCx) + Send + 'static,
+) {
     let (send, done) = mpsc::channel();
     *DONE.lock().unwrap() = Some(send);
-    std::thread::spawn(|| {
+    std::thread::spawn(move || {
         spawn("test", 1, |cx| {
             test(cx);
             finish(Ok(()));
         });
-        auris_kernel::start(&[])
+        auris_kernel::start(threads)
     });
     if let Err(e) = done
         .recv_timeout(std::time::Duration::from_secs(seconds))

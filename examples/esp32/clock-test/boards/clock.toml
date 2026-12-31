@@ -1,0 +1,8 @@
+# A bare ESP32 DevKit V1. Nothing is connected.
+schema = 1
+
+[board]
+name = "Clock test"
+target = "esp32-wroom-32"
+test_only = true
+usb_serial = "CP2102"

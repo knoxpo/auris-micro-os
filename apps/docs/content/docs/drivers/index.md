@@ -1,12 +1,14 @@
 ---
-description: What a driver is in Auris, the five that come with it, and how far each was tested.
+description: What a driver is in Auris, the seven that come with it, and how far each was tested.
 branch: main
 code:
   - drivers/gpio-button/src/lib.rs
   - drivers/gpio-led/src/lib.rs
   - drivers/mock-indicator/src/lib.rs
+  - drivers/pwm-led/src/lib.rs
   - drivers/vl53l0x/src/lib.rs
   - drivers/adc-voltage/src/lib.rs
+  - drivers/ds18b20/src/lib.rs
   - crates/auris/src/wiring.rs
   - tools/board/src/check.rs
 ---
@@ -32,16 +34,27 @@ The [board module](../sdk/board-module.md) puts them together. So the wiring can
 | `auris-gpio-button` | A button | A pin |
 | `auris-gpio-led` | A light, on or off | A pin |
 | `auris-mock-indicator` | A light that stands for a pump or a valve on a test bench | A pin |
+| `auris-pwm-led` | A [light with a brightness](device-classes.md#a-light-with-a-brightness). The project has to add this package | A PWM output |
 | `auris-vl53l0x` | The distance sensor VL53L0X | I2C |
 | `auris-adc-voltage` | A voltage, also behind two resistors | Readings of the ADC |
+| `auris-ds18b20` | The temperature sensor DS18B20 | 1-Wire |
 
-**No driver has been tried with a real part yet.** All of them pass tests on the computer with simulated parts, and `board-test` passes on the ESP32 with nothing connected.
+Two drivers for [light sensors](device-classes.md#a-light-sensor), `auris-bh1750` and `auris-veml7700`, are beside them in `examples/packages`. They are made for a registry, and are not published yet. A project has to add one.
 
-[Devices](../sdk/devices.md) shows how to use each of them.
+**No driver has been tried with a real part yet.** All of them pass tests on the computer with simulated parts, and `board-test` passes on the ESP32 with nothing connected. The one for the DS18B20 reads pretended sensors on the ESP32.
+
+[PWM](../sdk/devices.md#pwm) and [pulse inputs](../sdk/devices.md#pulses) are pins with a setting, so they are part of the system and no packages.
+
+[Devices](../sdk/devices.md) shows how to use each of them. With [kinds of devices](device-classes.md), a program for a light works with every light.
 
 ## A part without a driver here
 
-The board file accepts only the drivers in this list, and `auris-i2c-device`. That one stands for any other part on an I2C bus, and gives your program the bus and the address. A driver that takes the `I2c` trait of `embedded-hal` 1.0 can use it. See [any other device on a bus](../sdk/devices.md#any-other-device-on-a-bus).
+A board file can also name a [driver from a package](device-classes.md#a-driver-from-a-package) that the project has. For a part without such a driver, two drivers stand for any part on a bus:
+
+- `auris-i2c-device` gives your program the I2C bus and the address. A driver that takes the `I2c` trait of `embedded-hal` 1.0 can use it. See [any other device on a bus](../sdk/devices.md#any-other-device-on-a-bus).
+- `auris-spi-device` does the same for a part on SPI, with the `SpiDevice` trait. See [a device on SPI](../sdk/devices.md#a-device-on-spi). No real part was tried yet.
+
+A program can also use [a 1-Wire bus](../sdk/devices.md#a-temperature) itself. A part with a serial line needs no driver in the board file: the board module has [the line itself](serial-lines.md).
 
 There is no such way for other pins yet: `auris` gives a program [no pins by their number](../sdk/board-module.md#no-pins-by-number).
 

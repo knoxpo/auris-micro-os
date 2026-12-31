@@ -17,10 +17,26 @@ lite-1m = []
 signed-start = ["auris-boot/signed-start"]
 # Core 1. Only for programs that start it, because it adds a check to every critical section.
 second-core = []
+# Pins that were held in deep sleep, and the way there. Programs that do not sleep hold none of it.
+sleep = []
+# Light sleep in the idle time too.
+light-sleep = ["sleep"]
+# Only for tests in the emulator, which ignores sleep: a restart takes the place of deep sleep, and waiting
+# that of light sleep.
+pretended-sleep = []
+# Only for scripts/update_test.sh: stops the chip at a chosen point of an update. Never name it in a
+# Cargo.toml, because it would reach every program that is built together with that one.
+cut-points = []
+# Only for tests in the emulator, which has no noise source. A chip ignores it.
+pretend-noise = []
 
 [dependencies]
 auris-boot.workspace = true
+auris-one-wire.workspace = true
 embedded-hal.workspace = true
 
 [target.'cfg(target_arch = "xtensa")'.dependencies]
 embedded-hal-async.workspace = true
+
+[dev-dependencies]
+auris-one-wire = { workspace = true, features = ["simulated"] }

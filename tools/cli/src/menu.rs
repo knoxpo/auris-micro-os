@@ -43,6 +43,11 @@ const INSIDE: &[Item] = &[
         &["monitor", "--screen"],
     ),
     (
+        "shell",
+        "Type commands to the program that runs on the board",
+        &["shell"],
+    ),
+    (
         "board check",
         "Check what is wired to which pin",
         &["board", "check"],

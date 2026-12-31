@@ -11,6 +11,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+use auris_log::{
+    Value, Values,
+    message::{MESSAGES, STATE, State},
+};
 use common::{Board, MAKING};
 
 /// Starts the command, and waits until it has thrown away old data.
@@ -92,6 +96,70 @@ fn ctrl_c_ends_it_normally() {
     assert_ends(child.wait_with_output().unwrap(), 1, "", "before Ctrl-C");
 }
 
+/// What a program sends for `log::warn!("tank {} is at {} C", 2, -61)`, with its state before it.
+fn log_message() -> Vec<u8> {
+    let state = State {
+        build: [0x11; 8],
+        next: 0,
+        first: true,
+    };
+    let mut buffer = auris_log::Buffer::<256>::new();
+    let values = Values::new(&[Value::Unsigned(2), Value::Signed(-61)]);
+    buffer.put(0, 1_204_117, values.as_bytes());
+    let mut message = [0; 100];
+    let length = buffer.read(0, &mut message).length;
+    let mut all = Vec::new();
+    for (kind, bytes) in [
+        (STATE, &state.to_bytes()[..]),
+        (MESSAGES, &message[..length]),
+    ] {
+        let mut frame = [0; 200];
+        let frame = auris_link::encode(&mut frame, kind, 0, |to| to.put(bytes));
+        all.extend_from_slice(frame.unwrap_or_else(|_| panic!("too long")));
+    }
+    all
+}
+
+/// It works in every way of showing, stops at the text of a message, and saves it.
+#[test]
+fn log_messages_get_their_texts() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("log-texts");
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let texts = folder.join("1111111111111111.txt");
+    let text =
+        "auris log texts 1 1111111111111111\n0x0000\twarn\tsrc/main.rs\t31\ttank {} is at {} C\n";
+    std::fs::write(&texts, text).unwrap();
+    let line = "    1.204117  warn   tank 2 is at -61 C  (src/main.rs:31)";
+    let saved = folder.join("saved.txt");
+    let mut board = Board::new();
+    let args = [
+        "--no-reset",
+        "--seconds=20",
+        "--until=at -61 C",
+        "--log-texts",
+    ];
+    let args = [
+        &args[..],
+        &[folder.to_str().unwrap(), "--save", saved.to_str().unwrap()],
+    ]
+    .concat();
+
+    let child = monitor(&board, &args);
+    board.print(&[b"hello\n", &log_message()[..], b"bye\n"].concat());
+    let shown = format!("hello\n{line}\nbye\n");
+    assert_ends(child.wait_with_output().unwrap(), 0, &shown, "");
+    assert_eq!(std::fs::read_to_string(&saved).unwrap(), shown);
+
+    let child = monitor(&board, &[&args[..5], &["--json"]].concat());
+    board.print(&log_message());
+    let json = format!(
+        r#"{{"line":"{line}","log":{{"time_us":1204117,"level":"warn","text":"tank 2 is at -61 C","file":"src/main.rs","line":31}}}}"#
+    );
+    let shown = format!("{json}\n{{\"ok\":true,\"port\":\"{}\"}}\n", board.name);
+    assert_ends(child.wait_with_output().unwrap(), 0, &shown, "");
+}
+
 #[test]
 fn an_unplugged_board_is_reported() {
     let board = Board::new();
@@ -121,6 +189,9 @@ fn it_needs_a_serial_port() {
         let value = format!("--seconds={value}");
         assert_ends(run(file, &[&value]), 2, "", "is not a number above 0");
     }
+
+    let no_texts = ["--log-texts", "/no/such/file"];
+    assert_ends(run(file, &no_texts), 2, "", "there is no /no/such/file");
 
     let board = Board::new();
     assert_ends(run(&board.name, &[]), 3, "", "cannot restart a board");

@@ -1,0 +1,11 @@
+# GPIO1 and GPIO3 belong to the serial console.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[buses.uart1]
+type = "uart"
+bind = { tx = 17, rx = 3 }  # refused: HW-003
+baud = 9600

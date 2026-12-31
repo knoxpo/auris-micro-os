@@ -19,7 +19,7 @@ ENDS = re.compile(r"panic|core::fmt|unwrap_failed|expect_failed|slice_index")
 
 
 def tool(name, *arguments):
-    folder = "~/.rustup/toolchains/esp/xtensa-esp-elf/*/xtensa-esp-elf/bin/xtensa-esp32-elf-"
+    folder = "~/.rustup/toolchains/*esp*/xtensa-esp-elf/*/xtensa-esp-elf/bin/xtensa-esp32-elf-"
     found = glob.glob(os.path.expanduser(folder) + name)[0]
     return subprocess.run([found, *arguments], check=True, capture_output=True, text=True).stdout
 

@@ -156,8 +156,10 @@ lower_ohms = 100000`,
     language: 'rust',
     code: `impl<P: OutputPin> Led<P> {
     pub fn set(&mut self, on: bool) -> Result<(), P::Error> {
+        self.accepted = false;
         self.output.set_state((on != self.active_low).into())?;
         self.on = on;
+        self.accepted = true;
         Ok(())
     }
 }`,

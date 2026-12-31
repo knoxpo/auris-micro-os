@@ -266,10 +266,31 @@ fn auris_port_highest_bit(bits: u32) -> u32 {
 
 #[unsafe(no_mangle)]
 fn auris_port_idle() {
+    #[cfg(feature = "light-sleep")]
+    if idle::instead() {
+        return;
+    }
     // SAFETY: waits for any interrupt, with all of them allowed.
     unsafe { asm!("waiti 0") };
 }
 
-// Here, because the lines above it stay the same then, and so do the messages of a program without it.
+// From here on at the end, because messages of a panic hold line numbers. So a program without these
+// modules stays the same to the byte.
+#[cfg(feature = "sleep")]
+pub mod awake;
+#[cfg(feature = "light-sleep")]
+pub mod idle;
+#[cfg(feature = "light-sleep")]
+pub mod levels;
+pub mod one_wire;
+pub mod pulse;
+pub mod rmt;
 #[cfg(feature = "second-core")]
 pub mod second_core;
+pub mod spi;
+pub mod uart;
+
+/// Whether the time is over. For a wait that looks at the hardware once more before it gives up.
+fn is_over(cx: &auris_kernel::ThreadCx, deadline: auris_kernel::Deadline) -> bool {
+    deadline <= auris_kernel::Deadline::at(cx.now())
+}

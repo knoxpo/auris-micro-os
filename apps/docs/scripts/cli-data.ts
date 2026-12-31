@@ -27,7 +27,7 @@ const start = complete('');
 const commands = start.filter(([name]) => !name.startsWith('--'));
 /** Such as `key`, `sign`, `install` and `recover` of `ota`. */
 const groups = Object.fromEntries(
-  ['board', 'inspect', 'ota'].map((name) => [name, complete(name, '').filter(([sub]) => !sub.startsWith('--'))]),
+  ['board', 'inspect', 'marketplace', 'ota', 'time', 'tools'].map((name) => [name, complete(name, '').filter(([sub]) => !sub.startsWith('--'))]),
 );
 const help = Object.fromEntries([
   ...commands.map(([name]) => [name, ask(name, '--help')]),
@@ -55,7 +55,7 @@ const data = {
   commands,
   groups,
   /** Every command as the overview lists it. */
-  names: [...ask('--help').split('\n\n')[2].matchAll(/^  ([a-z]+(?: [a-z]+)?) {2,}/gm)].map(([, name]) => name),
+  names: [...ask('--help').split('\n\n')[2].matchAll(/^  ([a-z-]+(?: [a-z-]+)?) {2,}/gm)].map(([, name]) => name),
   help,
   options,
   values: Object.fromEntries(

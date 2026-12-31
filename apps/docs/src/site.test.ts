@@ -159,3 +159,14 @@ test('names on the pages lead to headings that exist', async () => {
     for (const [, url, id] of (await Bun.file(`${import.meta.dir}/${file}`).text()).matchAll(/"?'?(\/docs\/[\w/-]+)#([\w-]+)/g))
       expect(all.get(url)).toContain(`id="${id}"`);
 });
+
+test('the files for AI agents have every page once', async () => {
+  const read = (name: string) => Bun.file(`${import.meta.dir}/../.source/${name}`).text();
+  const [list, full, { pages }] = [await read('llms.txt'), await read('llms-full.txt'), JSON.parse(await read('reference.json'))];
+  for (const { url } of pages as { url: string }[]) {
+    const address = `https://auris.knoxpo.com${url}`;
+    expect(list.split(`](${address}${url === '/docs' ? '/index' : ''}.md): `).length).toBe(2);
+    expect(full.split(`\nSource: ${address}\n`).length).toBe(2);
+  }
+  expect(full).not.toContain('](/docs');
+});

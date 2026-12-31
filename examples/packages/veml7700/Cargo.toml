@@ -1,0 +1,46 @@
+[package]
+name = "auris-veml7700"
+version = "0.1.0"
+description = "Driver for the light sensor VEML7700, only simulated: no real sensor was used"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/knoxpo/auris-micro-os"
+readme = "README.md"
+# Only what is named here is packed. Cargo adds Cargo.lock and its own files.
+include = ["/src/*.rs", "/README.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
+publish = ["auris"]
+
+[package.metadata.auris]
+schema = 1
+kind = "driver"
+adi = 2
+device = "Veml7700"
+provides = ["sensor.light.v1", "sensor.light.continuous.v1"]
+stack_bytes = 272
+heap = false
+
+[package.metadata.auris.bind.bus]
+type = "i2c"
+addresses = [0x10]
+
+[package.metadata.auris.options.gain]
+type = "choice"
+values = ["eighth", "quarter", "one", "two"]
+default = "eighth"
+
+[package.metadata.auris.options.exposure_ms]
+type = "number"
+one_of = [25, 50, 100, 200, 400, 800]
+default = 100
+
+
+[dependencies]
+# From the folder of the repository, so that a project has one copy of it. The published package takes it
+# from the registry. registry-index and not registry, so that a build of this repository needs no settings.
+auris-device = { version = "0.1", path = "../../../crates/device", registry-index = "sparse+https://pkg.auris.knoxpo.com/index/" }
+embedded-hal = "1.0.0"
+embedded-hal-async = "1.0.0"
+
+[dev-dependencies]
+auris-device = { path = "../../../crates/device", features = ["simulated"] }

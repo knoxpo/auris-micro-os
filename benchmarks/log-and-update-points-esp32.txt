@@ -1,0 +1,39 @@
+The compact log, a stop at each of the 11 points of an update, and updates that ask the power service, on the
+ESP32. 29 December 2026.
+settings profile micro, release build. The programs on the chip are those of commit 87c41b4e.
+settings Later commits changed only the command on the computer and the tests
+settings board: ESP32 DevKit V1, revision 3.1, 4 MiB of flash. Nothing wired to it, and no battery
+Nobody was at the board in any of these runs.
+
+THE COMPACT LOG, scripts/log_test.sh board: all passed at the third run
+Run 1 failed. `auris monitor` threw away the first crash of a program that crashes right at its start, because
+the program had restarted by then. The command was wrong, and is repaired.
+Run 2 failed. The ESP32 prints one line before the first message, and the emulator after it. The test looked
+only behind that message. The test was wrong, and is repaired.
+Cycles of one message in a thread, 50 times, with interrupts masked   fewest   typical   most
+no value                                                               544      548       1,495
+two whole numbers                                                      897      903       2,736
+a text of 61 bytes, which is cut                                       850      855       4,603
+println! with two whole numbers, into an empty send buffer            1,971    2,031     15,123
+At 240 cycles in a microsecond, 903 are 3.8 us and 2,031 are 8.5 us.
+Stack, bytes used of 2,048   run 2   run 3
+the thread that sends the log  896     896
+a thread that writes the log   720     480
+a thread that prints           624     336
+The deepest point is an interrupt in the middle, so these differ from run to run.
+300 messages with one value at once: 78 arrived, 222 had no room and were counted. In all, 2,856 were written
+after the three planned restarts, 2,634 arrived and these 222 were lost.
+
+A STOP AT EACH OF THE 11 POINTS, scripts/update_test.sh board points: all passed at the first run
+Before the operation (all 11 points), in the middle of it (points 1 to 6 and 9 to 11), and over and over
+(points 1, 2, 4 to 6 and 9 to 11). Each time a whole version ran and the settings were good. No program crashed.
+The erase that the test adds takes 8 percent of a round at point 4, and 9 percent at point 6. SEED=2765392761
+The reset line and a watchdog ended the program. THE FLASH CHIP KEPT ITS POWER, so these are no power cuts.
+
+THE PULLS WITHOUT A PERSON, NO_PERSON=1 scripts/update_test.sh board pull: all passed
+The reset line stood in for the cable at points 3, 4, 5, 6, 9, 10 and 11. It tests the script and is no power cut.
+
+UPDATES AND THE POWER SERVICE, scripts/update_test.sh board power: all passed at the first run
+On mains the update went through. A made-up voltage fell in the middle: no more parts were taken, and it went on
+after 13.3 s. It fell again after the last part: the restart waited 14.1 s. Without a battery, the device refused
+before the first part, and in the other program before the restart. No real battery was connected.

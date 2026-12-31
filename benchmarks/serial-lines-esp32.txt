@@ -1,0 +1,125 @@
+Serial lines on the ESP32, 29 December 2026, commit da19b9f94264, profile micro.
+Board: ESP32 DevKit V1, chip revision 3.1, 4 MB, with nothing wired to it. UART1 and UART2 are joined
+inside the chip.
+
+uart-test, scripts/run.sh uart-test 120 "uart tests done", three runs in a row:
+  run 1   69 passed, 0 failed. Shortest erase of flash: 11835 us
+  run 2   69 passed, 0 failed. Shortest erase of flash: 11114 us
+  run 3   69 passed, 0 failed. Shortest erase of flash: 11155 us
+The rest of the output was the same each time.
+
+io-test, only its lines about UART1 and UART2, three runs in a row:
+  run 1   2787 rounds, 0 wrong, 0 stuck
+  run 2   2787 rounds, 0 wrong, 0 stuck
+  run 3   2787 rounds, 0 wrong, 0 stuck
+io-test as a whole failed in each run, because its pulse inputs did not work yet at this commit.
+
+Before the repair, commit c3bce0dd0824: uart-test had 39 failures, and io-test 0 right rounds while both
+ports ran. With only the repair for a dropped port taken out, uart-test had 7 failures.
+
+Not tested: a real device, a long wire, another clock at the other end, and the length of the second stop
+bit at 921,600 baud.
+
+Output of run 3:
+
+uart test
+pass the line to the device is high from the start
+Err(TimedOut) after 20034 us
+pass a quiet line ends at the deadline
+pass other threads run meanwhile
+pass a read that must not wait returns
+pass a port without an output says so
+pass both ports have the settings of the board file, and hear a text
+pass a short limit is enough for a write if the line moves
+pass a flush ends at its limit
+pass a write ends at its deadline
+pass a write that must not wait returns
+pass a flush without a deadline ends
+pass a line that nobody has stays high
+pass a port belongs to one
+300 baud, parity None, 1 stop bits
+pass every byte arrives, in both directions
+pass they take the right time
+300 baud, parity None, 2 stop bits
+pass every byte arrives, in both directions
+pass they take the right time
+300 baud, parity Even, 1 stop bits
+pass every byte arrives, in both directions
+pass they take the right time
+300 baud, parity Even, 2 stop bits
+pass every byte arrives, in both directions
+pass they take the right time
+300 baud, parity Odd, 1 stop bits
+pass every byte arrives, in both directions
+pass they take the right time
+300 baud, parity Odd, 2 stop bits
+pass every byte arrives, in both directions
+pass they take the right time
+9600 baud, parity None, 1 stop bits
+pass every byte arrives, in both directions
+pass they take the right time
+9600 baud, parity None, 2 stop bits
+pass every byte arrives, in both directions
+pass they take the right time
+9600 baud, parity Even, 1 stop bits
+pass every byte arrives, in both directions
+pass they take the right time
+9600 baud, parity Even, 2 stop bits
+pass every byte arrives, in both directions
+pass they take the right time
+9600 baud, parity Odd, 1 stop bits
+pass every byte arrives, in both directions
+pass they take the right time
+9600 baud, parity Odd, 2 stop bits
+pass every byte arrives, in both directions
+pass they take the right time
+115200 baud, parity None, 1 stop bits
+pass every byte arrives, in both directions
+pass they take the right time
+115200 baud, parity None, 2 stop bits
+pass every byte arrives, in both directions
+pass they take the right time
+115200 baud, parity Even, 1 stop bits
+pass every byte arrives, in both directions
+pass they take the right time
+115200 baud, parity Even, 2 stop bits
+pass every byte arrives, in both directions
+pass they take the right time
+115200 baud, parity Odd, 1 stop bits
+pass every byte arrives, in both directions
+pass they take the right time
+115200 baud, parity Odd, 2 stop bits
+pass every byte arrives, in both directions
+pass they take the right time
+921600 baud, parity None, 1 stop bits
+pass every byte arrives, in both directions
+pass they take the right time
+921600 baud, parity None, 2 stop bits
+pass every byte arrives, in both directions
+pass they take the right time
+921600 baud, parity Even, 1 stop bits
+pass every byte arrives, in both directions
+pass they take the right time
+921600 baud, parity Even, 2 stop bits
+pass every byte arrives, in both directions
+pass they take the right time
+921600 baud, parity Odd, 1 stop bits
+pass every byte arrives, in both directions
+pass they take the right time
+921600 baud, parity Odd, 2 stop bits
+pass every byte arrives, in both directions
+pass they take the right time
+state Some(0) at the reported end, idle 32 us later
+pass the end of a byte is reported
+pass what an earlier user did not send never comes out
+16 damaged and 0 good bytes
+pass with the wrong parity, every byte is reported and none handed out
+26 damaged and 0 good bytes
+pass the wrong speed is noticed
+pass at 115,200 baud, no byte is lost in a long flash window
+the shortest erase took 11155 us
+pass no byte is lost while flash is really erased
+then Err(Lost(Lost { buffer_full: 1488, fifo_full: 0, damaged: 0 }))
+pass at 921,600 baud, a full buffer is reported, with the number of bytes
+pass and the port goes on after it
+uart tests done, all passed

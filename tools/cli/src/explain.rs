@@ -93,13 +93,13 @@ fn answers(what: &str, project: &Project, report: &Report) -> Result<Vec<Answer>
             json: object(&[
                 ("kind", string("device")),
                 ("name", string(what)),
-                ("driver", string(device.driver)),
+                ("driver", string(&device.driver)),
                 ("place", string(&device.place)),
                 ("file", string(file)),
                 ("line", device.line.map_or("null".into(), |n| n.to_string())),
             ]),
         });
-        found.extend(driver_or_packages(device.driver, report));
+        found.extend(driver_or_packages(&device.driver, report));
     }
     // Programs write the names of packages with _.
     found.extend(driver_or_packages(&what.replace('_', "-"), report));
@@ -197,7 +197,7 @@ fn package(usage: &Usage, all: &[&Package], devices: &[String]) -> Answer {
     if !package.features.is_empty() {
         text += &format!("\n  features  {}", package.features.join(", "));
     }
-    if package.auris && is_driver(&package.name) {
+    if package.auris && is_driver(&package.name) || !devices.is_empty() {
         text += &format!("\n  devices   {}", device_list(devices));
     }
     let mut fields = vec![("kind", string("package"))];
@@ -324,6 +324,6 @@ mod tests {
             "{text}"
         );
         let error = rule("HW-999").err().unwrap();
-        assert!(error.message().contains("HW-009, HW-101"), "{error:?}");
+        assert!(error.message().contains("HW-010, HW-101"), "{error:?}");
     }
 }

@@ -5,19 +5,17 @@ use auris_chip_esp32::{
     FLASH, LAYOUT, SETTINGS,
     console::Console,
     flash::{RomFlash, running_slot},
-    image,
-    interrupt::Source,
-    serial, watchdog,
+    image, watchdog,
 };
 use auris_kernel::{Duration, Instant, ThreadCx};
 use auris_kernel_esp32::flash::WindowedFlash;
+use auris_link::Input;
 use auris_ota::{Device, Keys, epoch};
 pub use auris_ota::{NotReady, PUBLIC_KEY_LEN, epoch::Epoch};
-use auris_ota_link::Service;
-use auris_runtime_esp32::{
-    interrupt::{Level, connect},
-    println,
-};
+use auris_ota_link::{BUFFER, Service};
+use auris_runtime_esp32::println;
+
+use crate::cable::Cable;
 
 const _: () = assert!(
     LAYOUT.slot_b.is_some(),
@@ -44,11 +42,6 @@ pub struct Product {
 const FLASH_LAYOUT: u32 = 1;
 
 const PAUSE: Duration = Duration::from_millis(2);
-/// While a request arrives. The buffer of the serial line lasts for 89 ms.
-const BUSY: Duration = Duration::from_millis(3);
-const IDLE: Duration = Duration::from_millis(40);
-/// Without any input for this long, nobody is sending.
-const QUIET: Duration = Duration::from_millis(1000);
 /// Before the reply to a signature check, which takes 0.16 s. So a flood of offers gets a small part
 /// of the time, and less urgent threads the rest.
 const AFTER_CHECK: Duration = Duration::from_millis(1000);
@@ -64,11 +57,70 @@ const LOOK_AGAIN: Duration = Duration::from_millis(1000);
 /// `ready` says whether the device may update now. It is asked before each part is written, so it has
 /// to be quick, and again before the restart. Both wait until it agrees.
 ///
-/// The thread takes all serial input, so nothing else can read it. A thread that is more urgent and
-/// works for longer than 80 ms without a pause makes it miss some. Then the transfer takes longer.
+/// The thread takes all serial input, so nothing else can read it. If another thread has it already, this
+/// one says so and ends. A thread that is more urgent and works for longer than 80 ms without a pause makes
+/// it miss some. Then the transfer takes longer.
 pub fn over_cable(cx: ThreadCx, product: &Product, ready: fn() -> Result<(), NotReady>) -> ! {
+    run(cx, product, ready, |_, _| ())
+}
+
+/// The same with the shell beside it, in this one thread. The stack is [`STACK`] too. `commands` are those
+/// of the program, as for `shell::over_cable`. While one runs, no update goes on. In a release with
+/// `release = "off"`, this is [`over_cable`].
+#[cfg(feature = "shell")]
+#[cfg_attr(feature = "shell-signed", inline(always))]
+pub fn with_shell(
+    cx: ThreadCx,
+    product: &Product,
+    ready: fn() -> Result<(), NotReady>,
+    access: &crate::shell::Access,
+    commands: &'static auris_shell::Commands,
+) -> ! {
+    #[cfg(feature = "shell-off")]
+    {
+        let _ = (access, commands);
+        over_cable(cx, product, ready)
+    }
+    #[cfg(not(feature = "shell-off"))]
+    {
+        crate::shell::answers::look_for_keys(access);
+        beside_shell(cx, product, ready, access, commands)
+    }
+}
+
+#[cfg(all(feature = "shell", not(feature = "shell-off")))]
+fn beside_shell(
+    cx: ThreadCx,
+    product: &Product,
+    ready: fn() -> Result<(), NotReady>,
+    access: &crate::shell::Access,
+    commands: &'static auris_shell::Commands,
+) -> ! {
+    if cfg!(feature = "shell-signed") && access.has_only(product.keys) {
+        println!("nobody can use the shell: each of its keys is also one for updates");
+    }
+    let mut shell = crate::shell::answers::Running::new(access, product.keys, commands);
+    run(cx, product, ready, |cx, input| match input {
+        Some(input) => shell.take(cx, input),
+        #[cfg(feature = "clock")]
+        None => shell.turn(cx),
+        #[cfg(not(feature = "clock"))]
+        None => {}
+    })
+}
+
+/// `beside` gets everything that arrives, also the requests of updates. In between, it gets nothing.
+fn run(
+    cx: ThreadCx,
+    product: &Product,
+    ready: fn() -> Result<(), NotReady>,
+    mut beside: impl FnMut(&ThreadCx, Option<&Input>),
+) -> ! {
     let Some(running) = running_slot() else {
         println!("this program runs from no slot, so it takes no updates");
+        cx.exit()
+    };
+    let Some(mut cable) = Cable::<BUFFER>::take(&cx) else {
         cx.exit()
     };
     // The whole product has to stay in the image, or `auris ota sign` would not find its epoch.
@@ -95,17 +147,17 @@ pub fn over_cable(cx: ThreadCx, product: &Product, ready: fn() -> Result<(), Not
         flash_layout: FLASH_LAYOUT,
         verifier: Keys(product.keys),
     };
-    connect(Source::SERIAL, Level::Two, serial::on_interrupt);
-    serial::start();
-
     let mut service = Service::new();
-    let mut last_input = cx.now();
     let mut selected: Option<Instant> = None;
     loop {
-        let mut asked = false;
+        beside(&cx, None);
         // After each request, the restart and less urgent threads get their turn.
-        while !asked && let Some(byte) = serial::read() {
-            last_input = cx.now();
+        cable.read(&cx, |input| {
+            beside(&cx, Some(&input));
+            let Input::Frame(frame) = input else {
+                return true;
+            };
+            let mut asked = false;
             let send = |reply: &[u8], checked| {
                 asked = true;
                 if checked {
@@ -114,12 +166,23 @@ pub fn over_cable(cx: ThreadCx, product: &Product, ready: fn() -> Result<(), Not
                 // At most 5 ms. With a sleep, a thread that always prints would fill the room again.
                 while !Console::send_together(reply) {}
             };
-            service.take(byte, &device, &mut flash, pause, ready, send);
+            service.take(&frame, &device, &mut flash, pause, ready, send);
+            #[cfg(feature = "sleep")]
+            if asked {
+                crate::sleep::note_update();
+            }
+            !asked
+        });
+        #[cfg(feature = "sleep")]
+        if service.is_selected() {
+            crate::sleep::note_update();
         }
         if !service.is_selected() {
             selected = None;
         } else if cx.now() - *selected.get_or_insert(cx.now()) > BEFORE_RESTART && ready().is_ok() {
             println!("restarting with the new version");
+            #[cfg(feature = "clock")]
+            crate::clock::last_save(None);
             Console::flush();
             watchdog::reset()
         }
@@ -130,8 +193,7 @@ pub fn over_cable(cx: ThreadCx, product: &Product, ready: fn() -> Result<(), Not
                 to_raise = false;
             }
         }
-        let quiet = cx.now() - last_input > QUIET;
-        cx.sleep(if quiet { IDLE } else { BUSY });
+        cable.rest(&cx);
     }
 }
 

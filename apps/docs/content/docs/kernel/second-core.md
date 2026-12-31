@@ -75,6 +75,7 @@ The panic says `core 1 cannot use the kernel, a driver or flash`. Its file and l
 - **While flash is written, core 1 stands still**, like the threads. An erase took up to 24 ms on the board. Each use of flash also takes about 7 µs longer, to stop core 1 and let it go on. If core 1 does not stop within 10 ms, the program ends in a panic. Only code that masks all interrupts can cause that. If a flash window is opened inside another one, core 1 waits for the end of the outer one.
 - **A panic or a fault on either core stops both.** It leaves one [crash record](crash-records.md). If core 1 failed, the name of the thread is `core 1`, and the message ends with the thread that core 0 was running. A long message has no room for that and leaves it out. After a bad read or write, that is usual.
 - **A restart stops core 1 first**, and it can start again afterwards.
+- **Once core 1 runs, the device does not sleep.** The function there has no way to say that it is done. A [light](../sdk/light-sleep.md) or [deep sleep](../sdk/sleep.md) is refused with the name `core 1`, and the idle time does not sleep. This has not been tried on a board. The [processor time](../cli/tasks.md) of threads is that of core 0 only.
 - **Its stack is watched**, and `stack_use` says how much of it was used.
 - **Nothing notices if core 1 hangs in a loop**, also no flash write: core 1 still stops for it. A flash write only notices a core 1 that has masked all interrupts. The [supervisor](../sdk/supervisor.md) does not watch core 1 yet.
 

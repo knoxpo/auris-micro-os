@@ -24,7 +24,7 @@ enum User {
     /// Not for devices: why.
     Reserved(&'static str),
     /// Device or bus, and what it calls the pin.
-    Used(String, &'static str),
+    Used(String, String),
 }
 
 pub fn pins(_: &Options, json: bool) -> Result<String, Failure> {
@@ -50,15 +50,18 @@ pub fn pins(_: &Options, json: bool) -> Result<String, Failure> {
 
 fn pins_of(board: &Board, target: &Target) -> Vec<Pin> {
     let user = |number: u8| {
-        let bus = board.buses.iter().find_map(|bus| match number {
-            _ if number == bus.sda => Some((&bus.name, "sda")),
-            _ if number == bus.scl => Some((&bus.name, "scl")),
-            _ => None,
+        let buses = board.buses.iter().flat_map(|bus| {
+            let pins = bus.pins.iter();
+            pins.map(|(binding, pin)| (&bus.name, *binding, *pin))
         });
-        let device = board.devices.iter().find(|d| d.pin() == Some(number));
-        let user = bus.or(device.map(|d| (&d.name, d.binding())));
+        let devices = board.devices.iter().flat_map(|d| {
+            let pins = d.pins.iter();
+            pins.map(|(binding, pin)| (&d.name, binding.as_str(), *pin))
+        });
+        let mut users = buses.chain(devices);
+        let user = users.find(|(_, _, pin)| *pin == number);
         match user {
-            Some((name, binding)) => User::Used(name.clone(), binding),
+            Some((name, binding, _)) => User::Used(name.clone(), binding.into()),
             None if target.pins.flash.contains(&number) => User::Reserved("flash"),
             None if target.pins.console.contains(&number) => User::Reserved("serial console"),
             None => User::Free,
@@ -142,17 +145,20 @@ fn text(pins: &[Pin], board: &Board) -> String {
         out += row.trim_end();
     }
     for bus in &board.buses {
+        let speed = bus.speed.map(|(speed, unit)| format!(" at {speed} {unit}"));
+        let speed = speed.unwrap_or_default();
+        // A serial line has one device, which has no entry of its own.
+        if bus.kind == "uart" {
+            let _ = write!(out, "\n\n{}{speed}", bus.name);
+            continue;
+        }
         let devices = board.devices.iter().filter(|d| d.place == bus.name);
         let devices: Vec<_> = devices.map(|d| d.name.as_str()).collect();
         let devices = match devices[..] {
             [] => "no devices".into(),
             _ => devices.join(", "),
         };
-        let _ = write!(
-            out,
-            "\n\nOn {} at {} Hz: {devices}",
-            bus.name, bus.frequency_hz
-        );
+        let _ = write!(out, "\n\nOn {}{speed}: {devices}", bus.name);
     }
     out
 }

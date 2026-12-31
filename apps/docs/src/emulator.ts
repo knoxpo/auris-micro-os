@@ -341,7 +341,7 @@ function auris(args: string[], shell: Shell): Answer {
     return { shell, lines: [line(help[`${name} ${rest[0]}`] ?? help[name] ?? data.overview, 'table')] };
   const command = find(name);
   const group = groups[command]?.map(([sub]) => `${command} ${sub}`);
-  if (group || command === 'explain') {
+  if (group || ['test', 'bench', 'shell', 'start-key', 'explain', 'add', 'publish'].includes(command)) {
     if (group && !rest[0])
       throw new Refused(`\`${command}\` needs one more word. Use ${group.map((full) => `\`auris ${full}\``).join(' or ')}`);
     const full = group ? `${command} ${rest[0]}` : command;
@@ -411,14 +411,15 @@ function auris(args: string[], shell: Shell): Answer {
       const lines = [
         check('rustup'),
         check('Rust', '1.100.1'),
-        check('ESP32 compiler', '1.100.0.0'),
-        check('ESP32 linker'),
-        check('espflash', '4.7.0'),
+        check('ESP32 compiler', '1.100.0.0, from the Auris release'),
+        check('ESP32 linker', 'GCC 16.1.0_20260609'),
+        check('espflash', '4.7.0, from the Auris release'),
         check('C linker'),
       ];
       if (shell.inside)
         lines.push(
           check('project settings', `profile micro, target ${TARGET}`),
+          check('plain Cargo', 'uses the same compiler'),
           check('Auris source'),
           check('Auris release', 'local copy in ~/auris-micro-os'),
         );

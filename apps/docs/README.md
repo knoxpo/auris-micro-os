@@ -181,7 +181,8 @@ place. It does not play with reduced motion, for a link to a section, or for a r
 ## What the build makes
 
 `dist/` is a static site. It also has a Markdown version of every page beside its address, and
-`llms.txt`, a list of them for AI agents.
+two files for AI agents: `llms.txt`, a list of the pages, and `llms-full.txt`, all of them in one
+file. `scripts/llms.ts` writes both from the pages at every build, so they need no care of their own.
 
 ## App and icons
 

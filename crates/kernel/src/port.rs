@@ -58,7 +58,11 @@ unsafe extern "Rust" {
 ///
 /// The very first call, when no thread was running, forgets the argument.
 pub fn on_switch(old_stack: usize) -> usize {
-    with(|core| core.switch(old_stack))
+    with(|core| {
+        #[cfg(feature = "times")]
+        crate::times::switched(core.current());
+        core.switch(old_stack)
+    })
 }
 
 /// Wakes threads whose deadline has passed. Returns whether a switch is due.

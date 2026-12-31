@@ -10,11 +10,14 @@ use crate::{
     output::{array, object, string},
     packages::Package,
     program::{Kind, Program, Symbol, crate_of},
+    release_shell,
     toolchain::REGIONS,
 };
 
 /// Changes when a field goes away or gets another meaning. New fields do not change it.
 const SCHEMA: u32 = 1;
+/// The page of a package with C code has the same sentence.
+const C_WARNING: &str = "C code shares the memory of the firmware and can corrupt it";
 /// How many of the largest parts are listed.
 const LARGEST: usize = 10;
 
@@ -31,8 +34,21 @@ pub struct Report {
     /// Code and constants that no package can be found for.
     unnamed: usize,
     /// With the devices in the board file that use them.
-    pub drivers: Vec<(&'static str, Vec<String>)>,
+    pub drivers: Vec<(String, Vec<String>)>,
     pub extras: Vec<Found>,
+    /// What made it, as JSON.
+    tools: String,
+    /// None for a program without one.
+    pub shell: Option<Shell>,
+}
+
+/// The shell of the program.
+pub struct Shell {
+    pub kind: auris_shell::Kind,
+    /// Whether the built-in commands that change something are there.
+    pub control: bool,
+    /// Whether the owner of a key can set the time with a command.
+    pub time: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -67,6 +83,19 @@ type Fields = Vec<(&'static str, String)>;
 
 fn strings(list: &[String]) -> String {
     array(list.iter().map(|s| string(s)))
+}
+
+impl Shell {
+    /// The names of the groups. Those that somebody chooses are as in `auris.toml`.
+    fn groups(&self) -> impl Iterator<Item = &'static str> {
+        [
+            ("look", true),
+            ("control", self.control),
+            ("time", self.time),
+        ]
+        .into_iter()
+        .filter_map(|(name, is_there)| is_there.then_some(name))
+    }
 }
 
 impl Budget {
@@ -111,6 +140,7 @@ impl Report {
         root: &str,
         board: &Board,
         sizes: Vec<Budget>,
+        tools: String,
     ) -> Self {
         let mut budgets = sizes;
         let in_flash = program.sections.iter().filter(|s| s.in_flash);
@@ -169,11 +199,11 @@ impl Report {
         });
         let extras = extras.collect();
 
-        let mut drivers: Vec<(&str, Vec<String>)> = Vec::new();
+        let mut drivers: Vec<(String, Vec<String>)> = Vec::new();
         for device in &board.devices {
             match drivers.iter_mut().find(|(name, _)| *name == device.driver) {
                 Some((_, devices)) => devices.push(device.name.clone()),
-                None => drivers.push((device.driver, vec![device.name.clone()])),
+                None => drivers.push((device.driver.clone(), vec![device.name.clone()])),
             }
         }
 
@@ -190,6 +220,8 @@ impl Report {
             unnamed,
             drivers,
             extras,
+            tools,
+            shell: None,
         }
     }
 
@@ -252,6 +284,17 @@ impl Report {
             ("unnamed_flash_bytes", self.unnamed.to_string()),
             ("drivers", array(drivers)),
             ("optional_code", array(extras)),
+            ("tools", self.tools.clone()),
+            (
+                "shell",
+                self.shell.as_ref().map_or("null".into(), |shell| {
+                    let groups = shell.groups().map(string);
+                    object(&[
+                        ("kind", string(release_shell::word(Some(shell.kind)))),
+                        ("built_in_commands", array(groups)),
+                    ])
+                }),
+            ),
         ]
     }
 
@@ -356,6 +399,14 @@ impl Report {
             "without a package", self.unnamed
         );
 
+        let with_c = self.packages.iter().filter(|p| p.package.c_code);
+        let with_c: Vec<_> = with_c.map(|p| p.package.name.as_str()).collect();
+        out += "\nC code and finished libraries\n";
+        out += &match with_c[..] {
+            [] => "  none\n".into(),
+            _ => format!("  {}\n  {C_WARNING}\n", with_c.join(", ")),
+        };
+
         out += "\nDrivers in the board file\n";
         for (name, devices) in &self.drivers {
             let _ = writeln!(out, "  {name}: for {}", devices.join(", "));
@@ -396,6 +447,14 @@ impl Report {
                 names.join(", ")
             );
         }
+        if let Some(shell) = &self.shell {
+            let _ = writeln!(
+                out,
+                "\nShell\n  {}\n  built-in commands: {}, beside those of the program",
+                release_shell::text(Some(shell.kind)).unwrap_or_default(),
+                shell.groups().collect::<Vec<_>>().join(" and ")
+            );
+        }
         out.trim_end().into()
     }
 }
@@ -426,6 +485,7 @@ impl Usage {
             ("data_ram_bytes", self.data.to_string()),
             ("instruction_ram_bytes", self.instruction.to_string()),
             ("in_image", self.in_image().to_string()),
+            ("c_code", self.package.c_code.to_string()),
             ("files", strings(&self.files)),
             ("features", strings(&self.package.features)),
             ("used_by", array(used_by)),
@@ -588,6 +648,7 @@ mod tests {
                 region("iram", 0x4008_0400, 127 * 1024),
             ],
             stack_least: 8192,
+            kept: 0,
             code: vec![
                 code(0, "auris_kernel", 250),
                 code(4, "auris_kernel", 500),
@@ -605,21 +666,22 @@ mod tests {
         };
         let mut device = package("device", &[]);
         device.crate_names.insert(0, "logic".into());
-        let packages = vec![
-            device,
-            package("auris-kernel", &["device"]),
-            package("idle", &["device"]),
-        ];
+        let mut idle = package("idle", &["device"]);
+        idle.c_code = true;
+        let packages = vec![device, package("auris-kernel", &["device"]), idle];
         let board = Board {
             buses: Vec::new(),
             devices: Vec::new(),
+            clock: None,
+            power: None,
+            sleep: None,
         };
         let sizes = vec![Budget {
             name: "program".into(),
             bytes: image,
             limit: 704 * 1024,
         }];
-        Report::new(&program, packages, "device", &board, sizes)
+        Report::new(&program, packages, "device", &board, sizes, "[]".into())
     }
 
     fn over(report: &Report) -> Vec<(&str, usize)> {
@@ -691,7 +753,7 @@ mod tests {
         for (value, expected) in [
             (
                 &json,
-                "budgets drivers largest_in_flash largest_in_memory main_stack_bytes memory optional_code packages padding_bytes schema stacks unnamed_flash_bytes",
+                "budgets drivers largest_in_flash largest_in_memory main_stack_bytes memory optional_code packages padding_bytes schema shell stacks tools unnamed_flash_bytes",
             ),
             (&json["budgets"][0], "bytes limit_bytes name ok"),
             (
@@ -701,7 +763,7 @@ mod tests {
             (&json["stacks"][0], "bytes name place"),
             (
                 &json["packages"][0],
-                "data_ram_bytes features files flash_bytes in_image instruction_ram_bytes name used_by version",
+                "c_code data_ram_bytes features files flash_bytes in_image instruction_ram_bytes name used_by version",
             ),
             (&json["packages"][0]["used_by"][0], "features name"),
             (&json["optional_code"][0], "asked_by compiled found name"),
@@ -733,5 +795,9 @@ mod tests {
         );
         assert!(text.contains("kept nothing of them: idle"), "{text}");
         assert!(text.contains("for device"), "{text}");
+        assert!(
+            text.contains("C code and finished libraries\n  idle\n  C code shares the memory"),
+            "{text}"
+        );
     }
 }

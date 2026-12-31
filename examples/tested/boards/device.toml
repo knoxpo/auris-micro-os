@@ -1,0 +1,6 @@
+# No wiring yet. docs/board-files.md in the Auris repository describes this file.
+schema = 1
+
+[board]
+name = "device"
+target = "esp32-wroom-32"

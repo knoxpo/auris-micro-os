@@ -13,8 +13,10 @@ bench = false
 
 [features]
 signed-start = ["auris-chip-esp32/signed-start"]
+# Only for tests in the emulator.
+pretended-sleep = ["auris-chip-esp32/pretended-sleep"]
 
 [dependencies]
 auris-boot.workspace = true
 auris-chip-esp32.workspace = true
-auris-ota-link.workspace = true
+auris-link.workspace = true

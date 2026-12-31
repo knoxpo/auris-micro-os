@@ -4,7 +4,7 @@
 use core::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use auris_chip_esp32::{
-    i2c::{Bus, Config, Error, I2c, Wait, on_interrupt},
+    i2c::{Bus, Config, ConfigError, Error, I2c, Wait, on_interrupt},
     pin::Pin,
 };
 use auris_kernel::{Deadline, Instant, Mutex, Semaphore, ThreadCx};
@@ -77,9 +77,10 @@ pub struct I2cBus {
 }
 
 impl I2cBus {
-    /// Changes nothing on the pins yet. Only one per controller, and nothing else may use the
-    /// controller: a transfer on a second one, with other pins or another speed, panics. In a
-    /// constant, wrong pins do not compile.
+    /// Changes nothing on the pins yet. The first one with a transfer keeps the controller for ever. A
+    /// transfer on another one, with other pins or another speed, gives [`Error::InUse`] and sends
+    /// nothing, and so does one while an [`I2c`] has the controller. In a constant, wrong pins do not
+    /// compile.
     ///
     /// # Panics
     /// If both lines are on one pin, or on one that is only an input.
@@ -135,16 +136,20 @@ impl embedded_hal::i2c::I2c for ThreadBus<'_> {
         let mut shared = SHARED[bus as usize]
             .lock(self.cx, Deadline::NEVER)
             .expect("waits as long as it takes");
-        let (first, i2c) = shared.get_or_insert_with(|| {
+        if shared.is_none() {
+            match I2c::new(bus, clock, data, config, ()) {
+                Ok(i2c) => *shared = Some((self.shared, i2c)),
+                Err(ConfigError::InUse) => return Err(Error::InUse),
+                Err(_) => panic!("the board module has checked the bus"),
+            }
             connect(bus);
-            let i2c = I2c::new(bus, clock, data, config, ());
-            let i2c = i2c.expect("the board module has checked the bus");
-            (self.shared, i2c)
-        });
-        assert!(
-            *first == self.shared,
-            "two different buses on one controller"
-        );
+        }
+        let Some((_, i2c)) = shared.as_mut().filter(|(first, _)| *first == self.shared) else {
+            return Err(Error::InUse);
+        };
+        // Its clock stops in sleep. Every transfer has a time limit, which is far shorter.
+        #[cfg(feature = "sleep")]
+        let _awake = crate::awake::Awake::for_system("i2c", 1_000);
         i2c.transaction_with(address, operations, &mut Sleep(self.cx))
     }
 }

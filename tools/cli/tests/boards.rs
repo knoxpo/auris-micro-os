@@ -219,6 +219,12 @@ fn inspect_pins_shows_every_pin() {
     assert!(errors.starts_with("warning: boards/device.toml:7: HW-101: "));
     let folder = project("pins", &light(34));
     fails(&auris(&folder, "inspect pins"), 1, "HW-001");
+
+    // A serial line has no entry under [devices], so nothing is said about devices.
+    let uart = "[buses.uart1]\ntype = \"uart\"\nbind = { rx = 16 }\nbaud = 9600\n";
+    let folder = project("pins", &format!("{BOARD}{uart}"));
+    let text = passes(&auris(&folder, "inspect pins"));
+    assert!(text.ends_with("\n\nuart1 at 9600 baud\n"), "{text}");
 }
 
 #[test]
@@ -245,10 +251,10 @@ fn explain_knows_the_codes_without_a_project() {
 #[test]
 fn a_command_with_two_words_says_which_ones() {
     let folder = project("words", BOARD);
-    let message = "`inspect` needs one more word. Use `auris inspect pins` or `auris inspect memory` or `auris inspect crashes`";
+    let message = "`inspect` needs one more word. Use `auris inspect pins` or `auris inspect memory` or `auris inspect crashes` or `auris inspect tasks` or `auris inspect power`";
     fails(&auris(&folder, "inspect"), 2, message);
-    let message = "there is no command inspect tasks.";
-    fails(&auris(&folder, "inspect tasks"), 2, message);
+    let message = "there is no command inspect radio.";
+    fails(&auris(&folder, "inspect radio"), 2, message);
     fails(&auris(&folder, "bord check"), 2, "Did you mean board?");
     for words in ["help board", "board --help"] {
         assert!(passes(&auris(&folder, words)).contains("  board check  "));

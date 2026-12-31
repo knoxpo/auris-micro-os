@@ -26,7 +26,7 @@ const FUSES5: usize = 0x3FF5_A014;
 const SOURCE: u32 = 3 << 27;
 const SOURCE_PLL: u32 = 1 << 27;
 /// Forces the PLL and what it needs to stay off.
-const PLL_OFF: u32 = 1 << 6 | 1 << 8 | 1 << 10 | 1 << 18;
+pub(crate) const PLL_OFF: u32 = 1 << 6 | 1 << 8 | 1 << 10 | 1 << 18;
 const CRYSTAL_MHZ: u32 = 40;
 
 /// The ROM's function for the analog registers, which have a bus of their own: block, host,
@@ -173,4 +173,14 @@ unsafe extern "C" fn switch(settings: &Settings) {
 
 const fn note(value: u32) -> u32 {
     value << 16 | value
+}
+
+/// How fast the processor runs, to go back to it after light sleep.
+#[cfg(feature = "light-sleep")]
+pub(crate) fn speed() -> Speed {
+    // SAFETY: reading changes nothing.
+    match unsafe { reg::read(CPU_PERIOD) } & 3 {
+        2 => Speed::Mhz240,
+        _ => Speed::Mhz160,
+    }
 }

@@ -50,8 +50,7 @@ if [ "$where" = signed-start ]; then
   (cd "$out/device" && "$auris" start-key)
   id=$(pack start-key "$AURIS_HOME/keys/device.start.pem")
   elf=target/esp32/xtensa-esp32-none-elf/release/auris-bootloader-esp32
-  AURIS_START_KEY=$id cargo +esp build --quiet --locked --release --target xtensa-esp32-none-elf \
-    -Zbuild-std=core,alloc --target-dir target/esp32 -p auris-bootloader-esp32 $layout_args \
+  AURIS_START_KEY=$id build_esp32 --quiet -p auris-bootloader-esp32 $layout_args \
     --features auris-bootloader-esp32/signed-start
   scripts/flash_file.sh "$elf" "$out/target/xtensa-esp32-none-elf/release/device" 0.1.0 "$out/signed-start"
   export CARGO_TARGET_DIR=$out/target

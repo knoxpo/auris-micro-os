@@ -1,0 +1,11 @@
+# It can receive.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[buses.uart1]
+type = "uart"
+bind = { tx = 16, rx = 34 }
+baud = 9600

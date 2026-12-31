@@ -1,0 +1,16 @@
+# An ESP32 DevKit V1 with a push button from pin 32 to ground.
+schema = 1
+
+[board]
+name = "Stay awake for work"
+target = "esp32-wroom-32"
+usb_serial = "CP2102"
+
+# In light sleep every button wakes the device. In deep sleep only one with `wake = true` does: with mode = "deep", and
+# at night with off_mode = "deep".
+[devices.button]
+driver = "auris-gpio-button"
+bind = { input = 32 }
+active_low = true
+pull = "up"
+wake = true

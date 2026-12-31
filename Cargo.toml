@@ -1,9 +1,12 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "drivers/*", "ports/*/*", "tools/*", "examples/*/*"]
+# Each package for the registry stands alone, with its own version and Cargo.lock. scripts/check.sh tests it.
+# examples/tested is a project of its own, as `auris new` makes them, for `auris test` and `auris bench`.
+exclude = ["examples/packages/bh1750", "examples/packages/veml7700", "examples/tested"]
 # What plain cargo commands build and test on this computer. The rest needs the `esp`
 # toolchain; see scripts/check.sh.
-default-members = ["crates/*", "drivers/*", "ports/esp32/chip", "ports/esp32/radio", "tools/*"]
+default-members = ["crates/*", "drivers/*", "examples/packages/*", "ports/esp32/chip", "ports/esp32/radio", "tools/*"]
 
 [workspace.package]
 version = "0.1.0-preview.1"
@@ -21,23 +24,33 @@ auris-async = { path = "crates/async" }
 auris-bluetooth = { path = "crates/bluetooth" }
 auris-bluetooth-device = { path = "crates/bluetooth-device" }
 auris-boot = { path = "crates/boot" }
+auris-clock = { path = "crates/clock" }
 auris-connect = { path = "crates/connect" }
 auris-crash = { path = "crates/crash" }
+auris-device = { path = "crates/device" }
 auris-kernel = { path = "crates/kernel" }
+auris-link = { path = "crates/link" }
+auris-log = { path = "crates/log" }
 auris-macros = { path = "crates/macros" }
+auris-one-wire = { path = "crates/one-wire" }
 auris-ota = { path = "crates/ota" }
 auris-ota-link = { path = "crates/ota-link" }
 auris-pairing = { path = "crates/pairing" }
+auris-power = { path = "crates/power" }
 auris-protocol = { path = "crates/protocol" }
 auris-seal = { path = "crates/seal" }
+auris-shell = { path = "crates/shell" }
 auris-signature = { path = "crates/signature" }
+auris-sleep = { path = "crates/sleep" }
 auris-storage = { path = "crates/storage" }
 auris-supervisor = { path = "crates/supervisor" }
 # Drivers of components. They know no chip, no pin and no kernel.
 auris-adc-voltage = { path = "drivers/adc-voltage" }
+auris-ds18b20 = { path = "drivers/ds18b20" }
 auris-gpio-button = { path = "drivers/gpio-button" }
 auris-gpio-led = { path = "drivers/gpio-led" }
 auris-mock-indicator = { path = "drivers/mock-indicator" }
+auris-pwm-led = { path = "drivers/pwm-led" }
 auris-vl53l0x = { path = "drivers/vl53l0x" }
 # The ESP32 port.
 auris-chip-esp32 = { path = "ports/esp32/chip" }
@@ -46,8 +59,12 @@ auris-radio-esp32 = { path = "ports/esp32/radio" }
 auris-runtime-esp32 = { path = "ports/esp32/runtime" }
 auris-start-esp32 = { path = "ports/esp32/start" }
 
-# These run on this computer: they check board files and pack images.
+# An example of a package with a driver in C.
+auris-sht3x = { path = "examples/packages/sht3x" }
+
+# These run on this computer: they check board files, compile the C source of packages and pack images.
 auris-board = { path = "tools/board" }
+auris-c = { path = "tools/c" }
 auris-pack = { path = "tools/pack" }
 # The phone of the tests. Only for [dev-dependencies].
 auris-phone = { path = "tools/phone" }

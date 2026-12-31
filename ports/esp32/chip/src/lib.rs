@@ -13,14 +13,29 @@ use auris_boot::{Layout, Region};
 use layout::FlashLayout;
 
 pub mod adc;
+#[cfg_attr(not(target_arch = "xtensa"), allow(dead_code))]
+mod block;
 pub mod efuse;
 pub mod i2c;
 pub mod image;
 pub mod interrupt;
 pub mod layout;
+#[cfg_attr(not(target_arch = "xtensa"), allow(dead_code))]
+pub mod one_wire;
+#[cfg_attr(not(target_arch = "xtensa"), allow(dead_code))]
+pub mod peripheral;
 pub mod pin;
+#[cfg_attr(not(target_arch = "xtensa"), allow(dead_code))]
+pub mod pulse;
+#[cfg_attr(not(target_arch = "xtensa"), allow(dead_code))]
+pub mod pwm;
 pub mod random;
 pub mod reset;
+#[cfg_attr(not(target_arch = "xtensa"), allow(dead_code))]
+pub mod rmt;
+pub mod sleep;
+pub mod spi;
+pub mod uart;
 
 #[cfg(target_arch = "xtensa")]
 pub mod clock;
@@ -28,7 +43,10 @@ pub mod clock;
 pub mod console;
 #[cfg(target_arch = "xtensa")]
 pub mod cpu;
-#[cfg(target_arch = "xtensa")]
+// The computer has it for tests of its rules.
+#[cfg(any(not(target_arch = "xtensa"), feature = "cut-points"))]
+pub mod cut_points;
+#[cfg(all(target_arch = "xtensa", not(feature = "cut-points")))]
 pub mod flash;
 #[cfg(target_arch = "xtensa")]
 pub mod radio;
@@ -36,7 +54,7 @@ pub mod radio;
 pub mod second_core;
 #[cfg(target_arch = "xtensa")]
 pub mod second_timer;
-#[cfg(target_arch = "xtensa")]
+#[cfg(all(target_arch = "xtensa", not(feature = "cut-points")))]
 pub mod serial;
 #[cfg(all(target_arch = "xtensa", feature = "signed-start"))]
 pub mod signed_start;
@@ -44,7 +62,7 @@ pub mod signed_start;
 pub mod timer;
 #[cfg(any(test, all(target_arch = "xtensa", feature = "second-core")))]
 mod two_cores;
-#[cfg(target_arch = "xtensa")]
+#[cfg(all(target_arch = "xtensa", not(feature = "cut-points")))]
 pub mod watchdog;
 #[cfg(target_arch = "xtensa")]
 pub mod wiring;
@@ -57,6 +75,15 @@ pub mod wiring;
 compile_error!(
     "`auris build` chooses nano, lite-512k or lite-1m, so leave all of them out of Cargo.toml"
 );
+
+#[cfg(all(target_arch = "xtensa", feature = "cut-points"))]
+pub use cut_points::hooked::{flash, serial, watchdog};
+#[cfg(all(feature = "cut-points", feature = "signed-start"))]
+compile_error!("the tests with cut-points have no signed start");
+#[cfg(all(feature = "cut-points", feature = "sleep"))]
+compile_error!("the tests with cut-points have no sleep");
+#[cfg(all(feature = "cut-points", feature = "second-core"))]
+compile_error!("the tests with cut-points have no second core");
 
 /// The layout that this bootloader or program is built for.
 pub const FLASH: FlashLayout = if cfg!(feature = "nano") {
@@ -101,4 +128,16 @@ pub mod reg {
         // SAFETY: promised by the caller.
         unsafe { (address as *mut u32).write_volatile(value) }
     }
+}
+
+/// Whether core 1 runs a function of the program. The chip must not sleep then: the function has no way to
+/// say that it is done, and light sleep would stop it in the middle.
+// At the end, because messages of a panic hold line numbers.
+#[cfg(target_arch = "xtensa")]
+#[inline(always)]
+pub fn second_core_runs() -> bool {
+    #[cfg(feature = "second-core")]
+    return second_core::is_released();
+    #[cfg(not(feature = "second-core"))]
+    false
 }

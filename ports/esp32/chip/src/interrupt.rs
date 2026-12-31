@@ -36,6 +36,12 @@ impl Source {
     pub const SERIAL: Self = Self(34);
     /// The two buses of `i2c`.
     pub const I2C: [Self; 2] = [Self(49), Self(50)];
+    /// UART1 and UART2.
+    pub const UART: [Self; 2] = [Self(35), Self(36)];
+    /// SPI2 and SPI3.
+    pub const SPI: [Self; 2] = [Self(30), Self(31)];
+    /// All channels of `rmt` together.
+    pub const RMT: Self = Self(47);
 
     /// Raises this line of core 0 from now on.
     ///

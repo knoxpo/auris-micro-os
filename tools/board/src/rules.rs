@@ -86,7 +86,15 @@ would fit.",
 The lines of an I2C bus are pulled up by resistors and pulled down by the devices. If a resistor
 is too low, a device may not be able to pull the line down. If it is too high, the line rises too
 slowly for the speed. 4700 ohm fits a short bus. Resistors on several modules count together, and
-give less than each alone.",
+give less than each alone. The one line of a 1-Wire bus needs 1000 to 5100 ohm.",
+    ),
+    rule(
+        "HW-010",
+        "More PWM outputs, PWM frequencies or pulse inputs than the chip has",
+        "\
+The ESP32 has one PWM block with eight outputs. Auris can give them four different frequencies,
+and any number of outputs can share one. It can measure pulses on two pins at once. Leave out a
+device, or give two outputs the same frequency_hz.",
     ),
     rule(
         "HW-101",
@@ -101,15 +109,16 @@ or not start. Use another pin, or make sure that the device leaves the pin alone
         "Only warns: an input that the ADC disturbs",
         "\
 This is fault 3.11 of the ESP32: GPIO36 and 39 see a short false pulse when the ADC powers up. A
-button there could seem to be pressed. The warning comes only if the board also has an analog
-input. Move the button.",
+button there could seem to be pressed, and a bus could read a wrong bit. The warning comes only if
+the board also has an analog input, or if auris.toml gives a release a signed shell, which takes
+random numbers from the ADC while the radio is off. Move the input.",
     ),
     rule(
         "HW-103",
         "Only warns: a bus without pull_up_ohms",
         "\
-An I2C bus works only with a resistor from each line to 3.3 V. Those inside the chip are about
-45 kOhm, which is too weak. Many modules bring some. Find out, and write the value in the board
-file as pull_up_ohms, so that it can be checked. See HW-009.",
+An I2C or 1-Wire bus works only with a resistor from each line to 3.3 V. Those inside the chip are
+about 45 kOhm, which is too weak. Many modules bring some. Find out, and write the value in the
+board file as pull_up_ohms, so that it can be checked. See HW-009.",
     ),
 ];

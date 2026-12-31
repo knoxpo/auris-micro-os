@@ -6,14 +6,14 @@ cd "$(dirname "$0")"
 . ../../scripts/env.sh
 out=${1:-target}
 mkdir -p "$out/images"
-bin=$(ls -d "$HOME"/.rustup/toolchains/esp/xtensa-esp-elf/*/xtensa-esp-elf/bin | head -1)
+bin=$ESP_GCC
 
 # measure <name> <level> <program> [features] [more cargo options]
 measure() {
   # Separate folders, so that no build can reuse another one's program.
   local target=$out/$1-$2 dir=release
   [ "$2" = s ] || dir=release-z
-  cargo +esp build --quiet --locked --profile "$dir" --bin "$3" --features "${4:-}" "${@:5}" \
+  cargo_esp build --quiet --locked --profile "$dir" --bin "$3" --features "${4:-}" "${@:5}" \
     --target xtensa-esp32-none-elf -Zbuild-std=core,alloc --target-dir "$target"
   local elf=$target/xtensa-esp32-none-elf/$dir/$3 image=$out/images/$1-$2.bin
   espflash save-image --chip esp32 --flash-mode dio --flash-freq 40mhz --flash-size 4mb \

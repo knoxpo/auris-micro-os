@@ -1,0 +1,39 @@
+Phase 5 on the ESP32, 28 December 2026, commit 74a8f67c2097, profile micro.
+Board: ESP32 DevKit V1, chip revision 3.1, 4 MB, with nothing wired to it.
+
+c-driver-test        all 8 checks passed, with a simulated sensor. Another thread came in between 1008 times.
+                     Two threads in the C code at once: 100 of 100 rounds right. Stack used: 960 of 4096 bytes
+power, for a battery starts. It reads the open pin as 805 to 1104 mV, says "not calibrated" and "Low",
+                     and "no" to an update. These voltages mean nothing, because no battery is connected
+power, for mains     says "mains", and "yes" to an update
+kernel-test          0 failed, 0 skipped
+hello                printed every second, up to 9 s
+bench                starts, and names all 7 devices as missing
+
+power for mains was built in a copy in which only the source in auris.toml was changed.
+Not tested: a real battery beside a multimeter, the answer at both limits, and a real SHT3x sensor.
+
+Gate D-01, the same day and board: scripts/package_test.sh board, 5 of 5 checks passed.
+A project outside the repository, made with `auris new`, with two packages from folders of their own:
+distance (Rust, the code of drivers/vl53l0x) and climate (C, the code of examples/packages/sht3x).
+Simulated sensors: 456 mm, and 85.523 degrees and 74.585 %, as expected.
+Real I2C bus on pins 21 and 22, with nothing wired: both drivers say NoDevice.
+Not tested: a real sensor of either kind.
+
+AGAIN WITH PHASE 4 MERGED IN, 28 and 29 December 2026, commit dc3ba0f0312e, profile micro, the same board
+with nothing wired to it. One run of each.
+
+kernel-test          28 passed, 0 failed, 0 skipped
+chip-test            36 passed, 0 failed. Serial input and the comparison with an outside clock were not tested
+c-driver-test        all 8 checks passed, with a simulated sensor. Stack used: 800 of 4096 bytes
+power, for a battery starts. It says "no voltage" and "TooLow" in 11 of 13 lines, and 387 and 440 mV, "not
+                     calibrated" and "Low" in two. These mean nothing, because no battery is connected
+hello                printed every second, up to 10 s
+supervisor-test      all passed
+update_test.sh       20 checks passed, over the serial line. That nothing behind the profile was written is
+                     only shown in the emulator
+recovery_test.sh     8 checks passed
+package_test.sh      5 of 5 checks passed, with simulated sensors, and NoDevice on the real bus
+
+Not tested: power for mains with phase 4, a program that takes updates and asks the power service, a real
+battery, a real sensor of either kind.

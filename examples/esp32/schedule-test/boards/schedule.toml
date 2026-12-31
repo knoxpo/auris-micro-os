@@ -1,0 +1,15 @@
+# A bare ESP32 DevKit V1. Nothing is connected: the resistors inside the chip play the button.
+schema = 1
+
+[board]
+name = "Schedule test"
+target = "esp32-wroom-32"
+test_only = true
+usb_serial = "CP2102"
+
+[devices.button]
+driver = "auris-gpio-button"
+bind = { input = 32 }
+active_low = false
+pull = "down"
+wake = true

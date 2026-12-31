@@ -21,6 +21,13 @@
             "sdk/hello",
             "sdk/failures",
             "sdk/supervisor",
+            "sdk/power",
+            "sdk/light-sleep",
+            "sdk/sleep",
+            "sdk/sleep-schedules",
+            "sdk/clock",
+            "sdk/shell",
+            "sdk/log",
             "sdk/board-module"
           ]
         },
@@ -60,7 +67,13 @@
             "sdk/reference/bluetooth",
             "sdk/reference/connect",
             "sdk/reference/macros",
-            "sdk/reference/device-health"
+            "sdk/reference/device-health",
+            "sdk/reference/power",
+            "sdk/reference/sleep",
+            "sdk/reference/clock",
+            "sdk/reference/shell",
+            "sdk/reference/log",
+            "sdk/reference/test"
           ]
         }
       ]
@@ -134,7 +147,9 @@
         {
           "title": "In a program",
           "pages": [
-            "sdk/devices"
+            "sdk/devices",
+            "drivers/serial-lines",
+            "drivers/device-classes"
           ]
         },
         {
@@ -148,6 +163,7 @@
           "pages": [
             "drivers/reference/index",
             "drivers/reference/devices",
+            "drivers/reference/device-classes",
             "drivers/reference/packages"
           ]
         }
@@ -168,12 +184,21 @@
           "title": "Commands",
           "pages": [
             "cli/setup",
+            "cli/tools",
             "cli/new",
             "cli/build",
             "cli/flash",
             "cli/monitor",
+            "cli/test",
+            "cli/shell",
             "cli/ota",
             "cli/crashes",
+            "cli/power",
+            "cli/tasks",
+            "cli/time",
+            "cli/add",
+            "cli/marketplace",
+            "cli/publish",
             "cli/doctor"
           ]
         },

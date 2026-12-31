@@ -1,8 +1,11 @@
-//! See `auris::board!`, `#[auris::main]`, `#[auris::thread]` and `#[auris::task]`, and in
-//! `auris::bluetooth`, `#[device]` and `#[service]`.
+//! See `auris::board!`, `#[auris::main]`, `#[auris::thread]`, `#[auris::task]`, `#[auris::command]`,
+//! `#[auris::kept]`, `auris::log`, and in `auris::bluetooth`, `#[device]` and `#[service]`.
 
 mod bluetooth;
+mod command;
 mod entry;
+mod kept;
+mod log;
 
 use std::{env, path::Path};
 
@@ -50,6 +53,48 @@ pub fn bluetooth_device(settings: TokenStream, item: TokenStream) -> TokenStream
 #[proc_macro_attribute]
 pub fn bluetooth_service(settings: TokenStream, item: TokenStream) -> TokenStream {
     bluetooth::expand(bluetooth::Decorator::Service, settings.into(), item.into()).into()
+}
+
+/// Described in the `auris` package, which passes it on with its feature `sleep`.
+#[proc_macro_attribute]
+pub fn kept(settings: TokenStream, item: TokenStream) -> TokenStream {
+    kept::attribute(settings.into(), item.into()).into()
+}
+
+/// Described in the `auris` package, which passes it on with its feature `sleep`.
+#[proc_macro_derive(Kept)]
+pub fn derive_kept(item: TokenStream) -> TokenStream {
+    kept::derive(item.into()).into()
+}
+
+/// Described in the module `log` of the `auris` package.
+#[proc_macro]
+pub fn log_error(input: TokenStream) -> TokenStream {
+    log::expand("Error", input.into()).into()
+}
+
+/// Described in the module `log` of the `auris` package.
+#[proc_macro]
+pub fn log_warn(input: TokenStream) -> TokenStream {
+    log::expand("Warn", input.into()).into()
+}
+
+/// Described in the module `log` of the `auris` package.
+#[proc_macro]
+pub fn log_info(input: TokenStream) -> TokenStream {
+    log::expand("Info", input.into()).into()
+}
+
+/// Described in the module `log` of the `auris` package.
+#[proc_macro]
+pub fn log_debug(input: TokenStream) -> TokenStream {
+    log::expand("Debug", input.into()).into()
+}
+
+/// Described in the `auris` package, which passes it on with its feature `shell`.
+#[proc_macro_attribute]
+pub fn command(settings: TokenStream, item: TokenStream) -> TokenStream {
+    command::expand(settings.into(), item.into()).into()
 }
 
 fn module() -> Result<String, String> {

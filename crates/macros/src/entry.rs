@@ -18,11 +18,17 @@ pub enum Decorator {
 }
 
 /// A function. Its body is not parsed, so that the compiler reports what is wrong in it.
-struct Function {
-    attrs: Vec<Attribute>,
-    vis: Visibility,
-    sig: Signature,
-    body: TokenTree,
+pub struct Function {
+    pub attrs: Vec<Attribute>,
+    pub vis: Visibility,
+    pub sig: Signature,
+    pub body: TokenTree,
+}
+
+impl Function {
+    pub fn read(item: TokenStream) -> Result<Self> {
+        syn::parse2(item).map_err(|_| Error::new(Span::call_site(), "this belongs on a function"))
+    }
 }
 
 impl Parse for Function {
@@ -109,16 +115,19 @@ pub fn task(settings: TokenStream) -> TokenStream {
 }
 
 pub fn expand(decorator: Decorator, settings: TokenStream, item: TokenStream) -> TokenStream {
-    // Whatever is wrong, the function stays, so that an editor still knows it.
-    decorate(decorator, settings, item.clone()).unwrap_or_else(|error| {
+    or_error(decorate(decorator, settings, item.clone()), item)
+}
+
+/// Whatever is wrong, the function stays, so that an editor still knows it.
+pub fn or_error(code: Result<TokenStream>, item: TokenStream) -> TokenStream {
+    code.unwrap_or_else(|error| {
         let error = error.into_compile_error();
         quote!(#item #error)
     })
 }
 
 fn decorate(decorator: Decorator, settings: TokenStream, item: TokenStream) -> Result<TokenStream> {
-    let function: Function = syn::parse2(item)
-        .map_err(|_| Error::new(Span::call_site(), "this belongs on a function"))?;
+    let function = Function::read(item)?;
     let read = |input: ParseStream| Settings::read(input, decorator);
     let settings = read.parse2(settings)?;
     let Function {
@@ -213,19 +222,7 @@ fn check_signature(decorator: Decorator, sig: &Signature) -> Result<()> {
             return refuse(word, text);
         }
     }
-    if !sig.generics.params.is_empty() {
-        return refuse(&sig.generics, "a thread cannot be generic");
-    }
-    if let Some(word) = &sig.constness {
-        return refuse(word, "a thread cannot be `const`");
-    }
-    if let Some(word) = &sig.unsafety {
-        let text = "the system starts this function, so it cannot be `unsafe`";
-        return refuse(word, text);
-    }
-    if let Some(word) = &sig.abi {
-        return refuse(word, "a thread is a plain Rust function");
-    }
+    check_plain(sig, "a thread")?;
     let one = sig.inputs.len() == 1 && matches!(sig.inputs[0], FnArg::Typed(_));
     if sig.asyncness.is_some() {
         if !one {
@@ -245,6 +242,24 @@ fn check_signature(decorator: Decorator, sig: &Signature) -> Result<()> {
             sig.ident
         );
         return refuse(sig, text);
+    }
+    Ok(())
+}
+
+/// `what` is `a thread` or `a command`.
+pub fn check_plain(sig: &Signature, what: &str) -> Result<()> {
+    if !sig.generics.params.is_empty() {
+        return refuse(&sig.generics, format!("{what} cannot be generic"));
+    }
+    if let Some(word) = &sig.constness {
+        return refuse(word, format!("{what} cannot be `const`"));
+    }
+    if let Some(word) = &sig.unsafety {
+        let text = "the system starts this function, so it cannot be `unsafe`";
+        return refuse(word, text);
+    }
+    if let Some(word) = &sig.abi {
+        return refuse(word, format!("{what} is a plain Rust function"));
     }
     Ok(())
 }
@@ -280,6 +295,6 @@ fn needed<'a>(value: &'a Option<Expr>, name: &str, example: &str) -> Result<&'a 
         .ok_or_else(|| Error::new(Span::call_site(), text()))
 }
 
-fn refuse<T>(at: &impl ToTokens, text: impl std::fmt::Display) -> Result<T> {
+pub fn refuse<T>(at: &impl ToTokens, text: impl std::fmt::Display) -> Result<T> {
     Err(Error::new_spanned(at, text))
 }

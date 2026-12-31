@@ -16,6 +16,32 @@ esp32 = ["dep:auris-start-esp32"]
 panic-handler = ["auris-start-esp32?/panic-handler"]
 # The module `update`, which takes signed updates over the serial line.
 update = ["auris-start-esp32?/update"]
+# The module `shell`, which answers commands over the serial line. It is open to whoever has the cable, unless
+# this is a release.
+shell = ["dep:auris-shell", "auris-start-esp32?/shell"]
+# The command `threads`, and with it `auris inspect tasks`, also shows the processor time of each thread.
+task-times = ["shell", "auris-start-esp32?/task-times"]
+# What a release makes of `shell`. `auris` chooses these from `auris.toml`, so a project does not name them.
+shell-signed = ["shell", "auris-start-esp32?/shell-signed"]
+shell-control = ["shell", "auris-start-esp32?/shell-control"]
+shell-off = ["shell", "auris-start-esp32?/shell-off"]
+# The module `log`, whose messages are short on the cable, because their texts stay on the computer.
+log = ["dep:auris-log", "auris-start-esp32?/log"]
+# Pretended devices in `auris::device`, and the tests that every driver has to pass. Only for tests on the
+# computer.
+simulated = ["auris-device/simulated"]
+# The module `clock`, the time of day. `auris build` turns it on for a project with `[services.clock]`.
+clock = ["dep:auris-clock", "auris-start-esp32?/clock"]
+# The module `sleep`: deep sleep, waking by time and by buttons, data that survives, and wake locks. `auris build` turns
+# it on for a project with `[services.sleep]`.
+sleep = ["dep:auris-sleep", "auris-start-esp32?/sleep"]
+# Light sleep in the idle time, for a project with `mode = "light"`.
+light-sleep = ["sleep", "auris-start-esp32?/light-sleep"]
+# Waking, going off and coming on by the time of day, for a project with `wake_at` or `off_at`.
+schedule = ["clock", "sleep", "auris-start-esp32?/schedule"]
+# Only for tests in the emulator, which cannot sleep: a restart takes the place of deep sleep, and waiting that
+# of light sleep.
+pretended-sleep = ["sleep", "auris-start-esp32?/pretended-sleep"]
 # Async tasks inside a thread, an async main, and the packages of the Embassy project that they need.
 async = [
     "auris-macros/async",
@@ -24,6 +50,7 @@ async = [
     "dep:embassy-futures",
     "dep:embassy-sync",
     "dep:embassy-time",
+    "dep:embedded-hal-async",
 ]
 # The module `bluetooth`, for a Bluetooth device with services. It runs in async tasks.
 bluetooth = ["async", "auris-start-esp32?/bluetooth", "dep:auris-bluetooth-device"]
@@ -89,17 +116,33 @@ required-features = ["bluetooth"]
 name = "phone_stand_in"
 required-features = ["connect"]
 
+[[test]]
+name = "kept"
+required-features = ["sleep"]
+
+[[test]]
+name = "decorators_shell"
+required-features = ["shell"]
+
 [dependencies]
 auris-adc-voltage.workspace = true
 auris-async = { workspace = true, optional = true }
 auris-bluetooth-device = { workspace = true, optional = true }
+auris-clock = { workspace = true, optional = true }
 auris-connect = { workspace = true, optional = true }
 auris-crash.workspace = true
+auris-device.workspace = true
+auris-ds18b20.workspace = true
 auris-gpio-button.workspace = true
 auris-gpio-led.workspace = true
 auris-kernel.workspace = true
+auris-log = { workspace = true, optional = true }
 auris-macros.workspace = true
 auris-mock-indicator.workspace = true
+auris-one-wire.workspace = true
+auris-power.workspace = true
+auris-shell = { workspace = true, optional = true }
+auris-sleep = { workspace = true, optional = true }
 auris-start-esp32 = { workspace = true, optional = true }
 auris-supervisor.workspace = true
 auris-vl53l0x.workspace = true
@@ -108,6 +151,8 @@ embassy-futures = { workspace = true, optional = true }
 embassy-sync = { workspace = true, optional = true }
 embassy-time = { workspace = true, optional = true }
 embedded-hal.workspace = true
+embedded-hal-async = { workspace = true, optional = true }
+embedded-io.workspace = true
 
 [dev-dependencies]
 auris-bluetooth.workspace = true
@@ -121,6 +166,8 @@ auris-phone.workspace = true
 auris-seal.workspace = true
 auris-storage.workspace = true
 bt-hci.workspace = true
+auris-pwm-led.workspace = true
+auris-link.workspace = true
 critical-section.workspace = true
 heapless.workspace = true
 trouble-host.workspace = true

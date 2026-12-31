@@ -1,0 +1,14 @@
+# An ESP32 DevKit V1 with one lithium cell. Two resistors of 100 kOhm halve its voltage, and 100 nF
+# from the pin to ground keep it steady.
+schema = 1
+
+[board]
+name = "Battery example"
+target = "esp32-wroom-32"
+usb_serial = "CP2102"
+
+[devices.battery]
+driver = "auris-adc-voltage"
+bind = { input = 34 }
+upper_ohms = 100000
+lower_ohms = 100000

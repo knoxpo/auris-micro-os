@@ -68,6 +68,43 @@ pub use auris_async::run as run_tasks;
 /// }
 /// ```
 pub use auris_macros::board;
+/// Makes a function a command, which somebody can run on the device with `auris shell` or in a serial
+/// terminal. Needs the feature `shell`, and a thread that calls `shell::over_cable`.
+///
+/// ```
+/// # #![no_std]
+/// # extern crate std;
+/// # fn main() {}
+/// use core::{fmt::Write, sync::atomic::{AtomicU8, Ordering}};
+/// use auris::{ThreadCx, shell::{self, Out}};
+///
+/// static LEVEL: AtomicU8 = AtomicU8::new(0);
+///
+/// /// Sets the brightness, 0 to 100.
+/// #[auris::command]
+/// fn level(_cx: &ThreadCx, out: &mut Out, percent: u8) -> shell::Result {
+///     if percent > 100 {
+///         return Err("0 to 100".into());
+///     }
+///     LEVEL.store(percent, Ordering::Relaxed);
+///     writeln!(out, "brightness is {percent}")?;
+///     Ok(())
+/// }
+/// ```
+///
+/// - The name of the function is the name of the command.
+/// - The comment above it is the help, up to the first empty line. It takes room in the program, and may
+///   have only ASCII characters. Name, arguments and help have at most 96 characters together.
+/// - Behind `out` come the arguments: whole numbers such as `u8` and `i32`, `bool`, which somebody types as
+///   `true` or `false`, and `&str`. Text with spaces stands in `"quotes"`, and text cannot have a quote in
+///   it. If one is missing, too much or does not fit its type, the command does not run.
+///
+/// It runs if `shell::commands!` or `shell::app!` lists it. The compiler warns about one that is in no list.
+///
+/// **It runs in the thread of the shell,** on its stack. It may block, and the shell waits for it as long as
+/// it takes. It reaches another thread with a [`Queue`], a [`Mutex`] or an atomic.
+#[cfg(feature = "shell")]
+pub use auris_macros::command;
 /// Makes a function the first thread of the program. Use it once.
 ///
 /// It takes the settings of [`thread`], and two for the whole program:
@@ -166,7 +203,27 @@ pub mod bluetooth;
 pub use auris_connect as connect;
 // The start package has code only for the chip.
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
+pub mod power;
+#[cfg(feature = "shell")]
+pub mod shell;
+#[cfg(all(feature = "esp32", target_arch = "xtensa"))]
 pub mod wiring;
+
+#[cfg(feature = "clock")]
+pub mod clock;
+#[cfg(feature = "sleep")]
+pub mod sleep;
+/// Puts a static with the type [`sleep::Kept`] into the memory that deep sleep leaves on. Needs the feature
+/// `sleep`.
+///
+/// ```ignore
+/// use auris::sleep::Kept;
+///
+/// #[auris::kept]
+/// static COUNT: Kept<u32> = Kept::new();
+/// ```
+#[cfg(feature = "sleep")]
+pub use auris_macros::kept;
 
 /// Takes signed updates, with the feature `update`. A program without it holds none of this code.
 ///
@@ -284,6 +341,22 @@ macro_rules! __app {
     };
 }
 
+/// For the code of `board!`, which cannot see the features of this package.
+#[cfg(feature = "async")]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __if_async {
+    ($($code:tt)*) => { $($code)* };
+}
+
+/// For the code of `board!`, which cannot see the features of this package.
+#[cfg(not(feature = "async"))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __if_async {
+    ($($code:tt)*) => {};
+}
+
 /// Prints one line on the serial port, at 115200 baud. Returns when all of it is in the
 /// send buffer, which holds 126 bytes. Lines can mix if several threads print at once.
 #[cfg(feature = "esp32")]
@@ -300,3 +373,44 @@ macro_rules! println {
 #[cfg(feature = "esp32")]
 #[doc(hidden)]
 pub use auris_start_esp32::print as __print;
+
+/// The traits of serial lines, so that a program needs no other package for them.
+pub use embedded_io;
+
+// Down here, because the messages of a panic hold line numbers. So a program without this feature stays the
+// same to the byte.
+#[cfg(feature = "log")]
+pub mod log;
+
+/// One interface for each kind of device, such as a light, whatever part is behind it. A program that uses
+/// it stays the same with another part.
+///
+/// ```
+/// # fn main() {}
+/// use auris::device::{Error, light::v1::Light, wait};
+///
+/// /// Works with every light: on a pin, or on a PWM output.
+/// fn blink(lamp: &mut impl Light, times: u32) -> Result<(), Error> {
+///     for _ in 0..times {
+///         wait(lamp.turn(true))?;
+///         wait(lamp.turn(false))?;
+///     }
+///     Ok(())
+/// }
+/// ```
+pub use auris_device as device;
+
+#[cfg(all(feature = "esp32", target_arch = "xtensa"))]
+pub mod bench;
+#[cfg(all(feature = "esp32", target_arch = "xtensa"))]
+pub mod test;
+
+/// For `test::done` and `bench::done`, which take no [`ThreadCx`].
+#[cfg(all(feature = "esp32", target_arch = "xtensa"))]
+fn wait() -> ! {
+    // SAFETY: both are for a thread, and say so.
+    let cx = unsafe { ThreadCx::new() };
+    loop {
+        cx.sleep(Duration::from_millis(1000));
+    }
+}

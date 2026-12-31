@@ -1,0 +1,27 @@
+//! Two apps in one program, each in a file of its own, with its thread and its commands. Both have a command
+//! `level`, and each runs its own. It needs nothing wired to the board: both only pretend.
+//!
+//! ```text
+//! auris shell "lights level 40"
+//! auris shell "level 40" --app lights
+//! auris shell --app heater
+//! ```
+#![no_std]
+#![no_main]
+
+mod heater;
+mod lights;
+
+use auris::{
+    ThreadCx,
+    shell::{self, Access},
+};
+
+/// In a development build, the shell is open to whoever has the cable.
+// The list is for the keys that open the shell of a release.
+const ACCESS: Access = Access::new(env!("CARGO_PKG_NAME"), &[]);
+
+#[auris::main(priority = 2, stack = shell::STACK, threads = [lights::run, heater::run])]
+fn console(cx: ThreadCx) -> ! {
+    shell::over_cable(cx, &ACCESS, shell::apps![lights::SHELL, heater::SHELL])
+}

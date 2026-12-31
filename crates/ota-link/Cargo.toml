@@ -9,11 +9,13 @@ publish.workspace = true
 
 [dependencies]
 auris-boot.workspace = true
+auris-link.workspace = true
 auris-ota.workspace = true
 
 [dev-dependencies]
 auris-chip-esp32.workspace = true
 auris-kernel.workspace = true
+auris-power.workspace = true
 auris-storage.workspace = true
 auris-supervisor.workspace = true
 p256.workspace = true

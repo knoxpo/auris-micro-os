@@ -1,7 +1,7 @@
 # Proposal: command line and workspace
 
 Status: agreed on 26 December 2026. `new`, `build`, `flash`, `monitor`, `doctor`, `setup`, `board check`,
-`board init`, `inspect pins`, `inspect memory` and `explain` work, for projects that use a local copy of
+`board init`, `inspect pins`, `inspect memory`, `inspect tasks` and `explain` work, for projects that use a local copy of
 this repository. [Installing](../docs/install.md) says how releases are made.
 
 ## Decided
@@ -170,15 +170,16 @@ q quit   ? keys   Space pause   / search   r restart   s save
 | rustup, only if there is none | Cargo's folder | SHA-256 |
 | Rust for this computer, only for a command built from source | rustup's folder | rustup |
 | espup, only to install the compiler | `~/.auris/tools` | SHA-256 |
-| Espressif's Rust compiler, linker and libclang, as the toolchain `esp` | rustup's folder | only HTTPS, by espup |
+| Espressif's Rust compiler, linker and libclang, one folder for each version | `~/.auris/toolchains`, with a name in rustup | only HTTPS, by espup |
 | espflash | `~/.auris/tools` | SHA-256 |
 
 - `AURIS_HOME` names another folder than `~/.auris`. What is already in PATH in the right version
   is used, and not installed again.
 - It first shows each part with version, size, address and folder. Without `--yes` and without a
   terminal it stops there, with exit code 2. `--dry-run` always stops there.
-- It needs no password and changes no settings of a shell. On Windows, espup changes PATH.
-- Another version of the toolchain `esp` gets replaced. It says so before.
+- It needs no password and changes no settings of a shell. On Windows, espup changes PATH,
+  and `setup` puts it back.
+- No toolchain that is there gets replaced. See [several versions side by side](toolchains.md).
 - Apple's command line tools, a C compiler on Linux, or the build tools of Visual Studio have to be
   there already. If not, it names the command that installs them.
 - A tool appears in its folder only when it is complete and its checksum was right, so it is safe to
@@ -257,13 +258,16 @@ which of the two it is.
 
 ## Commands that wait
 
-PRD section 11 also lists these for M1. Each needs something that is not there yet:
+PRD section 11 also lists `test`, `bench` and `inspect tasks` for M1. None of them waits now.
 
-| Command | Why it waits |
-|---|---|
-| `test` | A project's program is for the chip and has no tests that run on a computer. Tests on the board need an agreed way to say which test runs and how it ended. Until then, `cargo test` works for logic in a package of its own, and `monitor --until` lets a script wait for a text of a test program |
-| `bench` | The measurements are in `examples/esp32/benchmark` and measure the kernel, not a project. `scripts/benchmark.sh` runs them, stores them with the build ID, and takes the lock of the test board, which `auris` does not know |
-| `inspect tasks` | A running program does not say which threads it has, how deep their stacks went or how much time they took. The kernel would have to count that, and send it over the serial port, which belongs to the diagnostics of M4. `inspect memory` shows the stacks as they are planned |
+`test` and `bench` waited for an agreed way to say which test runs and how it ended. Both are built,
+as [their proposal](test-and-bench.md) says.
+
+`inspect tasks` waited too, and is built. It did not need the diagnostics of M4: it asks the
+[shell](device-shell.md), whose `threads` command already had the names, priorities and stacks, so a
+release is locked as for every command of it. The kernel counts processor time only for a program
+with the feature `task-times`. [auris inspect tasks](../apps/docs/content/docs/cli/tasks.md) has
+what the time includes.
 
 ## Order of work
 
