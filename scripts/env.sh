@@ -11,6 +11,7 @@ AURIS_TOOLS=${AURIS_HOME:-$HOME/.auris}
 # pinned versions, and no choice of `auris tools use`.
 ESP=auris-esp32-$XTENSA_VERSION-gcc-$XTENSA_GCC_VERSION
 [ -e "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$ESP" ] || ESP=esp
+export ESP
 ESP_GCC=${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$ESP/xtensa-esp-elf/esp-$XTENSA_GCC_VERSION/xtensa-esp-elf/bin
 # The folder of espflash holds only the pinned one, which has to win over any other version.
 export PATH="$ESP_GCC:$AURIS_TOOLS/tools/espflash-$ESPFLASH_VERSION:$HOME/.cargo/bin:/opt/homebrew/opt/rustup/bin:$PATH"
