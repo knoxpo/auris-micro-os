@@ -103,6 +103,8 @@ server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), files)
 print("port", server.server_port, flush=True)
 server.serve_forever()
 END
+# Made first: the loop below may read it before the server's shell has opened it.
+: >"$root/server.log"
 "$python" -I "$root/server.py" "$site" >"$root/server.log" 2>&1 &
 server=$!
 for _ in $(seq 200); do
