@@ -1,0 +1,16 @@
+[package]
+name = "example-esp32-c-driver-test"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT OR Apache-2.0"
+publish.workspace = true
+
+[[bin]]
+name = "example-esp32-c-driver-test"
+test = false
+bench = false
+
+[dependencies]
+auris = { workspace = true, features = ["esp32"] }
+auris-sht3x.workspace = true

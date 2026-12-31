@@ -1,0 +1,15 @@
+# Nothing would tell the display that it is meant.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[buses.spi2]
+type = "spi"
+bind = { sck = 18, mosi = 23, miso = 19 }
+
+[devices.display]
+driver = "auris-spi-device"
+bind = { bus = "spi2" }  # refused: HW-007
+frequency_hz = 1000000

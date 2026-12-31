@@ -1,0 +1,18 @@
+# One pulse input too many.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[devices.in1]
+driver = "auris-pulse-input"
+bind = { input = 25 }
+
+[devices.in2]
+driver = "auris-pulse-input"
+bind = { input = 26 }
+
+[devices.in3]  # refused: HW-010
+driver = "auris-pulse-input"
+bind = { input = 27 }

@@ -122,6 +122,13 @@ impl Radio {
             return Err(StartError::NoBluetooth);
         }
         let address = efuse::address().map_err(StartError::Address)?;
+        // The shell takes random numbers from the ADC for less than a millisecond.
+        for _ in 0..20 {
+            if random::noise() != Noise::Adc {
+                break;
+            }
+            cx.sleep(Duration::from_millis(1));
+        }
         if random::noise() == Noise::Adc {
             return Err(StartError::AdcInUse);
         }

@@ -132,6 +132,8 @@ impl Key {
 
     /// The program with what signed start needs behind it. It goes into a slot like any other
     /// program, and starts too if signed start is off.
+    ///
+    /// It refuses one with an open shell. No release has that, and nobody could tell a signed one from a release.
     pub fn sign_program(
         &self,
         layout: &FlashLayout,
@@ -139,6 +141,12 @@ impl Key {
         program: &[u8],
         version: &str,
     ) -> Result<Vec<u8>> {
+        if auris_shell::kind_in_image(program) == Some(auris_shell::Kind::Open) {
+            return Err(format!(
+                "{name} has a shell that is open to whoever has the cable, and such a program is never signed. `auris build --release` makes one without it"
+            )
+            .into());
+        }
         let record = crate::record(layout, name, program.to_vec(), version)?;
         let record = record.first_chunk().and_then(ImageRecord::from_bytes);
         let statement = statement(&record.expect("`record` makes a whole one"));

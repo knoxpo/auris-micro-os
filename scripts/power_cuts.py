@@ -290,8 +290,9 @@ def until_good(line, begin):
         time.sleep(1)
 
 
-def run(tools, count, slots):
-    line, check = tools.line, tools.check
+def cable_of(tools):
+    """The cable, and who pulls it."""
+    line = tools.line
     if os.environ.get("NO_PERSON") and tools.real:
         cable = HeldInReset(line.device, tools.port)
         print("      The reset line stops the chip in place of a person. No power is cut here.")
@@ -300,6 +301,49 @@ def run(tools, count, slots):
     else:
         cable = StandIn(line.device, tools.work)
         print("      A stand-in follows the messages, and ends the emulator. No power is cut here.")
+    return cable
+
+
+def plug_in(tools, cable, others):
+    """Asks for the cable again, and opens the port. When it was plugged in, or None if the port does not open.
+    `others` holds the ports that are not the board."""
+    say("The board is gone. Leave the cable out.")
+    time.sleep(OFF if tools.real else 1)
+    others |= cable.ports()
+    port = ask(cable, "plug", "PLUG IT IN AGAIN", lambda: new_port(others, cable.ports(), cable.port))
+    plugged = time.monotonic()
+    while True:
+        try:
+            cable.open(port)
+            break
+        except OSError as e:
+            # The computer has just found it.
+            if time.monotonic() > plugged + 10:
+                tools.check("the port opens again", False, str(e))
+                return None
+            time.sleep(0.1)
+    say("Found the board again. Leave the cable in.")
+    return plugged
+
+
+def keeps_the_epoch(tools, cable, now, below):
+    """Writes the first version again. It has to refuse the release `below`, whose epoch is one below that of
+    the version that ran last. So the settings outlasted everything."""
+    line, check = tools.line, tools.check
+    # The device stores its epoch within one second after the confirmation.
+    time.sleep(3)
+    say(f"Leave the cable in. The first version is written again, to see that the settings still name {now}.")
+    begin = time.monotonic()
+    cable.write_first(f"{tools.work}/0.0.1/all.img")
+    if not check("0.0.1 runs again", line.running(begin) == ("0.0.1", GOOD)):
+        return
+    status, out = tools.end(tools.install(below))
+    check(f"it refuses a release with the epoch before that of {now}", status == 1 and "older security epoch" in out, out)
+
+
+def run(tools, count, slots):
+    line, check = tools.line, tools.check
+    cable = cable_of(tools)
     say(f"You will pull the USB cable {count} times. Hold it at the board, and wait for the countdown.\n"
         "      Nothing else may give the board power. It takes about a minute for each time.")
     if not check("0.0.1 runs", line.running(0) == ("0.0.1", GOOD)):
@@ -341,25 +385,12 @@ def run(tools, count, slots):
             _, said = tools.end(process)
             cable.close()
             stage, ran = stage_of(line, begin, gone)
-            say("The board is gone. Leave the cable out.")
-            time.sleep(OFF if tools.real else 1)
-            others |= cable.ports()
-            port = ask(cable, "plug", "PLUG IT IN AGAIN", lambda: new_port(others, cable.ports(), cable.port))
+            plugged = plug_in(tools, cable, others)
         except Unanswered as e:
             print(f"nobody did it within {PATIENCE // 60} minutes: {e}")
             break
-        plugged = time.monotonic()
-        while True:
-            try:
-                cable.open(port)
-                break
-            except OSError as e:
-                # The computer has just found it.
-                if time.monotonic() > plugged + 10:
-                    check("the port opens again", False, str(e))
-                    return
-                time.sleep(0.1)
-        say("Found the board again. Leave the cable in.")
+        if plugged is None:
+            return
         version, state = line.running(plugged)
         what = f"{stage}{f', the new version had run for {ran:.1f} s' if ran else ''}"
         if not check(f"{cut} {len(cuts) + 1}, {what}: then {version or 'nothing'} runs{' on trial' if state == ON_TRIAL else ''}",
@@ -390,15 +421,7 @@ def run(tools, count, slots):
             print("      The update was not on the way or over already, so this one does not count", flush=True)
     print(f"\n{cut}s that count: " + ", ".join(f"{cuts.count(stage)} in the {stage}" for stage in STAGES)
           + f". {late} did not count", flush=True)
-    # It stores its epoch within one second after the confirmation.
-    time.sleep(3)
-    say(f"Leave the cable in. The first version is written again, to see that the settings still name {now}.")
-    begin = time.monotonic()
-    cable.write_first(f"{tools.work}/0.0.1/all.img")
-    if not check("0.0.1 runs again", line.running(begin) == ("0.0.1", GOOD)):
-        return
-    status, out = tools.end(tools.install(f"below-{now}"))
-    check(f"it refuses a release with the epoch before that of {now}", status == 1 and "older security epoch" in out, out)
+    keeps_the_epoch(tools, cable, now, f"below-{now}")
     left = missing(cuts, count)
     if CHECK in left:
         print(f"      No {cut} came during the {CHECK}, which takes about 0.2 s. So this run shows nothing about it.")

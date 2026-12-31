@@ -1,0 +1,14 @@
+# Two pulse inputs.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[devices.in1]
+driver = "auris-pulse-input"
+bind = { input = 25 }
+
+[devices.in2]
+driver = "auris-pulse-input"
+bind = { input = 26 }

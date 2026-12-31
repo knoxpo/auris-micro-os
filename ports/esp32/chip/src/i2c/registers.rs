@@ -28,7 +28,6 @@ mod at {
     pub const STATUS: usize = 0x08;
     pub const LIMIT: usize = 0x0C;
     pub const FIFO_CONFIG: usize = 0x18;
-    pub const FIFO_READ: usize = 0x1C;
     pub const INT_RAW: usize = 0x20;
     pub const INT_CLEAR: usize = 0x24;
     pub const INT_ENABLE: usize = 0x28;
@@ -42,12 +41,16 @@ mod at {
     pub const CLOCK_FILTER: usize = 0x50;
     pub const DATA_FILTER: usize = 0x54;
     pub const COMMANDS: usize = 0x58;
+    /// The memory of the FIFO, a word for each byte. Only with [`DIRECT`](super::DIRECT).
+    pub const MEMORY: usize = 0x100;
 }
 
 /// Master, most significant bit first, both outputs in their normal sense, registers clocked.
 const MASTER: u32 = 1 << 8 | 1 << 4 | 1 << 1 | 1 << 0;
 const START: u32 = 1 << 5;
 const FIFO_RESET: u32 = 3 << 12;
+/// The memory of the FIFO is read where it is.
+const DIRECT: u32 = 1 << 10;
 const FILTER_ON: u32 = 1 << 3;
 const ALL_INTERRUPTS: u32 = 0x1FFF;
 
@@ -135,7 +138,7 @@ impl Registers {
     }
 
     fn read(&self, offset: usize) -> u32 {
-        // SAFETY: as in `write`. Only `take` reads the FIFO, the one register that reading changes.
+        // SAFETY: as in `write`. Reading changes nothing that this driver uses.
         unsafe { reg::read(self.bus.facts().base + offset) }
     }
 
@@ -194,8 +197,13 @@ impl Hardware for Registers {
         if ((self.read(at::STATUS) >> 8 & 0x3F) as usize) < bytes.len() {
             return false;
         }
-        for byte in bytes {
-            *byte = self.read(at::FIFO_READ) as u8;
+        // Not from the FIFO register. While other drivers were busy, about 1 of 1500 such reads took two
+        // bytes out and gave the second one. With interrupts masked it was rarer, but it still happened.
+        // The memory gives the same byte however often it is read. `start` empties the FIFO, so the first
+        // byte is at its beginning.
+        self.write(at::FIFO_CONFIG, DIRECT);
+        for (n, byte) in bytes.iter_mut().enumerate() {
+            *byte = self.read(at::MEMORY + 4 * n) as u8;
         }
         true
     }

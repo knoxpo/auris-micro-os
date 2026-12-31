@@ -30,6 +30,11 @@ adc2 = [0, 2, 4, 12, 13, 14, 15, 25, 26, 27]
 adc_glitch = [36, 39]
 # Chip fault 3.14: of the pins from the first to the last number, only one can use edge interrupts.
 edge_groups = [[0, 31], [32, 39]]
+# The low-power part of the chip has these. It also has 0, 2, 12 and 15, but the chip reads those when it
+# starts, and what they do after deep sleep is not tested yet.
+deep_sleep_wake = [4, 13, 14, 25, 26, 27, 32, 33, 34, 35, 36, 39]
+# As before, and only those that can drive something.
+deep_sleep_hold = [4, 13, 14, 25, 26, 27, 32, 33]
 
 # Pins that the chip reads when it resets, and what they decide.
 [pins.strapping]
@@ -43,3 +48,19 @@ edge_groups = [[0, 31], [32, 39]]
 [buses]
 i2c0 = { type = "i2c", min_frequency_hz = 10000, max_frequency_hz = 400000 }
 i2c1 = { type = "i2c", min_frequency_hz = 10000, max_frequency_hz = 400000 }
+# UART0 is the console. The frequency is the number of bits per second.
+uart1 = { type = "uart", min_frequency_hz = 300, max_frequency_hz = 921600 }
+uart2 = { type = "uart", min_frequency_hz = 300, max_frequency_hz = 921600 }
+# SPI0 and SPI1 belong to the flash. The limit is the one for lines on any pin.
+spi2 = { type = "spi", min_frequency_hz = 100000, max_frequency_hz = 10000000 }
+spi3 = { type = "spi", min_frequency_hz = 100000, max_frequency_hz = 10000000 }
+# Each uses two channels of the RMT. Its speed is always the same.
+onewire0 = { type = "one-wire" }
+onewire1 = { type = "one-wire" }
+
+# How many devices can use a part of the chip that has several outputs or inputs.
+[shared]
+pwm_outputs = 8
+# So many different frequencies, for all outputs together.
+pwm_frequencies = 4
+pulse_inputs = 2

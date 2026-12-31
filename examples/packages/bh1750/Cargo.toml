@@ -1,0 +1,40 @@
+[package]
+name = "auris-bh1750"
+version = "0.1.0"
+description = "Driver for the light sensor BH1750, only simulated: no real sensor was used"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/knoxpo/auris-micro-os"
+readme = "README.md"
+# Only what is named here is packed. Cargo adds Cargo.lock and its own files.
+include = ["/src/*.rs", "/README.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
+publish = ["auris"]
+
+[package.metadata.auris]
+schema = 1
+kind = "driver"
+adi = 2
+device = "Bh1750"
+provides = ["sensor.light.v1", "sensor.light.continuous.v1"]
+stack_bytes = 128
+heap = false
+
+[package.metadata.auris.bind.bus]
+type = "i2c"
+addresses = [0x23, 0x5C]
+
+[package.metadata.auris.options.resolution]
+type = "choice"
+values = ["half-lux", "one-lux", "four-lux"]
+default = "one-lux"
+
+[dependencies]
+# From the folder of the repository, so that a project has one copy of it. The published package takes it
+# from the registry. registry-index and not registry, so that a build of this repository needs no settings.
+auris-device = { version = "0.1", path = "../../../crates/device", registry-index = "sparse+https://pkg.auris.knoxpo.com/index/" }
+embedded-hal = "1.0.0"
+embedded-hal-async = "1.0.0"
+
+[dev-dependencies]
+auris-device = { path = "../../../crates/device", features = ["simulated"] }

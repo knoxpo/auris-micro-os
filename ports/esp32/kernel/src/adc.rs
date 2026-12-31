@@ -3,6 +3,7 @@
 use auris_chip_esp32::{
     adc::{Adc, Attenuation, OutOfRange, channel},
     pin::{Pin, Pull},
+    random::{self, AdcNoise, NoNoise},
 };
 use auris_kernel::{Deadline, Mutex, ThreadCx};
 
@@ -60,4 +61,31 @@ impl AnalogPin {
                 OutOfRange::High => AnalogError::TooHigh,
             })
     }
+}
+
+/// Fills `bytes` with random numbers, or with zeros if it fails. If no noise source is on, it borrows the ADC
+/// for as long as it takes: about 64 microseconds for each 4 bytes. A thread that reads a voltage meanwhile
+/// waits, and gets its reading after that.
+///
+/// It fails if something else has the ADC: an [`Adc`] of the program's own, or the radio while it starts.
+pub fn random(cx: &ThreadCx, bytes: &mut [u8]) -> Result<(), NoNoise> {
+    // The radio is one, or somebody else has set up the ADC for this.
+    if random::fill(bytes).is_ok() {
+        return Ok(());
+    }
+    let mut shared = SHARED
+        .lock(cx, Deadline::NEVER)
+        .expect("waits as long as it takes");
+    // It gets its power here if nobody has read a voltage yet. That can disturb pins 36 and 39 (chip fault
+    // 3.11), and `Adc` drops the edges that this causes. After that, the noise source changes no power.
+    if shared.is_none() {
+        *shared = Adc::new();
+    }
+    // The next reading sets it up again.
+    *shared = None;
+    // SAFETY: Auris has no other driver for ADC2 and I2S0, and the runtime has set the clock.
+    let noise = unsafe { AdcNoise::start() };
+    let filled = random::fill(bytes);
+    drop(noise);
+    filled
 }

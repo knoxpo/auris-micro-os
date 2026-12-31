@@ -1,0 +1,43 @@
+SPI on the ESP32, 29 December 2026, profile micro, 240 MHz.
+Board: ESP32 DevKit V1, chip revision 3.1, 4 MB, with nothing wired to it. MOSI is read back inside the chip.
+
+scripts/run.sh spi-test 30 "spi tests done"
+  commit c3bce0d    23 passed, 1 failed: "others run during a long transfer"
+  commit cee7629    24 passed, 0 failed, five times in a row, with the same times to the microsecond
+
+1000 bytes in both directions, in us      all    away from other threads
+  100 kHz                               81399     333, which is 0.4 %
+  10 MHz                                  999     268, which is 27 %
+  the driver before, 100 kHz            81443     385
+  the driver before, 10 MHz              1046     322
+The limit in the test is 340: 20 for each of 16 pieces, and 20 for the start and the end.
+
+WHY THE FIRST RUN FAILED. The test counted how often a thread with nothing else to do looked at the pins.
+That thread does more in each look while a device is selected.
+                                          looks    cycles for all    cycles for each
+  80 ms of sleep                         355513          19201525    54
+  80 ms, a device selected, no byte      278147          19207260    69
+  1000 bytes at 100 kHz                  281475          19494003    69
+So it fell by as much without a transfer. Another thread now notes when the processor was away, and does the
+same in each round. For the same driver, that was 72556 of 19493981 cycles for a write, 0.4 %.
+
+WHERE THE TIME OF ONE PIECE OF 64 BYTES GOES, in cycles, 240 to the microsecond. With time stamps in the driver.
+                                         before    after
+  interrupt, until the handler              207      207
+  handler                                   265      265
+  switch to the thread of the transfer      825      825
+  time, and has it ended                    154      156
+  take 64 bytes that came in               1010      588
+  put 64 bytes that go out                  954      686
+  start                                     108      111
+  look again before the sleep               233      234, left out later
+  sleep, and switch to the other thread    1075     1080
+The kernel and the interrupt are about 2370 of these. Bytes were copied by a call for each four.
+
+WHAT THE REGISTERS THEMSELVES TAKE, 256 in a row: 15 cycles to write one, 24 to read one.
+So 64 bytes in and out take at least 624 cycles, or 2.6 us, without DMA.
+
+Also at 100 kHz: one alarm for nothing after every second piece, about 1060 cycles. It is the limit of a piece
+that has ended. The kernel leaves an old alarm on, because that makes a switch shorter.
+
+Not tested: a real device, a wire, and SPI beside the radio.

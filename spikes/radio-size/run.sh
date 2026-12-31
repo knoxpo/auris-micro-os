@@ -8,7 +8,7 @@ cd "$(dirname "$0")/../.."
 . scripts/env.sh
 out=target/flash/radio-size
 mkdir -p "$out"
-cargo +esp build --quiet --locked --release --target xtensa-esp32-none-elf \
+cargo_esp build --quiet --locked --release --target xtensa-esp32-none-elf \
   -Zbuild-std=core,alloc --target-dir target/esp32 -p auris-bootloader-esp32
 espflash save-image --chip esp32 --flash-mode dio --flash-freq 40mhz --flash-size 4mb \
   --ignore-app-descriptor target/esp32/xtensa-esp32-none-elf/release/auris-bootloader-esp32 \

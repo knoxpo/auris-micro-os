@@ -20,6 +20,8 @@ pub const CANCELLED: &str = "Cancelled. Nothing was changed";
 pub struct Failure {
     code: u8,
     message: String,
+    /// Whether the person has read it already.
+    is_said: bool,
     /// Shown before the message, but not in JSON.
     list: Option<String>,
     /// More fields for JSON.
@@ -31,6 +33,7 @@ impl Failure {
         Self {
             code: WRONG_USAGE,
             message: message.into(),
+            is_said: false,
             list: None,
             fields: Vec::new(),
         }
@@ -60,8 +63,16 @@ impl Failure {
     /// A person ended a question. The question has already said so.
     pub fn cancelled() -> Self {
         Self {
+            is_said: true,
+            ..Self::interrupted(CANCELLED)
+        }
+    }
+
+    /// Ctrl-C ended the command before it did anything.
+    pub fn interrupted(message: impl Into<String>) -> Self {
+        Self {
             code: INTERRUPTED,
-            ..Self::usage(CANCELLED)
+            ..Self::usage(message)
         }
     }
 
@@ -108,7 +119,7 @@ impl Failure {
             ];
             fields.extend(self.fields);
             print(&object(&fields));
-        } else if self.code != INTERRUPTED {
+        } else if !self.is_said {
             if let Some(list) = self.list {
                 print_error(&list);
             }

@@ -12,18 +12,19 @@ supported chip is the ESP32, revision 3.0 or newer.
 
 | Folder | Contents |
 |---|---|
-| `crates/` | The operating system, independent of the processor: the `auris` package that programs use, kernel, async tasks, Bluetooth, boot logic, updates, settings, supervisor, crash records |
+| `crates/` | The operating system, independent of the processor: the `auris` package that programs use, kernel, async tasks, Bluetooth, boot logic, updates, settings, supervisor, crash records, the rules of the power service, of sleep and of the time of day |
 | `ports/` | What each chip needs: register access, start-up code, thread switching, bootloader, and the [Bluetooth radio](ports/esp32/radio/ORIGIN.md) |
 | `targets/` | Supported chips and modules: processor, flash size, minimum revision |
 | `boards/` | Supported boards: the wiring around one target, in [this format](docs/board-files.md) |
-| `tools/` | Programs for your computer: the `auris` command, the checks of board files, and the image packer |
-| `drivers/` | Drivers for buttons, lights, a distance sensor and a voltage. They work on any chip |
-| `examples/` | Example and test programs that run on a board |
+| `tools/` | Programs for your computer: the `auris` command, the checks of board files, the C compiler for packages, and the image packer |
+| `crates/device/` | One interface for each kind of device, for programs and drivers. Lights and light sensors are the first |
+| `drivers/` | Drivers for buttons, lights, a distance sensor, a temperature sensor and a voltage. They work on any chip |
+| `examples/` | Example and test programs that run on a board, an example of a package with a [driver in C](docs/c-drivers.md), and [two drivers for light sensors](docs/packages.md#two-light-sensors-that-stand-alone) that are made for a registry |
 | `scripts/` | Setup, checks, benchmarks, running an example, and the install scripts and release of `auris` |
 | `npm/` | The npm package that starts `auris` |
 | `benchmarks/` | Stored measurements, with build ID and settings |
 | `apps/docs/` | The [documentation site](apps/docs/README.md). To read it: `cd apps/docs && bun install && bun run dev` |
-| `docs/` | The [roadmap](docs/roadmap.md) as a checklist, board files, the wiring of the test bench, the build report, how branches work, how a [release](docs/releasing.md) is made, the memory of the ESP32, and [how settings are stored](docs/storage.md) |
+| `docs/` | The [roadmap](docs/roadmap.md) as a checklist, board files, [packages](docs/packages.md), [power](docs/power.md), the wiring of the test bench, the build report, how branches work, how a [release](docs/releasing.md) is made, how every computer makes the [same image](docs/same-image.md), the memory of the ESP32, and [how settings are stored](docs/storage.md) |
 | `proposals/` | Plans. The one for Nano and Lite also has its results |
 | `brand/` | Logo, icons, color tokens and guidelines: a v1.0 proposal, not yet approved |
 
@@ -34,7 +35,12 @@ scripts/run.sh hello 10                               # run an example; overwrit
 scripts/run.sh kernel-test 60 "kernel tests done"     # test the kernel on the board
 scripts/run.sh chip-test 30 "chip tests done"         # test timer, interrupts, pins and random numbers on the board
 scripts/run.sh board-test 20 "board tests done"        # test the pins, bus and ADC of a generated board module
+scripts/run.sh spi-test 30 "spi tests done"            # test SPI, with nothing wired to its pins
+scripts/run.sh io-test 120 "io tests done"              # test all peripherals at once, with nothing wired
+scripts/run.sh radio-io-test 480 "radio io tests done"  # test them beside the radio, and what it loses
+scripts/run.sh panic-test 40 "panic tests done"         # panic with PWM on, and see that it stays off through the restart
 scripts/run.sh onboard 120 "onboard: button ok"        # the button and the light on the board; you press BOOT
+scripts/run.sh power 20 "power ready"                 # battery or mains, and whether there is enough
 scripts/run.sh bench 120 "bench: ok"                  # the test bench: buttons, lights, distance and voltage
 HOST=chip_test.py scripts/run.sh chip-test 120        # also serial input, and the clock against your computer's
 scripts/run.sh bus-test 60 "bus tests done"           # test I2C and the ADC, with nothing wired to the board
@@ -51,16 +57,20 @@ scripts/signed_start_board.sh                         # turn signed start on and
 scripts/run.sh supervisor-test 60 "supervisor tests done"  # stop checking in and hang on purpose; restarts three times
 scripts/run.sh trial-test 180 "trial tests done"      # the self-test after an update, and the security epoch
 scripts/run.sh callback-test 30 "callback-test: ok"   # test what the radio driver does for the closed library
+scripts/run.sh c-driver-test 20 "c driver tests done" # test a driver in C with a simulated sensor
 scripts/run.sh async-test 60 "async-test: ok"         # test async tasks, and the Bluetooth host without the radio
 scripts/run.sh radio-start 60 "radio-start: ok"       # start the Bluetooth controller
 scripts/run.sh bluetooth 7200 "bluetooth: ok"         # a device for a phone; ends after 1 hour of one connection
 scripts/benchmark.sh                                  # measure the kernel and store the results
 scripts/stress.sh minute                              # stress the kernel for a minute, then test the test
 scripts/stress.sh 86400                               # the same for 24 hours; the board is taken all that time
+scripts/same_image_test.sh                            # build twice in unlike folders, and compare the images
 scripts/setup.sh emulator                             # optional: get Espressif's emulator
 scripts/signed_start_test.sh                          # signed start and the chip's secure boot there, never on a board
 scripts/emulator.sh kernel-test 60 "kernel tests done"  # run an example there, without a board
 scripts/update_test.sh emulator                       # the updates over the cable, there
+scripts/shell_test.sh emulator                        # the shell on the device, with auris shell, there
+scripts/log_test.sh emulator                          # the compact log, with auris monitor, there
 scripts/recovery_test.sh emulator                     # the recovery over the cable, there, also after an end in the middle
 ```
 
@@ -132,7 +142,8 @@ stand-in, such as the key that saves and an adapter that is unplugged.
 If something does not work, `auris doctor` checks the compilers, the linker, espflash and, inside
 a project, its settings and its Auris, and says how to fix what is wrong. With `--port` it also
 checks the board, which restarts it. It installs nothing, and works outside a project too.
-`auris setup` installs what is missing, and `auris setup --dry-run` only shows it.
+`auris setup` installs what is missing, and `auris setup --dry-run` only shows it. It never replaces a toolchain that is
+there. `auris tools list` shows [every version](apps/docs/content/docs/cli/tools.md) on the computer.
 
 macOS on Apple silicon is the only system where all this was tried. On Linux and on Windows x64,
 `setup`, `new`, `build` and `doctor` work on GitHub's computers. Nobody has used a board there yet, and on
@@ -153,6 +164,10 @@ Most of these commands need no board, and those about board files no compiler ei
 | `auris inspect pins` | Shows which pins are used and which are free |
 | `auris inspect memory` | Builds, and shows what takes the memory |
 | `auris inspect crashes` | Reads the crash records from the board, which has to be connected, and restarts it |
+| `auris inspect tasks` | Asks the running program for its threads, how deep their stacks went and, with the feature `task-times`, their processor time |
+| `auris inspect power` | Asks the running device how it sleeps, what keeps it awake, and its time, and when it sleeps by itself. The program needs the shell |
+| `auris time set` | Gives the running device the time of this computer. `auris flash`, `auris monitor` and `auris shell` do that by themselves |
+| `auris time zone <place>` | Prints the line of a time zone for `auris.toml` |
 | `auris explain <what>` | Says what a code such as HW-001 means, or builds and says why a package, a driver or a device's code is in the program |
 
 After an update of this folder, build the `auris` command again.

@@ -1,0 +1,11 @@
+# Pin 33 can be an output.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[devices.fan]
+driver = "auris-pwm"
+bind = { output = 33 }
+frequency_hz = 25000

@@ -99,6 +99,9 @@ pub enum Error {
     EmptyRead,
     /// The controller reported the end, but bytes are missing.
     Incomplete,
+    /// Somebody else has the controller, with other pins or another speed. Nothing was sent. Only a
+    /// bus that threads share says this. [`I2c::new`] says [`ConfigError::InUse`].
+    InUse,
 }
 
 impl embedded_hal::i2c::Error for Error {
@@ -108,9 +111,11 @@ impl embedded_hal::i2c::Error for Error {
             Error::Refused => ErrorKind::NoAcknowledge(NoAcknowledgeSource::Data),
             Error::ArbitrationLost => ErrorKind::ArbitrationLoss,
             Error::ClockStuck | Error::DataStuck => ErrorKind::Bus,
-            Error::Timeout | Error::Address | Error::EmptyRead | Error::Incomplete => {
-                ErrorKind::Other
-            }
+            Error::Timeout
+            | Error::Address
+            | Error::EmptyRead
+            | Error::Incomplete
+            | Error::InUse => ErrorKind::Other,
         }
     }
 }

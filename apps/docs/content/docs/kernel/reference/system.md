@@ -24,6 +24,12 @@ The package `auris` starts the kernel and answers for the chip, so a program doe
 
 ::api crates/kernel/src/window.rs FlashWindow
 
+::api crates/kernel/src/times.rs processor_time
+- processor_time: Only with the feature `times` of `auris-kernel`. With the package `auris`, [`auris inspect tasks`](../../cli/tasks.md) shows it.
+
+::api crates/kernel/src/times.rs slept
+- slept: Only with the feature `times`. It is for a port that sleeps in a thread and not in the idle thread.
+
 ::api crates/kernel/src/lib.rs NAME
 - NAME: The name of the system, for the first line that it prints.
 

@@ -1,0 +1,8 @@
+schema = 1
+
+[app]
+profile = "micro"
+board = "../power/boards/power.toml"
+
+[services.power]
+source = "mains"

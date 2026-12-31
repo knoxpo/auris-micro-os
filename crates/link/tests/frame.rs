@@ -1,6 +1,6 @@
 //! Frames, and everything that is none.
 
-use auris_ota_link::{Reason, Receiver, Reply, Request, State, encode, room};
+use auris_link::{Receiver, encode, room};
 
 fn frame(number: u16, message: &[u8]) -> Vec<u8> {
     let mut buffer = vec![0xEE; room(message.len())];
@@ -31,17 +31,22 @@ fn noise(seed: u32) -> impl Iterator<Item = u8> {
     })
 }
 
+/// Zeros, no zeros, noise and a pattern.
+fn some_message(kind: u8, length: usize) -> Vec<u8> {
+    match kind {
+        0 => vec![0; length],
+        1 => vec![0xFF; length],
+        2 => noise(length as u32 + 1).take(length).collect(),
+        _ => (0..length).map(|i| (i % 254) as u8).collect(),
+    }
+}
+
 /// COBS has special cases around 254 bytes, with and without zeros.
 #[test]
 fn every_length_comes_back() {
     for length in 0..1100 {
         for kind in 0..4 {
-            let message: Vec<u8> = match kind {
-                0 => vec![0; length],
-                1 => vec![0xFF; length],
-                2 => noise(length as u32 + 1).take(length).collect(),
-                _ => (0..length).map(|i| (i % 254) as u8).collect(),
-            };
+            let message = some_message(kind, length);
             let bytes = frame(length as u16, &message);
             assert!(bytes.len() <= room(length));
             let (ends, inside) = (
@@ -87,40 +92,6 @@ fn another_version_of_the_format_is_ignored() {
         assert!(!content.contains(&0));
         let bytes = [&[0, content.len() as u8 + 1][..], &content, &[0]].concat();
         assert_eq!(read(&mut Receiver::<64>::new(), &bytes).len(), frames);
-    }
-}
-
-#[test]
-fn every_refusal_has_its_own_reason() {
-    use auris_ota::{Error, NotReady, Refusal};
-    type Any = Error<()>;
-    let refused = |refusal| Reason::from(Any::Refused(refusal));
-    let not_ready = |why| refused(Refusal::NotReady(why));
-    let reasons = [
-        refused(Refusal::NoUpdates),
-        refused(Refusal::Manifest),
-        refused(Refusal::Signature),
-        refused(Refusal::Product),
-        refused(Refusal::BoardRevision),
-        refused(Refusal::Target),
-        refused(Refusal::Size),
-        refused(Refusal::SameVersion),
-        refused(Refusal::OlderVersion),
-        refused(Refusal::OlderEpoch),
-        refused(Refusal::Bootloader),
-        refused(Refusal::FlashLayout),
-        not_ready(NotReady::Busy),
-        not_ready(NotReady::Power),
-        not_ready(NotReady::OutputActive),
-        Any::Boot(auris_boot::Error::NotConfirmed).into(),
-        Any::Boot(auris_boot::Error::Flash(())).into(),
-        Any::Length.into(),
-        Any::WrongImage.into(),
-        Reason::NoOffer,
-    ];
-    // In the order of the table in the docs.
-    for (i, reason) in reasons.into_iter().enumerate() {
-        assert_eq!(reason as usize, i + 1, "{reason:?}");
     }
 }
 
@@ -171,73 +142,26 @@ fn noise_is_never_a_frame() {
     }
 }
 
+/// Each `auris` has to understand each program, so no byte of a frame may ever change. The numbers here
+/// were taken before this package existed.
 #[test]
-fn messages_come_back() {
-    let signature = [3; 64];
-    let mut buffer = [0; 5000];
-    let part = [9; 4096];
-    for request in [
-        Request::Hello,
-        Request::Offer {
-            signature: &signature,
-            manifest: b"manifest",
-        },
-        Request::Part {
-            release: 1,
-            offset: 0x0102_0304,
-            data: &part,
-        },
-        Request::Finish { release: u32::MAX },
-    ] {
-        let bytes = encode(&mut buffer, request.kind(), 5, |to| request.write(to)).unwrap();
-        let mut receiver = Receiver::<5000>::new();
-        let (last, start) = bytes.split_last().unwrap();
-        assert!(start.iter().all(|&b| receiver.take(b).is_none()));
-        let frame = receiver.take(*last).unwrap();
-        assert_eq!(Request::read(&frame), Some(request));
-        assert_eq!(Reply::read(&frame), None);
-    }
-    let reply = Reply::Status {
-        version: [1, 2, 65535],
-        state: State::OnTrial,
-        product: "lamp",
-    };
-    let bytes = encode(&mut buffer, reply.kind(), 5, |to| reply.write(to)).unwrap();
-    // As the tables in the source and in the docs say it.
-    assert_eq!(bytes[..8], [0, 4, 1, 129, 5, 2, 1, 2]);
-}
-
-/// Every other length of a message is refused, and so are unknown kinds.
-#[test]
-fn only_whole_messages_count() {
-    let good = |kind: u8, length: usize| match kind {
-        1 => length == 0,
-        2 => (64..=64 + 256).contains(&length),
-        3 => (9..=8 + 4096).contains(&length),
-        4 | 131 => length == 4,
-        129 => (7..=39).contains(&length),
-        130 => length == 10,
-        132 => length == 1,
-        _ => false,
-    };
-    let mut buffer = [0; 4500];
-    let mut receiver = Receiver::<4500>::new();
-    for kind in 0..=255 {
-        for length in (0..400).chain([4103, 4104, 4105]) {
-            // For a state and a reason, 1 is a known number. A product is text.
-            let bytes = encode(&mut buffer, kind, 0, |to| {
-                for i in 0..length {
-                    to.put(&[if kind == 129 && i > 6 { b'a' } else { 1 }]);
-                }
-            })
-            .unwrap();
-            let mut read = false;
-            for &byte in bytes {
-                if let Some(frame) = receiver.take(byte) {
-                    read = Request::read(&frame).is_some() || Reply::read(&frame).is_some();
-                }
-            }
-            assert_eq!(read, good(kind, length), "kind {kind}, {length} bytes");
+fn the_bytes_of_a_frame_never_change() {
+    let mut buffer = [0; 40];
+    let empty = encode(&mut buffer, 1, 7, |_| ()).unwrap();
+    assert_eq!(empty, [0, 4, 1, 1, 7, 5, 137, 68, 123, 215, 0]);
+    let zeros = encode(&mut buffer, 4, 0x0102, |to| to.put(&[9, 0, 0, 8])).unwrap();
+    assert_eq!(zeros, [0, 6, 1, 4, 2, 1, 9, 1, 6, 8, 231, 180, 188, 94, 0]);
+    let mut all = Vec::new();
+    for length in 0..1100 {
+        for kind in 0..4 {
+            let message = some_message(kind, length);
+            let mut buffer = vec![0xEE; room(length)];
+            let bytes = encode(&mut buffer, kind, length as u16, |to| to.put(&message));
+            all.extend(bytes.unwrap());
         }
     }
+    assert_eq!(
+        (all.len(), auris_boot::crc32(&all)),
+        (2_469_165, 0x1FB3_EC93)
+    );
 }

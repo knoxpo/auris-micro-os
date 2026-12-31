@@ -2,6 +2,9 @@
 //! to run it in.
 #![allow(dead_code)]
 
+pub mod computer;
+pub mod registry;
+
 use std::{
     fs::File,
     io::{Read, Write},
@@ -20,6 +23,17 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Says that it is the GCC that Auris needs, and does nothing else.
+pub const GCC: &str = "[ \"$1\" != --version ] || echo 'xtensa-esp-elf-gcc (crosstool-NG esp-16.1.0_20260609) 16.1.0'";
+
+/// Writes a script that can run.
+pub fn program(file: &Path, text: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, format!("#!/bin/sh\n{text}\n")).unwrap();
+    std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
 /// `auris`, which finds no board, no tools and no settings of this computer.
 pub fn auris(folder: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_auris"));
@@ -29,11 +43,14 @@ pub fn auris(folder: &Path) -> Command {
         ("AURIS_HOME", "no-auris"),
         ("HOME", "no-home"),
         ("CARGO_HOME", "no-cargo"),
+        ("RUSTUP_HOME", "no-rustup"),
     ] {
         command.env(name, Path::new(env!("CARGO_TARGET_TMPDIR")).join(value));
     }
     for name in [
         "AURIS_PORT",
+        "AURIS_ESP32_COMPILER",
+        "AURIS_ESPFLASH",
         "AURIS_NO_INPUT",
         "CI",
         "NO_COLOR",
@@ -124,6 +141,8 @@ pub struct Terminal {
     keyboard: File,
     /// Nobody reads the output any more.
     closed: Arc<AtomicBool>,
+    /// The program has ended, so what is there now is all of its output.
+    ended: Arc<AtomicBool>,
     child: Child,
     output: Receiver<Vec<u8>>,
     pub screen: Screen,
@@ -163,14 +182,21 @@ impl Terminal {
             })
         };
         let child = command.spawn().unwrap();
-        drop((command, theirs, making));
+        drop((command, making));
         let mut reader = ours.try_clone().unwrap();
         let (sender, output) = channel();
         let closed = Arc::new(AtomicBool::new(false));
         let is_closed = closed.clone();
+        let ended = Arc::new(AtomicBool::new(false));
+        let has_ended = ended.clone();
         thread::spawn(move || {
+            // Once the last program has closed its end, macOS drops what nobody has read within
+            // about a second. On a busy computer, that is too short. So this end stays open.
+            let _theirs = theirs;
             let mut bytes = [0; 4096];
             while !is_closed.load(Ordering::Relaxed) {
+                // Asked before looking for output, so that none can arrive in between.
+                let last = has_ended.load(Ordering::Acquire);
                 let mut file = libc::pollfd {
                     fd: reader.as_raw_fd(),
                     events: libc::POLLIN,
@@ -178,6 +204,9 @@ impl Terminal {
                 };
                 // SAFETY: the file is open, and the call only changes `file`.
                 if unsafe { libc::poll(&mut file, 1, 50) } == 0 {
+                    if last {
+                        break;
+                    }
                     continue;
                 }
                 let Ok(count @ 1..) = reader.read(&mut bytes) else {
@@ -191,6 +220,7 @@ impl Terminal {
         Self {
             keyboard: ours,
             closed,
+            ended,
             child,
             output,
             screen: Screen::new(rows.into(), columns.into()),
@@ -232,12 +262,21 @@ impl Terminal {
 
     #[track_caller]
     pub fn status(&mut self) -> ExitStatus {
+        let limit = Duration::from_secs(20);
+        let mut end = Instant::now() + limit;
         loop {
-            match self.output.recv_timeout(Duration::from_secs(20)) {
-                Ok(bytes) => self.screen.show(&bytes),
+            if self.child.try_wait().unwrap().is_some() {
+                self.ended.store(true, Ordering::Release);
+            }
+            match self.output.recv_timeout(Duration::from_millis(10)) {
+                Ok(bytes) => {
+                    self.screen.show(&bytes);
+                    end = Instant::now() + limit;
+                }
                 Err(RecvTimeoutError::Disconnected) => break,
+                Err(RecvTimeoutError::Timeout) if Instant::now() < end => {}
                 Err(RecvTimeoutError::Timeout) => {
-                    self.child.kill().unwrap();
+                    let _ = self.child.kill();
                     panic!("it does not end:\n{}", self.screen.text());
                 }
             }

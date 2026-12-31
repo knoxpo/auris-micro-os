@@ -2,8 +2,9 @@
 //! from this one table.
 
 use crate::{
-    IS_RELEASE, build, completion, crashes, doctor, explain, flash, inspect, monitor, new, ota,
-    output::Failure, recover, setup, start_key, wiring,
+    IS_RELEASE, add, build, clock, completion, crashes, doctor, explain, flash, inspect,
+    marketplace, monitor, new, ota, output::Failure, publish, recover, setup, shell, start_key,
+    testing, tools, wiring,
 };
 
 pub struct Command {
@@ -37,6 +38,11 @@ const LOCKED: Flag = flag(
     "",
     "fail if Cargo.lock would change. For automatic builds",
 );
+const RELEASE: Flag = flag(
+    "--release",
+    "",
+    "make a release. auris.toml says what it does with a shell: signed or off",
+);
 const PORT: Flag = flag(
     "--port",
     "<PORT>",
@@ -58,15 +64,37 @@ const SAVE: Flag = flag(
     "<FILE>",
     "write the output to a new file too, without colours and control codes",
 );
+const LIMIT: Flag = flag(
+    "--seconds",
+    "<N>",
+    "wait this long for the last line of each file. Without it, 60",
+);
+const LOG_TEXTS: Flag = flag(
+    "--log-texts",
+    "<PATH>",
+    "file or folder with the texts of log messages, if not in this project",
+);
 
 /// The first word of the commands that have two, and what they are about.
-pub const GROUPS: [(&str, &str); 3] = [
+pub const GROUPS: [(&str, &str); 6] = [
     ("board", "Check a board file, or start a new one"),
     (
         "inspect",
-        "Show the pins, the memory or the crashes of a project",
+        "Show the pins, the memory, the crashes, the threads or the sleep of a project",
+    ),
+    (
+        "marketplace",
+        "Add, list or remove the package repositories of other people or your own",
     ),
     ("ota", "Sign an update and send it, or recover a device"),
+    (
+        "tools",
+        "Show, choose or remove versions of the compiler and espflash",
+    ),
+    (
+        "time",
+        "Set the time of a device, or find the line of a time zone",
+    ),
 ];
 
 pub const COMMANDS: &[Command] = &[
@@ -118,7 +146,7 @@ Compiles the project in the current folder and its bootloader, checks them, and 
 target/auris/flash.bin, which holds the start of flash with both. It reports how much flash
 and memory they take, what is in the program and why, and also writes that to
 target/auris/report.json.",
-        options: &[LOCKED],
+        options: &[RELEASE, LOCKED],
         example: "auris build --locked",
         run: build::run,
     },
@@ -139,6 +167,7 @@ project. Without --signed-start, it stays on or off as it is on the board.",
                 "<on|off>",
                 "turn signed start on or off. On needs a key from `auris start-key`",
             ),
+            RELEASE,
             flag("--no-build", "", "write the result of the last build"),
             flag(
                 "--dry-run",
@@ -148,10 +177,11 @@ project. Without --signed-start, it stays on or off as it is on the board.",
             flag(
                 "--monitor",
                 "",
-                "then show the output. Also takes --seconds, --until, --screen, --save",
+                "then show the output. Also takes --seconds, --until, --screen, --save\nand --log-texts",
             ),
             SCREEN,
             SAVE,
+            LOG_TEXTS,
             SECONDS,
             UNTIL,
             LOCKED,
@@ -165,17 +195,94 @@ project. Without --signed-start, it stays on or off as it is on the board.",
         word: "",
         details: "\
 Restarts the board and shows its output until you press Ctrl-C. With --screen, it fills the
-window, waits for a board that is unplugged, and connects again.",
+window, waits for a board that is unplugged, and connects again.
+
+Log messages of `auris::log` get their texts from the last builds of the project in this folder.",
         options: &[
             PORT,
             SCREEN,
             SAVE,
+            LOG_TEXTS,
             flag("--no-reset", "", "do not restart the board"),
             SECONDS,
             UNTIL,
         ],
         example: "auris monitor --until \"hello, running for\" --seconds 10",
         run: monitor::run,
+    },
+    Command {
+        name: "test",
+        about: "Run the tests of the project on the board or in the emulator",
+        word: "<name>",
+        details:
+            "\
+Each file in tests/ is a whole program with `auris::test`, and needs [[test]] with harness = false
+in Cargo.toml. It builds each, writes it to the board, restarts it and reads its lines, one after
+another in the order of their names. With <name>, only that one.
+
+It writes over the program on the board, and may use the data that the project stores there.
+`auris flash` puts the program back. A test fails if a check failed, a line was lost, the program
+panicked or restarted without saying so, the last line did not come in time, or there was no check.",
+        options: &[
+            PORT,
+            flag(
+                "--emulator",
+                "",
+                "run in Espressif's emulator, without a board.\nA pass there is not one of the hardware. `auris setup emulator` installs it",
+            ),
+            LIMIT,
+            LOCKED,
+        ],
+        example: "auris test queue",
+        run: testing::test,
+    },
+    Command {
+        name: "bench",
+        about: "Measure on the board, and store the results",
+        word: "<name>",
+        details: "\
+Each file in benches/ is a whole program with `auris::bench`, and needs [[bench]] with
+harness = false in Cargo.toml. It builds each, writes it to the board, restarts it and reads its
+lines. With <name>, only that one. The results go into benchmarks/ in the project, with the Git ID
+of the project, the compiler, the release profile, the board file and the size of the program.
+
+It writes over the program on the board, and may use the data that the project stores there.
+`auris flash` puts the program back.",
+        options: &[PORT, LIMIT, LOCKED],
+        example: "auris bench clock",
+        run: testing::bench,
+    },
+    Command {
+        name: "shell",
+        about: "Type commands to the program that runs on the board",
+        word: "<command>",
+        details: "\
+Asks the running device, without a restart: which threads there are, how much of their stacks
+they used, what the last crashes left. The program needs the feature `shell` of Auris, and can
+bring commands of its own.
+With <command>, in quotes if it has several words, it runs only that one. Then the exit code is
+0 if it worked, 1 if the device says no, 2 for a command or arguments that do not exist, and 3
+if no shell answers, the time is over, or nobody knows if the command ran.",
+        options: &[
+            PORT,
+            flag(
+                "--app",
+                "<NAME>",
+                "only this app: its commands, without its name, and what it prints",
+            ),
+            flag(
+                "--timeout",
+                "<N>",
+                "wait this many seconds for the end of <command>, and not 60",
+            ),
+            flag(
+                "--key",
+                "<FILE>",
+                "signs for the shell of a release, and not ~/.auris/keys/<program>-shell.key",
+            ),
+        ],
+        example: "auris shell \"priority 1 5\"",
+        run: shell::run,
     },
     Command {
         name: "board check",
@@ -242,6 +349,51 @@ on trial, that ends the trial, and the old version comes back.",
         options: &[PORT],
         example: "auris inspect crashes",
         run: crashes::run,
+    },
+    Command {
+        name: "inspect tasks",
+        about: "Show the threads of the running program, their stacks and processor time",
+        word: "",
+        details: "\
+Asks the program that runs on the board: its threads, their priorities, what each does now and how
+deep its stack went. With the feature `task-times` of `auris`, also how much processor time each has
+had since the start. It changes nothing. The program needs the feature `shell` of Auris, or
+`task-times`, which brings it. A release answers only the owner of a key.
+
+A device in deep sleep does not answer. Then this command ends with exit code 3.",
+        options: &[
+            PORT,
+            flag(
+                "--key",
+                "<FILE>",
+                "signs for the shell of a release, and not ~/.auris/keys/<program>-shell.key",
+            ),
+        ],
+        example: "auris inspect tasks",
+        run: shell::tasks,
+    },
+    Command {
+        name: "inspect power",
+        about: "Show how the device sleeps, and what keeps it awake",
+        word: "",
+        details: "\
+Asks the program that runs on the board: how it sleeps, how long it slept, what woke it, how
+late a deadline was at most, and which wake locks are held. With `[services.clock]` it also shows
+the time, and the device gets that of this computer. It changes nothing else. The program needs the
+feature `shell` of Auris. The question itself keeps the device awake for 30 seconds. A release
+answers only the owner of a key, and gets no time from this command.
+
+A device in deep sleep does not answer. Then this command ends with exit code 3.",
+        options: &[
+            PORT,
+            flag(
+                "--key",
+                "<FILE>",
+                "signs for the shell of a release, and not ~/.auris/keys/<program>-shell.key",
+            ),
+        ],
+        example: "auris inspect power",
+        run: shell::power,
     },
     Command {
         name: "ota key",
@@ -340,6 +492,7 @@ writes only slot A, checks the SHA-256, and starts the program. It cannot check 
 anybody with the cable can do this. After a break, the same command goes on where it stopped.",
         options: &[
             PORT,
+            RELEASE,
             flag("--no-build", "", "send the result of the last build"),
             LOCKED,
         ],
@@ -361,6 +514,38 @@ off. Needs the program openssl. No key is ever overwritten.",
         run: start_key::run,
     },
     Command {
+        name: "time set",
+        about: "Give the device the time of this computer",
+        word: "",
+        details: "\
+Sends the time to the program that runs on the board, without a restart, and shows what the device
+did with it. `auris flash`, `auris monitor` and `auris shell` do this by themselves, so it is only
+for a device that runs already. The program needs `[services.clock]` in auris.toml, and the shell or
+a thread that calls `clock::over_cable`. A release takes the time only with this command, only
+in its shell, and only from the owner of a key.",
+        options: &[
+            PORT,
+            flag(
+                "--key",
+                "<FILE>",
+                "signs for the shell of a release, and not ~/.auris/keys/<program>-shell.key",
+            ),
+        ],
+        example: "auris time set",
+        run: clock::set,
+    },
+    Command {
+        name: "time zone",
+        about: "Print the time zone line for auris.toml",
+        word: "<place>",
+        details: "\
+Prints the line for a place such as Europe/Berlin, with its rule for summer time, from the database
+of this computer. Without <place>, it takes the time zone of this computer. It changes no file.",
+        options: &[],
+        example: "auris time zone Asia/Kolkata",
+        run: clock::zone,
+    },
+    Command {
         name: "explain",
         about: "Say why something is in the program, or what a code means",
         word: "<what>",
@@ -373,13 +558,119 @@ says whether it is in the program, why, and what it takes.",
         run: explain::run,
     },
     Command {
-        name: "setup",
-        about: "Install the compiler and tools for the ESP32",
+        name: "add",
+        about: "Add a package to the project, after showing what it brings",
+        word: "<package>",
+        details: "\
+Looks at a package in a copy of the project first: where it and every other new package come from,
+whether they fit the project, and which of them run code on this computer when they are built.
+Then it asks. Before a yes, nothing of them runs and the project does not change. <package> is a
+name, or a name with a version, such as acme-pressure@1.2. Without a terminal it does not ask, and
+adds only packages that run no code, unless --allow-build-scripts is there, and that bring no new
+address into the project, unless --allow-addresses is there. A name with the prefix of a marketplace
+is taken from there, and any other one from crates.io.",
+        options: &[
+            flag("--registry", "<NAME>", publish::REGISTRY_HELP),
+            flag(
+                "--git",
+                "<URL>",
+                "take it from this Git repository. --tag or --rev fixes the version",
+            ),
+            flag("--tag", "<TAG>", "the tag in the Git repository"),
+            flag("--rev", "<COMMIT>", "the commit in the Git repository"),
+            flag("--path", "<DIR>", "take it from this folder"),
+            flag("--features", "<LIST>", "features to turn on, such as a,b"),
+            flag(
+                "--no-default-features",
+                "",
+                "without the features that are on by default",
+            ),
+            flag(
+                "--allow-build-scripts",
+                "",
+                "add it without asking, even if packages run code on this computer",
+            ),
+            flag(
+                "--allow-addresses",
+                "",
+                "add it without asking, even from a new address",
+            ),
+        ],
+        example: "auris add acme-pressure",
+        run: add::run,
+    },
+    Command {
+        name: "publish",
+        about: "Put a package into a marketplace of yours",
         word: "",
         details: "\
+Checks the package in the current folder, packs it with Cargo, which also builds the packed copy,
+and adds it to the clone of a marketplace on this computer, in one commit there. publish in its
+Cargo.toml names the marketplace. It pulls the clone first. It never pushes, but shows the command
+for it. A version is never replaced. If something fails, the package is not added, and only what was
+pulled stays.",
+        options: &[],
+        example: "auris publish",
+        run: publish::run,
+    },
+    Command {
+        name: "marketplace add",
+        about: "Add a package repository of GitHub",
+        word: "<owner/repo>",
+        details: "\
+Clones the repository with your own git, checks what marketplace.toml says, shows it, and asks.
+From then on, names with its prefix are taken from there. It runs nothing of its packages. For a
+private one, it writes two [source] tables into the settings of Cargo, so that Cargo reads the
+clone.",
+        options: &[
+            flag("--yes", "", "add it without asking"),
+            flag(
+                "--allow-other-address",
+                "",
+                "also if its address is outside the repository",
+            ),
+        ],
+        example: "auris marketplace add acme/auris-packages",
+        run: marketplace::add,
+    },
+    Command {
+        name: "marketplace list",
+        about: "Show the marketplaces on this computer",
+        word: "",
+        details: "Shows every marketplace, with its prefix and address. The official one is built in.",
+        options: &[],
+        example: "auris marketplace list",
+        run: marketplace::list,
+    },
+    Command {
+        name: "marketplace remove",
+        about: "Take a marketplace out",
+        word: "<owner/repo>",
+        details: "\
+Deletes what Auris knows of an added marketplace: its entry, its clone, and for a private one the
+two tables in the settings of Cargo. Projects and their Cargo.lock stay as they are.",
+        options: &[flag(
+            "--discard",
+            "",
+            "also if the clone has commits or changes that are not pushed, which are lost",
+        )],
+        example: "auris marketplace remove acme/auris-packages",
+        run: marketplace::remove,
+    },
+    Command {
+        name: "setup",
+        about: "Install the compiler and tools for the ESP32",
+        word: "<tool@version>",
+        details: "\
 Installs what `build` and `flash` need: Espressif's Rust compiler with its linker, and espflash.
-Everything goes to your home folder, and no password is needed. It shows what is missing and
-how big it is, and installs nothing without a yes. Safe to run again.",
+In a project, these are the versions that the project uses here. Everything goes to your home
+folder, and no password is needed. It shows what is missing and how big it is, and installs
+nothing without a yes. Each version gets its own folder, and no toolchain that is there already is
+replaced. With <tool@version>, such as esp32-compiler@1.100.0.0 or espflash@4.7.0, it installs only
+that, beside the others, and no project uses it because of that. Safe to run again.
+
+`auris setup emulator` installs Espressif's emulator for `auris test --emulator`, on a Mac with
+Apple silicon. It uses libraries from Homebrew, and none of them is installed.",
         options: &[
             flag("--yes", "", "install without asking"),
             flag("--dry-run", "", "only show what would be installed"),
@@ -401,6 +692,59 @@ its Auris. Every problem comes with its fix. Changes nothing.",
         )],
         example: "auris doctor",
         run: doctor::run,
+    },
+    Command {
+        name: "tools list",
+        about: "Show the versions on this computer, and which one counts here",
+        word: "",
+        details: "\
+Shows every ESP32 compiler and espflash on this computer: its version, how much room it takes,
+where it is, and whether Auris installed it. A * is at those that count in the current folder.
+Below, it says what counts here and who decided that: the environment, this computer, the project
+or the Auris release.",
+        options: &[],
+        example: "auris tools list",
+        run: tools::list,
+    },
+    Command {
+        name: "tools use",
+        about: "Choose the version of a tool for this project or this computer",
+        word: "<tool@version>",
+        details: "\
+Chooses a version for this project, only on this computer. It is stored in ~/.auris/tools.toml and
+not in Git, and every build shows it. The tools are esp32-compiler and espflash. After the @ comes a
+version, a path, or for the compiler the name of a toolchain in rustup, such as esp32-compiler@esp.
+A version that is missing is installed, after a yes.
+
+With --pin, it goes into the files of the project instead, for everybody. AURIS_ESP32_COMPILER and
+AURIS_ESPFLASH choose for one command, and win over everything else.",
+        options: &[
+            flag("--all", "", "for all projects on this computer"),
+            flag(
+                "--pin",
+                "",
+                "write the version into the project. Alone, those of the Auris release",
+            ),
+            flag(
+                "--reset",
+                "",
+                "end the choice of this computer. Takes only the name of the tool",
+            ),
+            flag("--yes", "", "install a missing version without asking"),
+        ],
+        example: "auris tools use esp32-compiler@esp",
+        run: tools::choose,
+    },
+    Command {
+        name: "tools remove",
+        about: "Delete a version that Auris installed",
+        word: "<tool@version>",
+        details: "\
+Deletes the folder of this version, after a yes, and its name in rustup. It never deletes a tool
+that Auris did not install, and none that this computer has chosen with `auris tools use`.",
+        options: &[flag("--yes", "", "delete it without asking")],
+        example: "auris tools remove esp32-compiler@1.100.0.0",
+        run: tools::remove,
     },
     Command {
         name: "completion",
@@ -757,7 +1101,7 @@ mod tests {
             ),
             (
                 "inspect --json",
-                "Use `auris inspect pins` or `auris inspect memory` or `auris inspect crashes`",
+                "Use `auris inspect pins` or `auris inspect memory` or `auris inspect crashes` or `auris inspect tasks` or `auris inspect power`",
             ),
             (
                 "board chek",

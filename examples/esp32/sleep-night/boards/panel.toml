@@ -1,0 +1,15 @@
+# An ESP32 DevKit V1 with a push button from pin 32 to ground.
+schema = 1
+
+[board]
+name = "Off at night"
+target = "esp32-wroom-32"
+usb_serial = "CP2102"
+
+# Wakes the device at night.
+[devices.button]
+driver = "auris-gpio-button"
+bind = { input = 32 }
+active_low = true
+pull = "up"
+wake = true

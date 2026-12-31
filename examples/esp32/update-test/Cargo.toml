@@ -17,6 +17,10 @@ failing = []
 old-epoch = []
 # One that prints without a pause.
 loud = []
+# One with the shell beside the updates, in the same thread.
+shell = ["auris/shell"]
+# Only for the emulator, which has no noise source. A chip ignores it.
+pretend-noise = ["dep:auris-chip-esp32", "auris-chip-esp32/pretend-noise"]
 
 [[bin]]
 name = "example-esp32-update-test"
@@ -25,3 +29,4 @@ bench = false
 
 [dependencies]
 auris = { workspace = true, features = ["esp32", "update"] }
+auris-chip-esp32 = { workspace = true, optional = true }

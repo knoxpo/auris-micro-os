@@ -12,7 +12,7 @@ A message has the file, the line, the code and the reason:
 boards/device.toml:10: HW-001: output of light has to drive GPIO34, which is only an input, so use another pin, such as GPIO4
 ```
 
-Mistakes in the format itself, such as an unknown setting, are refused too, but have no code.
+Mistakes in the format itself, such as an unknown setting, are refused too, but have no code. Neither has a pin that cannot do what [deep sleep](../sdk/sleep.md) needs.
 
 ## Refused
 
@@ -27,13 +27,14 @@ Mistakes in the format itself, such as an unknown setting, are refused too, but 
 | HW-007 | A binding that is missing or of the wrong kind, a pin that the module does not have, or an analog input on a pin without an ADC |
 | HW-008 | A driver, bus or profile that does not fit the target, or an address that the device cannot have |
 | HW-009 | Pull-up resistors that are too low or too high for the bus |
+| HW-010 | More PWM outputs, PWM frequencies or pulse inputs than the chip has |
 
 ## Only a warning
 
 | Code | Warns about |
 |---|---|
 | HW-101 | A pin that decides how the chip starts |
-| HW-102 | An input on a pin that chip fault 3.11 disturbs, on a board that uses the ADC |
+| HW-102 | An input on a pin that chip fault 3.11 disturbs, on a board that uses the ADC or with a signed shell in a release |
 | HW-103 | A bus without `pull_up_ohms` |
 
 Each check has one example that passes and one that fails, in the tests of `tools/board`.
@@ -47,6 +48,8 @@ An I2C bus needs a resistor from each of its two lines to 3.3 V. `pull_up_ohms` 
 | Up to 100 kHz | 1000 to 23,500 ohm |
 | Above | 1000 to 7000 ohm |
 
+A 1-Wire bus needs one from its line to 3.3 V, with 1000 to 5100 ohm.
+
 The limits are for a bus with 50 pF. Longer wires need lower values than the check asks for. The pull-ups inside the chip are about 45 kOhm, which is too weak.
 
 ## Pins of the ESP32-WROOM-32
@@ -58,11 +61,12 @@ The limits are for a bus with 50 pF. Longer wires need lower values than the che
 | 34, 35, 36 and 39 | Only inputs, without pulls |
 | 0, 2, 5, 12 and 15 | Decide how the chip starts |
 | 32 to 36 and 39 | ADC1 |
+| 4, 13, 14, 25 to 27, 32 to 36 and 39 | Can wake the chip from [deep sleep](../sdk/sleep.md#what-wakes-it). 0, 2, 12 and 15 could too, but are refused until that is tested, because they decide how the chip starts |
+| 4, 13, 14, 25 to 27, 32 and 33 | Can keep their level in deep sleep |
 | 0 to 31, and 32 to 39 | In each of these two groups, only one pin can use edge interrupts |
 
 ## Not checked yet
 
 - Whether a driver really uses an edge interrupt. HW-006 believes the setting `edge_interrupt`.
-- Whether `wake` works on the pin.
 - Whether the resistors are really there, and how long the wires are.
 - Whether the two resistors of a voltage keep the pin below 3.3 V, and whether a calibration belongs to this board.

@@ -1,0 +1,15 @@
+# The sensor is bound to its bus by name.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[buses.onewire1]
+type = "one-wire"
+bind = { data = 4 }
+pull_up_ohms = 4700
+
+[devices.room]
+driver = "auris-ds18b20"
+bind = { bus = "onewire1" }

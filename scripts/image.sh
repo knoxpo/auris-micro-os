@@ -9,10 +9,7 @@ choose_layout
 [ "$layout" != nano ] || { echo "Nano has one slot, so it cannot show an update that goes back" >&2; exit 2; }
 out=target/flash
 mkdir -p "$out"
-build() {
-  cargo +esp build --locked --release --target xtensa-esp32-none-elf -Zbuild-std=core,alloc \
-    --target-dir target/esp32 -p auris-bootloader-esp32 $layout_args "$@"
-}
+build() { build_esp32 -p auris-bootloader-esp32 $layout_args "$@"; }
 header=$(of_layout header_kib)
 image() {
   espflash save-image --chip esp32 --flash-mode dio --flash-freq 40mhz --flash-size $((header / 1024))mb \

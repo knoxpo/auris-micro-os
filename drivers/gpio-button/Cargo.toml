@@ -7,6 +7,16 @@ license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[package.metadata.auris]
+schema = 1
+kind = "driver"
+adi = 1
+stack_bytes = 48
+heap = false
+
+[package.metadata.auris.bind.input]
+type = "gpio-input"
+
 [lib]
 doctest = false
 

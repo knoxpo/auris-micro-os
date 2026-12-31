@@ -4,26 +4,28 @@
 use std::{ffi::OsStr, path::Path, time::Instant};
 
 use auris_pack::Region;
+use auris_shell::Kind;
 
 use crate::{
     board,
-    build::{self, Image},
+    build::{self, Image, Wanted},
+    clock,
     commands::Options,
-    monitor,
+    lock, log, monitor,
     output::{self, Failure, array, object, string},
     port,
     project::{self, Project},
-    start_key, toolchain, ui,
+    release_shell, start_key, toolchain, ui,
 };
 
 /// Returns what to print.
 pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
     let settings = monitor::settings(options)?;
     let dry_run = options.has("--dry-run");
-    let only_with = ["--seconds", "--until", "--screen", "--save"];
+    let only_with = ["--seconds", "--until", "--screen", "--save", "--log-texts"];
     if !options.has("--monitor") && only_with.iter().any(|name| options.has(name)) {
         return Err(Failure::usage(
-            "--seconds, --until, --screen and --save need --monitor",
+            "--seconds, --until, --screen, --save and --log-texts need --monitor",
         ));
     }
     if options.has("--monitor") && dry_run {
@@ -31,14 +33,25 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
             "--dry-run writes nothing, so there is nothing to show with --monitor",
         ));
     }
-    let project = project::find(&project::here()?)?;
+    let (here, locked) = (project::here()?, options.has("--locked"));
+    let project = match options.has("--no-build") {
+        true => project::find(&here)?,
+        false => project::find_to_build(&here, locked)?,
+    };
     let port = match options.value("--port") {
         None if !dry_run => port::ask(),
         port => port::choose(port),
     };
+    // Held until everything is written, so that no test of another terminal is cut in half.
+    let mut held = None;
     if !dry_run {
-        // Before the build, which takes longer than finding this out.
-        port::check_free(port.as_ref().map_err(Failure::clone)?)?;
+        let port = port.as_ref().map_err(Failure::clone)?;
+        // Before the build, which takes longer than finding this out. Whoever has the lock has
+        // the port open too, and is waited for.
+        if !lock::is_taken(port) {
+            port::check_free(port)?;
+        }
+        held = Some(lock::take(port, "auris flash")?);
     }
 
     let signed_start = match (options.value("--signed-start"), &port) {
@@ -53,26 +66,47 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
         (None, _) => None,
     };
     let locked = options.has("--locked");
+    // With signed start, no program with an open shell may start.
+    let release = options.has("--release") || signed_start == Some(true);
     let image = if options.has("--no-build") {
-        let image = build::existing(locked)?;
+        let image = build::existing(locked, release)?;
         check_built(&image, signed_start)?;
         image
     } else {
-        let (image, text, _) = build::build(locked, false, signed_start)?;
+        let (image, text, _) = build::build(Wanted {
+            file: None,
+            locked,
+            json: false,
+            signed_start,
+            release,
+        })?;
         if !json {
             output::print(&ui::result(&text));
         }
         image
     };
+    let settings = settings.with_log_texts(image.folder.join(log::FOLDER));
     // Nobody has to hear about a switch that they never used.
     let tell = options.has("--signed-start") || start_key::exists(&image.name);
     if let (Ok(port), false) = (&port, dry_run) {
-        let again = match signed_start {
-            Some(on) if tell => format!("auris flash --signed-start {}", on_off(on)),
-            _ => "auris flash".into(),
-        };
-        write_all(&image, port, &again)?;
+        let mut again = String::from("auris flash");
+        if options.has("--release") {
+            again += " --release";
+        }
+        if let Some(on) = signed_start.filter(|_| tell) {
+            again += &format!(" --signed-start {}", on_off(on));
+        }
+        write_all(&image, port, &again, "hard-reset")?;
     }
+    // With --monitor, the device asks for the time after its restart, and gets it.
+    if let (Ok(port), true) = (&port, image.takes_time())
+        && !dry_run
+        && !options.has("--monitor")
+    {
+        clock::after_flash(port);
+    }
+    // `--monitor` can go on for hours, and only listens.
+    drop(held);
     let written = auris_pack::written(image.layout);
     let kept = auris_pack::kept(image.layout);
     let text = if json {
@@ -91,9 +125,16 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
                 "signed_start",
                 signed_start.map_or("null".into(), |on| on.to_string()),
             ),
+            ("release", image.release.to_string()),
+            ("shell", string(release_shell::word(image.shell()))),
+            (
+                "open_shell",
+                (image.shell() == Some(Kind::Open)).to_string(),
+            ),
             ("dry_run", dry_run.to_string()),
             ("written", array(written.iter().map(region_json))),
             ("kept", array(kept.iter().map(region_json))),
+            ("tools", image.tools.clone()),
         ])
     } else {
         let (name, version) = (&image.name, &image.version);
@@ -119,8 +160,11 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
             (Some(false), _) if tell => "\nSigned start is off".into(),
             _ => String::new(),
         };
+        let shell = release_shell::text(image.shell()).map_or(String::new(), |text| {
+            format!("\nThe program has a shell, {text}")
+        });
         let text = format!(
-            "{first}\n{}\nKept\n{}{signed_start}",
+            "{first}\n{}\nKept\n{}{signed_start}{shell}",
             lines(&written),
             lines(&kept)
         );
@@ -137,7 +181,7 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
 
 /// Whether signed start is on in the bootloader of the board, so that no `auris flash` turns it off
 /// unasked. It has to be on for the key of this project then.
-fn on_board(port: &Path, project: &Project) -> Result<bool, Failure> {
+pub fn on_board(port: &Path, project: &Project) -> Result<bool, Failure> {
     let layout = build::layout_of(project);
     let start = layout.bootloader.start;
     let bytes = board::read(
@@ -215,8 +259,9 @@ fn region_json(region: &Region) -> String {
     ])
 }
 
-/// `again` is the command for another try.
-fn write_all(image: &Image, port: &Path, again: &str) -> Result<(), Failure> {
+/// `again` is the command for another try. `after` is what espflash does after the last part:
+/// `hard-reset`, or `no-reset` if the caller restarts the board itself.
+pub fn write_all(image: &Image, port: &Path, again: &str, after: &str) -> Result<(), Failure> {
     toolchain::check_espflash()?;
     // Someone may have opened it during the build.
     port::check_free(port)?;
@@ -229,7 +274,7 @@ fn write_all(image: &Image, port: &Path, again: &str) -> Result<(), Failure> {
         // Between the writes the board has the old bootloader and the new program, so it
         // must not start.
         let last = i + 1 == written.len();
-        let after = if last { "hard-reset" } else { "no-reset" };
+        let after = if last { after } else { "no-reset" };
         let doing = format!("Writing {} of {}: {}", i + 1, written.len(), region.name);
         output::print_error(&doing);
         write(port, region.start, &file, after, &doing, again)?;

@@ -1,6 +1,6 @@
 ---
 description: The one package that a program needs, what is in it, and what it does for you.
-branch: main
+branch: phase/5-packages-and-power
 code: [crates/auris/src/lib.rs, ports/esp32/start/src/lib.rs]
 ---
 
@@ -28,12 +28,17 @@ auris = { path = "<the repository>/crates/auris", features = ["esp32"] }
 | `Supervisor`, `CheckIn` | The [supervisor](supervisor.md) of the threads, and the self-test after an update |
 | `crash_record`, `CrashRecord` | Reads the [crash records](../kernel/crash-records.md) |
 | `update` | [Signed updates over the cable](../ota/cable.md#add-it-to-a-program), with the feature `update` |
+| `shell` | [Commands on the running device](shell.md), in a release only for the owner of a key, with the feature `shell` |
+| `sleep`, `#[auris::kept]` | [Light sleep](light-sleep.md) and wake locks, [deep sleep](sleep.md), [sleep by itself](sleep-schedules.md), and data that survives it, with `[services.sleep]` in `auris.toml` |
+| `clock` | [The time of day](clock.md), set by whatever connects, and time zones, with `[services.clock]` in `auris.toml` |
 | `println!` | Prints a line on the serial port |
 | `Thread`, `Stack`, `Priority`, `ThreadCx`, `ThreadId` | [Threads](../kernel/threads.md) |
 | `Instant`, `Duration`, `Deadline`, `TimedOut` | [Time](../kernel/time.md) |
 | `Semaphore`, `Mutex`, `RecursiveMutex`, `Queue`, `EventFlags`, `Wait` | [Primitives](../kernel/primitives.md) |
 | `board!`, `wiring` | [The board module](board-module.md) and the types of its [devices](devices.md) |
+| `device` | [One interface for each kind of device](../drivers/device-classes.md), such as a light |
 | `embedded_hal` | The common traits for pins and buses, for drivers that you bring |
+| `embedded_io` | The common traits for [serial lines](../drivers/serial-lines.md#with-other-packages) |
 | `info`, `ThreadInfo` | What a thread is doing, and how much stack it has used |
 | `spawn_raw`, `IsrCx`, `MAX_THREADS`, `MAX_APP_THREADS`, `SLICE` | For special cases |
 | `Full`, `NoRoom`, `MutexGuard` | What some calls return |

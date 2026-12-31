@@ -1,0 +1,34 @@
+Why scripts/update_test.sh emulator shell failed now and then, and how it runs now. 29 December 2026.
+settings Espressif's emulator on a computer that other builds used too. Profile micro. Not hardware
+
+THE FAILURE
+After a restart, or after Ctrl-C, `auris` said that nothing answers, after 6 seconds. The restart is not the cause: 72
+times, a restart and then only a question got an answer.
+
+THE CAUSE
+The emulator is slow at the check of a signature, seconds:
+the ESP32                                     0.16
+the emulator with a whole processor            1.7
+the emulator with half of one                  3.4
+the emulator with a fifth of one              13.4
+After 4 seconds, `auris` sends the release again. Each time costs the device another check, and it does them one after
+the other. The next `auris` asks for 6 seconds who is there, while the device still works on those.
+The ESP32 answers a release in about 1.5 seconds. So neither the device nor `auris` was changed.
+
+THE REPAIR, ONLY IN THE TEST
+Before each command, the test waits until the device has answered everything. Then it measures how many seconds of the
+device pass in one second here, and waits while there are fewer than 2. No check and no time of `auris` was changed.
+Seconds of the device in one second here: 8.3 with a whole processor, 4.4 with half, 2.8 with 0.3, 1.6 with 0.15.
+
+RUNS OF update_test.sh emulator shell, each with 55 checks when it gets to the end
+share of a processor          before the repair                 after it
+0.4                           4 checks failed                   passed
+0.25                          failed, and was stopped           passed
+all that the computer gives   failed now and then               10 of 10 in a row passed, 213 to 258 seconds each
+In 4 of the 10 runs, the test found the computer too busy and waited. The load of the computer was between 4 and 42.
+Seven runs with an earlier version of the repair do not count here. It counted too few lines, and waited too often. Six
+of them passed, and the seventh was stopped for the correction.
+Also passed after the repair, once each: update_test.sh emulator, update_test.sh emulator signed-start.
+
+Not covered: the tests with resets, cuts and points do not wait like this. After 10 minutes of waiting in one run, the
+test goes on, and can fail on a computer that stays too busy.

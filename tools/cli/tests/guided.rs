@@ -124,7 +124,7 @@ fn a_key_never_prints_the_list_again() {
     for (rows, columns) in [(24, 80), (10, 80), (8, 40), (5, 40)] {
         let mut menu = Terminal::start(command(&folder, &[]), rows, columns);
         menu.wait_for("└");
-        for _ in 0..10 {
+        for _ in 0..11 {
             menu.press(DOWN);
         }
         for _ in 0..3 {

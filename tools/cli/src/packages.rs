@@ -8,7 +8,7 @@ use std::{
 
 use serde_json::Value;
 
-use crate::{new::BUILT_FROM, output::Failure};
+use crate::{add::CRATES_IO, new::BUILT_FROM, output::Failure, toolchain::Built};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The version before the first release.
@@ -47,6 +47,8 @@ pub struct Package {
     pub crate_names: Vec<String>,
     /// Part of Auris.
     pub auris: bool,
+    /// It contains C code or a finished library.
+    pub c_code: bool,
     pub features: Vec<String>,
     /// Who depends on it, and which features each of them asks for.
     pub used_by: Vec<(String, Vec<String>)>,
@@ -93,6 +95,15 @@ impl<'a> Packages<'a> {
         text(self.metadata, "target_directory").into()
     }
 
+    /// Whether the program is built with this feature of this package.
+    pub fn has_feature(&self, package: &str, feature: &str) -> bool {
+        let package = self.by_name(package).map(|p| text(p, "id"));
+        let nodes = list(&self.metadata["resolve"], "nodes");
+        nodes
+            .filter(|node| Some(text(node, "id")) == package)
+            .any(|node| list(node, "features").any(|f| f == feature))
+    }
+
     /// Finds the source of Auris, and makes sure that this command belongs to it.
     pub fn system(&self) -> Result<System, Failure> {
         let mut found = self.all().filter(|p| text(p, "name") == "auris");
@@ -101,9 +112,7 @@ impl<'a> Packages<'a> {
                 "the project has to use the auris package, and only one version of it. Compare [dependencies] in Cargo.toml with a new project from `auris new`",
             ));
         };
-        // <system>/crates/auris/Cargo.toml
-        let folder = Path::new(text(auris, "manifest_path")).ancestors().nth(3);
-        let folder = folder.unwrap_or(Path::new("")).to_owned();
+        let folder = system_folder(auris).to_owned();
         let local = auris["source"].is_null();
         if local {
             same_folder(&folder, BUILT_FROM.map(Path::new))?;
@@ -121,8 +130,90 @@ impl<'a> Packages<'a> {
         })
     }
 
+    /// The IDs of the packages of Auris, and of all that they need, also for their build scripts. A
+    /// [patch] can put any package in the place of one of those, so only what is from crates.io or the
+    /// repository of Auris counts.
+    pub fn brought_by_auris(&self) -> HashSet<&'a str> {
+        let Some(auris) = self.by_name("auris") else {
+            return HashSet::new();
+        };
+        let folder = system_folder(auris);
+        let is_part = |p: &&Value| is_auris(p, folder);
+        let mut found: HashSet<_> = self.all().filter(is_part).map(|p| text(p, "id")).collect();
+        let mut open: Vec<_> = found.iter().copied().collect();
+        while let Some(id) = open.pop() {
+            let node = list(&self.metadata["resolve"], "nodes").find(|n| text(n, "id") == id);
+            for id in node.into_iter().flat_map(|n| list(n, "deps")) {
+                let id = text(id, "pkg");
+                // The macros also use a package in `tools`.
+                let is_known = |p: &Value| {
+                    text(p, "source") == CRATES_IO
+                        || Path::new(text(p, "manifest_path")).starts_with(folder)
+                };
+                if self.by_id(id).is_some_and(is_known) && found.insert(id) {
+                    open.push(id);
+                }
+            }
+        }
+        found
+    }
+
+    /// The Cargo.toml of every package in the program that says what it needs from Auris, and of the
+    /// project itself if it does. Leaves out packages for tests and build scripts only, but with
+    /// `tests` those of the tests of the project itself.
+    pub fn with_metadata(&self, root: &'a Value, tests: bool) -> Vec<&'a str> {
+        let mut found = Vec::new();
+        let mut seen = HashSet::from([text(root, "id")]);
+        let mut open = vec![root];
+        while let Some(package) = open.pop() {
+            if !package["metadata"]["auris"].is_null() {
+                found.push(text(package, "manifest_path"));
+            }
+            let tests = tests && package == root;
+            for id in self.dependencies(text(package, "id"), tests) {
+                if seen.insert(id) {
+                    open.extend(self.by_id(id));
+                }
+            }
+        }
+        found.sort_unstable();
+        found
+    }
+
+    /// The name of each package with one of these Cargo.toml that says itself that it contains C.
+    pub fn marked_c(&self, manifests: &[&str]) -> Vec<&'a str> {
+        let marked = self
+            .all()
+            .filter(|p| manifests.contains(&text(p, "manifest_path")) && says_c(p));
+        marked.map(|p| text(p, "name")).collect()
+    }
+
+    /// The Cargo.toml of each of these packages, given by ID, that has metadata for Auris.
+    pub fn manifests(&self, ids: &HashSet<String>) -> Vec<&'a str> {
+        let found = self
+            .all()
+            .filter(|p| ids.contains(text(p, "id")) && !p["metadata"]["auris"].is_null());
+        let mut found: Vec<_> = found.map(|p| text(p, "manifest_path")).collect();
+        found.sort_unstable();
+        found
+    }
+
+    /// The IDs of what a package uses in the program itself.
+    fn dependencies(&self, id: &str, tests: bool) -> impl Iterator<Item = &'a str> {
+        let mut nodes = list(&self.metadata["resolve"], "nodes");
+        let node = nodes.find(|n| text(n, "id") == id);
+        let all = node.into_iter().flat_map(|n| list(n, "deps"));
+        // Not the ones for tests and build scripts only.
+        all.filter(move |d| {
+            let mut kinds = list(d, "dep_kinds").map(|kind| &kind["kind"]);
+            kinds.any(|kind| kind.is_null() || (tests && kind == "dev"))
+        })
+        .map(|d| text(d, "pkg"))
+    }
+
     /// What Cargo compiled for the chip, without Rust's own library.
-    pub fn compiled(&self, for_chip: &HashSet<String>, system: &Path) -> Vec<Package> {
+    pub fn compiled(&self, built: &Built, system: &Path) -> Vec<Package> {
+        let for_chip = &built.for_chip;
         let nodes = || {
             let nodes = list(&self.metadata["resolve"], "nodes");
             nodes.filter(|n| for_chip.contains(text(n, "id")))
@@ -186,6 +277,7 @@ impl<'a> Packages<'a> {
                 version: text(package, "version").into(),
                 crate_names: crate_names.collect(),
                 auris: is_auris(package, system),
+                c_code: built.with_c.contains(id) || says_c(package),
                 features: strings(&mut list(node, "features")),
                 used_by,
             });
@@ -207,21 +299,18 @@ impl<'a> Packages<'a> {
         &self,
         root: &Value,
         for_chip: &HashSet<String>,
+        tests: bool,
         is_driver: impl Fn(&Value) -> bool,
     ) -> Vec<Espressif> {
         let mut found = Vec::new();
         let mut seen = HashSet::new();
         let mut open = vec![root];
         while let Some(package) = open.pop() {
-            let id = text(package, "id");
-            let nodes = list(&self.metadata["resolve"], "nodes");
-            let node = nodes.into_iter().find(|n| text(n, "id") == id);
-            for dependency in node.into_iter().flat_map(|n| list(n, "deps")) {
-                let id = text(dependency, "pkg");
-                // Not the ones for tests and build scripts only.
-                let normal = list(dependency, "dep_kinds").any(|kind| kind["kind"].is_null());
+            // What the tests of the project alone use is compiled for the chip only for them.
+            let tests = tests && text(package, "id") == text(root, "id");
+            for id in self.dependencies(text(package, "id"), tests) {
                 let Some(next) = self.by_id(id) else { continue };
-                if !normal || !for_chip.contains(id) {
+                if !for_chip.contains(id) {
                     continue;
                 }
                 let allowed = text(next, "name") == RADIO_LIBRARIES && is_driver(package);
@@ -239,6 +328,17 @@ impl<'a> Packages<'a> {
         found.dedup();
         found
     }
+}
+
+/// The repository of Auris, from <repository>/crates/auris/Cargo.toml.
+fn system_folder(auris: &Value) -> &Path {
+    let manifest = Path::new(text(auris, "manifest_path"));
+    manifest.ancestors().nth(3).unwrap_or(Path::new(""))
+}
+
+/// Whether its metadata has the mark for C code.
+fn says_c(package: &Value) -> bool {
+    package["metadata"]["auris"]["c_code"] == true
 }
 
 /// Whether a package is part of the Auris in this folder.
@@ -314,6 +414,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::release_shell;
 
     fn package(name: &str, folder: &str, repository: Option<&str>) -> Value {
         json!({
@@ -382,7 +483,9 @@ mod tests {
         let for_chip = for_chip.split(' ').map(str::to_owned).collect();
         let root = packages.root().unwrap();
         packages
-            .espressif(root, &for_chip, |p| is_radio_driver(p, Path::new(os)))
+            .espressif(root, &for_chip, false, |p| {
+                is_radio_driver(p, Path::new(os))
+            })
             .into_iter()
             .map(|e| format!("{} from {}", e.name, e.used_by))
             .collect()
@@ -423,6 +526,25 @@ mod tests {
     }
 
     #[test]
+    fn only_packages_of_the_program_that_declare_something_are_checked() {
+        let mut metadata = metadata();
+        // device, auris-radio-esp32, driver, esp-sync, which is only for tests and build scripts.
+        for i in [0, 2, 3, 10] {
+            metadata["packages"][i]["metadata"] = json!({"auris": {"schema": 1}});
+        }
+        metadata["packages"][1]["metadata"] = json!({"other": {}});
+        let packages = Packages::new(&metadata);
+        assert_eq!(
+            packages.with_metadata(packages.root().unwrap(), false),
+            [
+                "/home/driver/Cargo.toml",
+                "/os/crates-not/device/Cargo.toml",
+                "/os/ports/esp32/auris-radio-esp32/Cargo.toml",
+            ]
+        );
+    }
+
+    #[test]
     fn a_package_says_who_asked_for_its_features() {
         let mut metadata = metadata();
         let kernel = json!({"name": "auris", "kind": null, "uses_default_features": true, "features": ["esp32"]});
@@ -437,8 +559,12 @@ mod tests {
         let library = json!({"kind": ["lib"], "name": "logic"});
         metadata["packages"][0]["targets"] = json!([library, program("my-device")]);
         metadata["resolve"]["nodes"][1]["features"] = json!(["default", "esp32"]);
-        let for_chip = ["device", "auris"].map(str::to_owned).into();
-        let found = Packages::new(&metadata).compiled(&for_chip, Path::new("/os"));
+        let built = Built {
+            for_chip: ["device", "auris"].map(str::to_owned).into(),
+            with_c: ["auris".to_owned()].into(),
+            program: PathBuf::new(),
+        };
+        let found = Packages::new(&metadata).compiled(&built, Path::new("/os"));
         let text = |list: &[&str]| list.iter().map(|t| (*t).to_owned()).collect::<Vec<_>>();
         assert_eq!(found.len(), 2);
         assert_eq!(
@@ -448,11 +574,25 @@ mod tests {
                 version: "1.0.0".into(),
                 crate_names: text(&["auris_x"]),
                 auris: true,
+                c_code: true,
                 features: text(&["default", "esp32"]),
                 used_by: vec![("device".into(), text(&["default", "esp32", "print"]))],
             }
         );
-        assert!(!found[1].auris && found[1].used_by.is_empty());
+        assert!(!found[1].auris && !found[1].c_code && found[1].used_by.is_empty());
+        // The mark counts too, for code that this build left out.
+        metadata["packages"][0]["metadata"] = json!({"auris": {"c_code": true}});
+        let packages = Packages::new(&metadata);
+        assert!(packages.compiled(&built, Path::new("/os"))[1].c_code);
+        let device = "/os/crates-not/device/Cargo.toml";
+        assert_eq!(packages.marked_c(&[device]), ["device"]);
+        assert!(
+            packages
+                .marked_c(&["/os/crates/auris/Cargo.toml"])
+                .is_empty()
+        );
+        // Only a package with metadata has a place for the mark.
+        assert_eq!(packages.manifests(&built.for_chip), [device]);
         assert_eq!(found[1].crate_names, ["logic", "my_device"]);
     }
 
@@ -504,5 +644,39 @@ mod tests {
         assert!(same_folder(&ours.canonicalize().unwrap(), Some(ours)).is_ok());
         assert!(same_folder(Path::new("/"), Some(ours)).is_err());
         assert!(same_folder(Path::new("/no/such"), Some(Path::new("/no/such"))).is_err());
+    }
+
+    /// Two packages can both have a feature with the same name.
+    #[test]
+    fn a_feature_belongs_to_one_package() {
+        let metadata = json!({
+            "packages": [package("auris", "/os", None), package("driver", "/home", None)],
+            "resolve": {"nodes": [
+                {"id": "auris", "features": ["esp32", "shell"]},
+                {"id": "driver", "features": ["shell-off"]},
+            ]},
+        });
+        let packages = Packages::new(&metadata);
+        assert!(
+            packages.has_feature("auris", "shell") && packages.has_feature("driver", "shell-off")
+        );
+        assert!(
+            !packages.has_feature("auris", "shell-off") && !packages.has_feature("none", "shell")
+        );
+        assert!(release_shell::check_features(&packages).is_ok());
+        for package in ["auris", "auris-start-esp32"] {
+            let mut metadata = metadata.clone();
+            metadata["packages"][1] = self::package(package, "/os", None);
+            metadata["resolve"]["nodes"][1]["id"] = package.into();
+            if package == "auris" {
+                metadata["resolve"]["nodes"][0]["features"] = json!([]);
+            }
+            let refused = release_shell::check_features(&Packages::new(&metadata)).unwrap_err();
+            assert!(
+                refused
+                    .message()
+                    .contains("asks for the feature shell-off of Auris")
+            );
+        }
     }
 }

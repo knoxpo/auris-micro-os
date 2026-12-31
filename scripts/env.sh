@@ -6,11 +6,14 @@ RISCV_TARGET=riscv32imac-unknown-none-elf
 export RUSTUP_AUTO_INSTALL=0
 # Where `auris setup` puts its tools.
 AURIS_TOOLS=${AURIS_HOME:-$HOME/.auris}
-# This folder holds only the pinned espflash, which has to win over any other version.
-export PATH="$AURIS_TOOLS/tools/espflash-$ESPFLASH_VERSION:$HOME/.cargo/bin:/opt/homebrew/opt/rustup/bin:$PATH"
-for file in "$HOME/export-esp.sh" "$AURIS_TOOLS/export-esp.sh"; do
-  if [ -f "$file" ]; then . "$file"; fi
-done
+# The name of the ESP32 compiler in rustup. A computer that was set up earlier has the same one as `esp`.
+# The file export-esp.sh of espup is not read: it can belong to another version. The scripts always take the
+# pinned versions, and no choice of `auris tools use`.
+ESP=auris-esp32-$XTENSA_VERSION-gcc-$XTENSA_GCC_VERSION
+[ -e "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$ESP" ] || ESP=esp
+ESP_GCC=${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$ESP/xtensa-esp-elf/esp-$XTENSA_GCC_VERSION/xtensa-esp-elf/bin
+# The folder of espflash holds only the pinned one, which has to win over any other version.
+export PATH="$ESP_GCC:$AURIS_TOOLS/tools/espflash-$ESPFLASH_VERSION:$HOME/.cargo/bin:/opt/homebrew/opt/rustup/bin:$PATH"
 
 # Sets `layout` to $AURIS_PROFILE: nano, lite-1m, lite-512k or micro. Without it, it is micro. Also sets
 # `layout_args`, which goes to Cargo without quotes and is empty for micro. The feature of the chip package
@@ -59,4 +62,24 @@ check_port() {
     echo "$port is in use by $(ps -o command= -p "$user")" >&2
     return 1
   fi
+}
+
+# Fails if the ESP32 compiler or its GCC is not the pinned version.
+check_esp() {
+  local found
+  found=$(rustc "+$ESP" --version 2>&1) || found="no toolchain $ESP"
+  if [[ $found != *"($XTENSA_VERSION)" ]] || [ ! -x "$ESP_GCC/xtensa-esp32-elf-gcc" ]; then
+    echo "The ESP32 compiler $XTENSA_VERSION with GCC $XTENSA_GCC_VERSION is needed, but there is: $found, and in" \
+      "its folder: $(ls "${ESP_GCC%/esp-*}" 2>/dev/null | paste -sd ' ' -). Run scripts/setup.sh" >&2
+    return 1
+  fi
+}
+
+# Cargo with the pinned compiler for the ESP32.
+cargo_esp() { check_esp && cargo "+$ESP" "$@"; }
+
+# Builds packages of this repository for the ESP32, into target/esp32. Usage: build_esp32 -p <package>...
+build_esp32() {
+  cargo_esp build --config scripts/esp32.toml --locked --release --target xtensa-esp32-none-elf \
+    -Zbuild-std=core,alloc --target-dir target/esp32 "$@"
 }

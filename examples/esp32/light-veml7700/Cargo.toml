@@ -1,0 +1,18 @@
+[package]
+name = "example-esp32-light-veml7700"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "example-esp32-light-veml7700"
+# The same file as that of the other light sensor.
+path = "../../light.rs"
+test = false
+bench = false
+
+[dependencies]
+auris = { workspace = true, features = ["esp32"] }
+auris-veml7700 = { path = "../../packages/veml7700" }

@@ -6,7 +6,7 @@ mod common;
 use auris_boot::{Error as BootError, Layout, Slot};
 use auris_ota::{Device, Keys, NotReady, PUBLIC_KEY_LEN};
 use auris_ota_link::{
-    self as link, PART, Reason, Receiver, Reply, Request, Service, State, release_id,
+    self as link, BUFFER, PART, Reason, Receiver, Reply, Request, Service, State, release_id,
 };
 use common::*;
 use p256::ecdsa::{Signature as Signed, SigningKey, signature::Signer};
@@ -33,6 +33,7 @@ fn signed(version: u16) -> Release {
 struct Running {
     flash: Sim,
     slot: Slot,
+    line: Receiver<BUFFER>,
     service: Service,
     ready: Result<(), NotReady>,
     number: u16,
@@ -45,6 +46,7 @@ impl Running {
         Self {
             flash,
             slot: Slot::A,
+            line: Receiver::new(),
             service: Service::new(),
             ready: Ok(()),
             number: 0,
@@ -73,8 +75,11 @@ impl Running {
         let device = Self::device(self.slot, &keys);
         let mut sent = Vec::new();
         for &byte in bytes {
+            let Some(frame) = self.line.take(byte) else {
+                continue;
+            };
             self.service.take(
-                byte,
+                &frame,
                 &device,
                 &mut self.flash,
                 || (),
@@ -166,6 +171,7 @@ impl Running {
 
     fn restart(&mut self) {
         self.slot = boot(&mut self.flash).1.slot;
+        self.line = Receiver::new();
         self.service = Service::new();
     }
 
@@ -495,10 +501,13 @@ fn one_slot_takes_no_update() {
     let mut ask = |request: Request| {
         let mut buffer = [0; 5000];
         let bytes = link::encode(&mut buffer, request.kind(), 1, |to| request.write(to)).unwrap();
-        let mut sent = Vec::new();
+        let (mut line, mut sent) = (Receiver::<BUFFER>::new(), Vec::new());
         for &byte in bytes {
+            let Some(frame) = line.take(byte) else {
+                continue;
+            };
             let answer = |reply: &[u8], _| sent = reply.to_vec();
-            service.take(byte, &one_slot, &mut flash, || (), || Ok(()), answer);
+            service.take(&frame, &one_slot, &mut flash, || (), || Ok(()), answer);
         }
         let mut receiver = Receiver::<200>::new();
         let (last, start) = sent.split_last().unwrap();

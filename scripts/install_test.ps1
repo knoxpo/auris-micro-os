@@ -75,10 +75,22 @@ Assert 'and changes nothing' ((& "$bin\auris.exe" --version) -eq "auris $version
 
 New-Item -ItemType Directory "$env:AURIS_HOME\tools\espup-1", "$env:AURIS_HOME\tools\.download-1", "$env:AURIS_HOME\tools\mine" | Out-Null
 Set-Content "$env:AURIS_HOME\tools\mine\file" 'mine'
+# Compilers: one of Auris, and those of others in rustup.
+$env:RUSTUP_HOME = Join-Path $env:TEMP "auris-rustup-$PID"
+$names = "$env:RUSTUP_HOME\toolchains"
+New-Item -ItemType Directory "$env:AURIS_HOME\toolchains\one", "$names\esp", "$names\auris-esp32-folder" | Out-Null
+Set-Content "$env:AURIS_HOME\toolchains\one\auris-tool.toml" 'schema = 1'
+Set-Content "$names\esp\file" 'mine'
+New-Item -ItemType Junction "$names\auris-esp32-1" -Target "$env:AURIS_HOME\toolchains\one" | Out-Null
+New-Item -ItemType Junction "$names\auris-esp32-2" -Target "$names\esp" | Out-Null
 $env:AURIS_UNINSTALL = '1'
 $installer | Invoke-Expression
 Assert 'a file of somebody else stays' (Test-Path "$env:AURIS_HOME\tools\mine\file")
 Assert 'and nothing of auris' (-not (Test-Path "$env:AURIS_HOME\tools\*-1") -and -not (Test-Path $bin))
+Assert 'the toolchains of others stay' ((Test-Path "$names\esp\file") -and (Test-Path "$names\auris-esp32-folder"))
+Assert 'and no compiler of auris' (-not (Test-Path "$names\auris-esp32-1") -and -not (Test-Path "$names\auris-esp32-2") -and -not (Test-Path "$env:AURIS_HOME\toolchains"))
+Remove-Item -Recurse $env:RUSTUP_HOME
+$env:RUSTUP_HOME = $null
 Remove-Item -Recurse "$env:AURIS_HOME\tools\mine"
 $installer | Invoke-Expression
 Assert 'PATH is as before' ((Get-RawPath) -ceq $mine)

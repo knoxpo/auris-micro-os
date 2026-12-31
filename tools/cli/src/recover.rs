@@ -13,11 +13,11 @@ use auris_boot::{
     IMAGE_RECORD_LEN, ImageRecord, Slot, crc32,
     recovery::{MAX_REQUEST, PART, Reason, Reply, Request},
 };
-use auris_ota_link::{Receiver, encode, room};
+use auris_link::{Receiver, encode, room};
 use auris_pack::layout;
 
 use crate::{
-    build::{self, Image},
+    build::{self, Image, Wanted},
     commands::Options,
     monitor::{self, STOP},
     output::{self, Failure, object, string},
@@ -40,7 +40,11 @@ const RESTARTS: u32 = 5;
 
 /// Returns what to print.
 pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
-    project::find(&project::here()?)?;
+    let (here, locked) = (project::here()?, options.has("--locked"));
+    match options.has("--no-build") {
+        true => project::find(&here)?,
+        false => project::find_to_build(&here, locked)?,
+    };
     let port = match options.value("--port") {
         None => port::ask()?,
         port => port::choose(port)?,
@@ -48,10 +52,15 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
     // Before the build, which takes longer than finding this out.
     port::check_free(&port)?;
     let locked = options.has("--locked");
+    let release = options.has("--release");
     let image = if options.has("--no-build") {
-        build::existing(locked)?
+        build::existing(locked, release)?
     } else {
-        let (image, text, _) = build::build(locked, false, None)?;
+        let (image, text, _) = build::build(Wanted {
+            locked,
+            release,
+            ..Wanted::default()
+        })?;
         if !json {
             output::print(&ui::result(&text));
         }
@@ -310,7 +319,7 @@ fn refused(reason: Reason) -> Failure {
             "what it has is not the program that was sent. Run the same command again"
         }
         Reason::NotSigned => {
-            "signed start is on there, and the program is not signed with the start key of the device. Send it from the computer that has this key, or turn signed start off with `auris flash --signed-start off`"
+            "signed start is on there, and the program is not signed with the start key of the device. A program with an open shell is only signed with `--release`. Send it from the computer that has this key, or turn signed start off with `auris flash --signed-start off`"
         }
     };
     Failure::failed(format!("the bootloader refused the program: {why}"))

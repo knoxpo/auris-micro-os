@@ -1,0 +1,46 @@
+# Eight outputs.
+schema = 1
+
+[board]
+name = "example"
+target = "esp32-wroom-32"
+
+[devices.out1]
+driver = "auris-pwm"
+bind = { output = 4 }
+frequency_hz = 1000
+
+[devices.out2]
+driver = "auris-pwm"
+bind = { output = 13 }
+frequency_hz = 1000
+
+[devices.out3]
+driver = "auris-pwm"
+bind = { output = 14 }
+frequency_hz = 1000
+
+[devices.out4]
+driver = "auris-pwm"
+bind = { output = 16 }
+frequency_hz = 1000
+
+[devices.out5]
+driver = "auris-pwm"
+bind = { output = 17 }
+frequency_hz = 1000
+
+[devices.out6]
+driver = "auris-pwm"
+bind = { output = 18 }
+frequency_hz = 1000
+
+[devices.out7]
+driver = "auris-pwm"
+bind = { output = 19 }
+frequency_hz = 1000
+
+[devices.out8]
+driver = "auris-pwm"
+bind = { output = 21 }
+frequency_hz = 1000

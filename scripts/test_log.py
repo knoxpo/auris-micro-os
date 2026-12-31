@@ -2,8 +2,8 @@
 then pass as if nothing had happened. Used by serial_log.py, emulator.py and chip_test.py."""
 import re
 
-# These two crash on purpose and check every crash themselves.
-CRASH_ON_PURPOSE = (b"crash tests done", b"start tests done")
+# These crash on purpose and check every crash themselves.
+CRASH_ON_PURPOSE = (b"crash tests done", b"start tests done", b"panic tests done")
 
 
 def crashes(seen, stop=None):

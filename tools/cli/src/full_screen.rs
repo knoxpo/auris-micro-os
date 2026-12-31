@@ -1,5 +1,6 @@
 //! The full screen of `auris monitor --screen`. It draws every row itself, from text that `log`
-//! has made harmless, and gives the terminal back however the command ends.
+//! has made harmless, and gives the terminal back however the command ends. `auris shell` uses its
+//! parts too.
 
 #[cfg(unix)]
 mod keys;
@@ -7,14 +8,19 @@ mod log;
 mod save;
 #[cfg(unix)]
 #[path = "full_screen/unix.rs"]
-mod signals;
+pub mod signals;
 #[cfg(windows)]
 #[path = "full_screen/windows.rs"]
-mod signals;
+pub mod signals;
 mod view;
 
-pub use log::Log;
+#[cfg(unix)]
+pub use keys::Keys;
+pub use log::{Line, Log, Style, width};
 pub use save::{Recorder, check};
+#[cfg(windows)]
+pub use signals::Keys;
+pub use view::Row;
 
 use std::{
     io::{self, Write},
@@ -38,18 +44,15 @@ use crossterm::{
 };
 
 use crate::{
+    clock,
+    log::{Decoder, Part},
     monitor::{End, STOP, Until, lost},
     output::Failure,
     port, prompt,
     serial::{self, Serial},
     ui,
 };
-#[cfg(unix)]
-use keys::Keys;
-use log::Style;
-#[cfg(windows)]
-use signals::Keys;
-use view::{Action, Connection, Row, View, lines};
+use view::{Action, Connection, View, lines};
 
 /// The smallest window that it starts in.
 const ROWS: u16 = 8;
@@ -70,12 +73,13 @@ pub fn fits() -> bool {
 pub fn run(
     port: &Path,
     serial: Serial,
+    decoder: Decoder,
     until: &mut Until,
     end: Option<Instant>,
     recorder: Option<Recorder>,
 ) -> Result<End, Failure> {
     signals::catch();
-    let result = show(port, serial, until, end, recorder);
+    let result = show(port, serial, decoder, until, end, recorder);
     signals::release();
     result
 }
@@ -83,6 +87,7 @@ pub fn run(
 fn show(
     port: &Path,
     serial: Serial,
+    decoder: Decoder,
     until: &mut Until,
     end: Option<Instant>,
     mut recorder: Option<Recorder>,
@@ -90,7 +95,7 @@ fn show(
     let start = Instant::now();
     let mut view = View::new(port.display().to_string());
     view.recording = recorder.as_ref().map(|r| r.path.display().to_string());
-    let mut board = Board::new(port, serial);
+    let mut board = Board::new(port, serial, decoder);
     let mut cannot_save = None;
     let watched = watch(
         &mut view,
@@ -101,6 +106,7 @@ fn show(
         &mut cannot_save,
     );
     // What has arrived is worth keeping, also after an error.
+    board.finish(&mut view, until);
     if let Some(recorder) = recorder {
         recorder.finish(&view.log)?;
     }
@@ -201,6 +207,7 @@ fn save_all(view: &mut View) {
 struct Board<'a> {
     port: &'a Path,
     serial: Option<Serial>,
+    decoder: Decoder,
     next_try: Instant,
     /// Whether anything ever arrived.
     heard: bool,
@@ -209,10 +216,11 @@ struct Board<'a> {
 }
 
 impl<'a> Board<'a> {
-    fn new(port: &'a Path, serial: Serial) -> Self {
+    fn new(port: &'a Path, serial: Serial, decoder: Decoder) -> Self {
         Self {
             port,
             serial: Some(serial),
+            decoder,
             next_try: Instant::now(),
             heard: false,
             problem: None,
@@ -228,15 +236,32 @@ impl<'a> Board<'a> {
                 return self.try_again(view);
             };
             match serial.read(&mut bytes) {
-                Ok(0) => return,
                 Ok(count) => {
-                    self.heard = true;
-                    until.look(&bytes[..count]);
-                    view.log.add(&bytes[..count]);
+                    self.heard |= count > 0;
+                    let parts = self.decoder.take(&bytes[..count], Instant::now());
+                    add(parts, view, until);
+                    if let Some(number) = self.decoder.wants_time.take()
+                        && let Err(e) = clock::send(serial, number)
+                    {
+                        self.finish(view, until);
+                        self.lose(view, &e);
+                        return;
+                    }
+                    if count == 0 {
+                        return;
+                    }
                 }
-                Err(e) => self.lose(view, &e),
+                Err(e) => {
+                    self.finish(view, until);
+                    self.lose(view, &e);
+                }
             }
         }
+    }
+
+    /// Shows what was waiting for more.
+    fn finish(&mut self, view: &mut View, until: &mut Until) {
+        add(self.decoder.finish(), view, until);
     }
 
     fn lose(&mut self, view: &mut View, e: &io::Error) {
@@ -287,8 +312,46 @@ impl<'a> Board<'a> {
     }
 }
 
-/// Whether the terminal has to be given back.
+fn add(parts: Vec<Part>, view: &mut View, until: &mut Until) {
+    for part in parts {
+        let bytes = part.into_bytes();
+        until.look(&bytes);
+        view.log.add(&bytes);
+    }
+}
+
+/// Whether the terminal shows the full screen, and whether it hands over single keys. Both have to end.
 static OPEN: AtomicBool = AtomicBool::new(false);
+static RAW: AtomicBool = AtomicBool::new(false);
+
+/// From now on, a panic gives the terminal back before it reports.
+pub fn give_back_in_a_panic() {
+    static HOOK: Once = Once::new();
+    HOOK.call_once(|| {
+        let report = panic::take_hook();
+        panic::set_hook(Box::new(move |info| {
+            give_back();
+            report(info);
+        }));
+    });
+}
+
+/// Lets the terminal hand over each key, and show none, until [`give_back`]. Returns false if the command
+/// has to end. In the background, this stops it until the shell gives it the terminal.
+pub fn take_keys() -> Result<bool, Failure> {
+    loop {
+        if STOP.load(Ordering::Relaxed) || signals::ended() {
+            return Ok(false);
+        }
+        match enable_raw_mode() {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            result => break result.map_err(|e| failed(&e))?,
+        }
+    }
+    RAW.store(true, Ordering::Relaxed);
+    signals::continued();
+    Ok(true)
+}
 
 /// The terminal, as long as this lives.
 struct Screen {
@@ -300,14 +363,7 @@ struct Screen {
 
 impl Screen {
     fn open() -> Result<Self, Failure> {
-        static HOOK: Once = Once::new();
-        HOOK.call_once(|| {
-            let report = panic::take_hook();
-            panic::set_hook(Box::new(move |info| {
-                give_back();
-                report(info);
-            }));
-        });
+        give_back_in_a_panic();
         let mut screen = Self {
             rows: Vec::new(),
             size: (0, 0),
@@ -321,16 +377,9 @@ impl Screen {
     /// gives it the terminal, and then the call has to be repeated.
     fn take(&mut self) -> Result<(), Failure> {
         self.rows.clear();
-        loop {
-            if STOP.load(Ordering::Relaxed) || signals::ended() {
-                return Ok(());
-            }
-            match enable_raw_mode() {
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                result => break result.map_err(|e| failed(&e))?,
-            }
+        if !take_keys()? {
+            return Ok(());
         }
-        signals::continued();
         OPEN.store(true, Ordering::Relaxed);
         let mut out = io::stdout();
         queue!(out, EnterAlternateScreen, DisableLineWrap, Hide)
@@ -388,23 +437,24 @@ impl Drop for Screen {
 }
 
 /// Also runs in a panic, so it reports nothing. Once is enough.
-fn give_back() {
-    if !OPEN.swap(false, Ordering::Relaxed) {
-        return;
+pub fn give_back() {
+    if OPEN.swap(false, Ordering::Relaxed) {
+        let mut out = io::stdout();
+        let _ = queue!(out, Show, EnableLineWrap, LeaveAlternateScreen);
+        let _ = out.flush();
     }
-    let mut out = io::stdout();
-    let _ = queue!(out, Show, EnableLineWrap, LeaveAlternateScreen);
-    let _ = out.flush();
-    signals::in_background(|| _ = disable_raw_mode());
+    if RAW.swap(false, Ordering::Relaxed) {
+        signals::in_background(|| _ = disable_raw_mode());
+    }
 }
 
-fn failed(e: &io::Error) -> Failure {
+pub fn failed(e: &io::Error) -> Failure {
     Failure::failed(format!("cannot use the terminal: {e}"))
 }
 
 /// A row with the codes for its styles, which are the only ones that reach the terminal. Without
 /// colours, only reversed text is left, because the search needs it.
-fn coded(row: &Row, colours: bool) -> String {
+pub fn coded(row: &Row, colours: bool) -> String {
     let mut out = String::new();
     for (style, text) in row {
         let codes = codes(*style, colours);

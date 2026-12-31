@@ -427,3 +427,22 @@ pub fn stack_check() -> Option<&'static str> {
         (changed != 0).then_some(slot.name)
     })
 }
+
+// Down here, because the messages of a panic hold line numbers.
+/// The thread with this number, as for [`info`], if it is one of `threads`. So it is not one of the
+/// kernel, nor one that [`spawn_raw`] made.
+pub fn find(threads: &[&Thread], index: usize) -> Option<ThreadId> {
+    let (id, bottom) = with(|core| {
+        let slot = core.slots.get(index)?;
+        (slot.state != State::Free).then(|| (core.id(index as u8), slot.stack_bottom))
+    })?;
+    // Each of them has a stack of its own, which no other thread ever gets.
+    let is_one = threads.iter().any(|t| t.stack as usize == bottom);
+    is_one.then_some(id)
+}
+
+/// Whether every other thread waits for something. The idle thread does not count. For a thread that wants to
+/// send the chip to sleep, with interrupts masked until it does.
+pub fn is_alone() -> bool {
+    with(|core| core.is_alone())
+}

@@ -1,11 +1,12 @@
 //! Brings a signed update to a device over a serial line that programs also print text on.
 //!
 //! Both sides use this package: the `auris` command asks, and [`Service`] answers on the device.
-//! It has three parts, and each can be used without the ones after it:
+//! It has two parts, and the first can be used without the other:
 //!
 //! - [`Request`] and [`Reply`] are the messages. They do not care what carries them.
-//! - [`encode`] and [`Receiver`] put a message into a frame that text and noise cannot pass for.
 //! - [`Service`] gives the messages to `auris-ota`, which checks and writes the update.
+//!
+//! On the line, each message is in a frame of `auris-link`, which is here too.
 //!
 //! The computer sends one request and waits for its reply. If none comes, it sends the same
 //! request again. Each one says what it is about, so the device can get it twice, late or not at
@@ -16,11 +17,10 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-mod frame;
 mod message;
 mod service;
 
-pub use frame::{NoRoom, Receiver, Writer, encode, room};
+pub use auris_link::{Frame, NoRoom, Receiver, Writer, encode, room};
 pub use message::{MAX_PART, MAX_PRODUCT, Reason, Reply, Request, State};
 pub use service::{BUFFER, PART, Service};
 

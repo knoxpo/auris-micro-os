@@ -10,6 +10,8 @@ publish.workspace = true
 [dependencies]
 auris-boot = { workspace = true, features = ["signed-start"] }
 auris-chip-esp32.workspace = true
+auris-log.workspace = true
+auris-shell.workspace = true
 sha2.workspace = true
 
 [dev-dependencies]

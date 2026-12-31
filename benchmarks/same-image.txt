@@ -1,0 +1,11 @@
+Hashes of unsigned images, for gate R-01. On a second computer, compare with:
+scripts/same_image_test.sh check
+settings commit: ea67cd8a462435f27f1f16634404b8d5d4414f55
+settings computer: Darwin arm64
+settings compiler: rustc 1.100.0-nightly (860c29730 2026-11-16) (1.100.0.0)
+settings espflash 4.7.0
+result d4a4086fb9c2b0caf0acfa651cb64302f914db6bbc18ae794fd75e6826424d4e  bench
+result ab9cf036429b5eb06268f8c458d9dc5852eab29a97bd5d1e4b67147a404092c6  bluetooth
+result a27af3367df7246032bf4a73c7b37c086156fd4e6fac824549f455daeedcf32e  bootloader
+result fff931f5645996c4191707a5c9047286582a2c0d956d05d4669ded285e5e1171  c-driver-test
+result 8d701da76e5054d4fb7ee45aa4a66b13b1b59d6df673d5ead25227d164045fb1  hello

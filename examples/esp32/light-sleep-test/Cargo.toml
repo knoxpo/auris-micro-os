@@ -1,0 +1,28 @@
+[package]
+name = "example-esp32-light-sleep-test"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+# For the emulator, which cannot sleep.
+pretended-sleep = ["auris/pretended-sleep"]
+# Sleeps on and on after the tests, for the measurement of a night.
+night = []
+# After some light sleep, a thread stops to check in, and after the restart the whole system hangs. Not for the
+# emulator, which has no RTC watchdog.
+hang = []
+
+[[bin]]
+name = "example-esp32-light-sleep-test"
+test = false
+bench = false
+
+[dependencies]
+auris = { workspace = true, features = ["esp32", "light-sleep", "shell"] }
+auris-chip-esp32.workspace = true
+auris-kernel-esp32 = { workspace = true, features = ["light-sleep"] }
+auris-runtime-esp32.workspace = true
+auris-start-esp32 = { workspace = true, features = ["light-sleep"] }

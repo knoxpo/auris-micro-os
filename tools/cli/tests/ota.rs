@@ -24,12 +24,13 @@ use std::{
 };
 
 use auris_boot::Slot;
+use auris_link::{Input, Reader};
 use auris_ota::{Device, Keys, MAX_MANIFEST, NotReady};
-use auris_ota_link::{Receiver, Reply, Service, encode};
+use auris_ota_link::{BUFFER, Receiver, Reply, Service, encode};
 use common::{Board, MAKING, auris};
 use device::{FLASH, LAYOUT, PROGRESS, SIZE, Sim};
 use p256::ecdsa::{Signature, SigningKey, signature::Signer};
-use sha2::Digest;
+use sha2::{Digest, Sha256};
 
 /// Parts of 1 KiB. Hello and offer come before them, and the finish after them.
 const PARTS: usize = (SIZE as usize).div_ceil(1024);
@@ -57,6 +58,7 @@ type Fates = fn(usize) -> Fate;
 struct Chip {
     flash: Sim,
     slot: Slot,
+    line: Reader<BUFFER>,
     service: Service,
     ready: Result<(), NotReady>,
     /// The program never agrees to the restart.
@@ -99,6 +101,7 @@ impl Chip {
         Self {
             flash,
             slot: Slot::A,
+            line: Reader::new(),
             service: Service::new(),
             ready: Ok(()),
             stays: false,
@@ -124,6 +127,7 @@ impl Chip {
     fn reset(&mut self) {
         let (_, choice) = device::boot(&mut self.flash);
         self.slot = choice.slot;
+        self.line = Reader::new();
         self.service = Service::new();
         self.selected = None;
         self.started = Instant::now();
@@ -190,10 +194,13 @@ impl Chip {
         };
         let mut out = Vec::new();
         for byte in arrives {
+            let Some(Input::Frame(frame)) = self.line.take(byte) else {
+                continue;
+            };
             let ready = self.ready;
             let mut reply = None;
             self.service.take(
-                byte,
+                &frame,
                 &device,
                 &mut self.flash,
                 || (),
@@ -915,6 +922,28 @@ fn keys_are_kept_well() {
     let public = fs::read(folder.join("lamp.pub")).unwrap();
     assert_eq!((public.len(), public[0]), (65, 4));
 
+    // Whatever its name is, it says what each place gives away, and that no key belongs into both.
+    let shell = run(&["shell-of-the-lamp", "--id", "2"]);
+    for output in [&output, &shell, &run(&["lamp-shell", "--id", "3"])] {
+        assert_ends(output, 0, "can replace the program on your devices");
+        assert_ends(output, 0, "can run the commands of a release");
+        assert_ends(
+            output,
+            0,
+            "into one of two lists of the program, and never into both",
+        );
+    }
+    assert_ends(
+        &shell,
+        0,
+        "update::Product  (2, *include_bytes!(\"../shell-of-the-lamp.pub\")),",
+    );
+    assert_ends(
+        &shell,
+        0,
+        "shell::Access    (2, include_bytes!(\"../shell-of-the-lamp.pub\")),",
+    );
+
     // Another key is another one, and nothing is overwritten.
     let mut all = vec![output];
     all.push(run(&["other"]));
@@ -989,6 +1018,106 @@ fn no_private_key_goes_where_git_takes_it() {
     assert_ends(&run(&["lamp", "--file", "lamp.key"]), 0, "Made key 1");
 }
 
+/// Writes a file as `auris build` does, with this program in place of version 2.
+fn write_program(name: &str, program: &[u8]) {
+    let mut flash = flash_file(2);
+    let (at, record_at) = (LAYOUT.slot(Slot::A), LAYOUT.image_record(Slot::A));
+    flash[at as usize..][..program.len()].copy_from_slice(program);
+    let record = auris_boot::ImageRecord {
+        target: LAYOUT.target,
+        length: SIZE,
+        version: [0, 2, 0],
+        sha256: sha2::Sha256::digest(program).into(),
+    };
+    flash[record_at as usize..][..60].copy_from_slice(&record.to_bytes());
+    fs::write(folder().join(name), flash).unwrap();
+}
+
+/// No option helps, and nothing is written.
+#[test]
+fn a_program_with_an_open_shell_is_never_signed() {
+    let folder = folder();
+    let run = |args: &[&str]| {
+        let _making = MAKING.lock();
+        in_folder(args).output().unwrap()
+    };
+    let mark = b"\x01AurisShell\x01";
+    let end = SIZE as usize - mark.len();
+    const OPEN: &str = "a shell that is open to whoever has the cable";
+    const NO_KEY: &str = "nobody could use the shell of this release";
+    // Anywhere in the program, and with a kind of shell that does not exist yet.
+    for (at, kind, why) in [
+        (0, 1, OPEN),
+        (1000, 1, OPEN),
+        (1001, 9, OPEN),
+        (end - 1, 0, OPEN),
+        (1000, 3, NO_KEY),
+    ] {
+        let mut program = device::image(2).to_vec();
+        program[at..at + mark.len()].copy_from_slice(mark);
+        program[at + mark.len()] = kind;
+        write_program("shell.bin", &program);
+        let sign = ["ota", "sign", "--product", "lamp", "--file", "shell.bin"];
+        for args in [
+            &["--out", "shell.ota"][..],
+            &["--out", "shell.ota", "--epoch", "0"],
+            &["--out", "shell.ota", "--epoch", "0", "--json"],
+            &["--epoch", "0"],
+        ] {
+            let output = run(&[&sign[..], args].concat());
+            assert_ends(&output, 1, why);
+        }
+        assert!(!folder.join("shell.ota").exists() && !folder.join("lamp-0.2.0.ota").exists());
+    }
+    // One that asks for a signature is fine. But not beside an open one.
+    let mut program = device::image(2).to_vec();
+    program[1000..1000 + mark.len()].copy_from_slice(mark);
+    program[1000 + mark.len()] = 2;
+    write_program("shell.bin", &program);
+    let args = ["ota", "sign", "--product", "lamp", "--file", "shell.bin"];
+    let more = ["--out", "signed-shell.ota", "--epoch", "0"];
+    let output = run(&[&args[..], &more].concat());
+    assert_ends(&output, 0, "shell    only for the owner of a key");
+    program[2000..2000 + mark.len()].copy_from_slice(mark);
+    program[2000 + mark.len()] = 1;
+    write_program("shell.bin", &program);
+    let more = ["--out", "two-shells.ota", "--epoch", "0"];
+    assert_ends(&run(&[&args[..], &more].concat()), 1, OPEN);
+    // One byte of the mark is another one, so it is no mark.
+    let mut program = device::image(2).to_vec();
+    program[1000..1000 + mark.len()].copy_from_slice(mark);
+    program[1005] ^= 1;
+    write_program("shell.bin", &program);
+    let args = ["ota", "sign", "--product", "lamp", "--file", "shell.bin"];
+    let more = ["--out", "no-shell.ota", "--epoch", "0"];
+    assert_ends(&run(&[&args[..], &more].concat()), 0, "Signed lamp 0.2.0");
+}
+
+/// Whoever has the cable could turn such a release back to a time that suits them.
+#[test]
+fn a_program_that_takes_the_time_from_the_cable_is_never_signed() {
+    let mark = b"\x01AurisClock\x01";
+    for (at, is_whole) in [
+        (1000, true),
+        (SIZE as usize - mark.len(), true),
+        (1000, false),
+    ] {
+        let mut program = device::image(2).to_vec();
+        program[at..at + mark.len()].copy_from_slice(mark);
+        program[at + 3] ^= u8::from(!is_whole);
+        write_program("clock.bin", &program);
+        let _making = MAKING.lock();
+        let args = ["ota", "sign", "--product", "lamp", "--file", "clock.bin"];
+        let more = ["--out", "takes-time.ota", "--epoch", "0"];
+        let output = in_folder(&[&args[..], &more].concat()).output().unwrap();
+        match is_whole {
+            true => assert_ends(&output, 1, "takes the time from whoever has the cable"),
+            false => assert_ends(&output, 0, "Signed lamp 0.2.0"),
+        }
+        assert_eq!(folder().join("takes-time.ota").exists(), !is_whole);
+    }
+}
+
 #[test]
 fn signing_is_exact_and_repeatable() {
     let release = |name: &str| fs::read(folder().join(name)).unwrap();
@@ -1003,6 +1132,17 @@ fn signing_is_exact_and_repeatable() {
     let output = run(&args);
     assert_ends(&output, 0, "Signed lamp 0.2.0 with key 5");
     assert!(release("again.ota") == release("2.ota"));
+    // Nobody knows what made a file that comes from elsewhere, and the file beside the release says so.
+    assert!(text(&output).contains("Nobody knows which tools made this file"));
+    let about: serde_json::Value = serde_json::from_slice(&release("again.tools.json")).unwrap();
+    assert!(about["tools"].is_null());
+    assert_eq!(
+        (&about["product"], &about["version"]),
+        (&"lamp".into(), &"0.2.0".into())
+    );
+    let digest = Sha256::digest(release("again.ota"));
+    let digest: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    assert_eq!(about["sha256"], digest.as_str());
     // The manifest is what the encoder of the update core writes.
     let bytes = release("2.ota");
     let length = usize::from(u16::from_le_bytes([bytes[6], bytes[7]]));
@@ -1029,17 +1169,7 @@ fn signing_is_exact_and_repeatable() {
             program[at..at + 12].copy_from_slice(b"\x01AurisEpoch\x01");
             program[at + 12..at + 16].copy_from_slice(&epoch.to_le_bytes());
         }
-        let mut flash = flash_file(2);
-        let (at, record_at) = (LAYOUT.slot(Slot::A), LAYOUT.image_record(Slot::A));
-        flash[at as usize..][..program.len()].copy_from_slice(&program);
-        let record = auris_boot::ImageRecord {
-            target: LAYOUT.target,
-            length: SIZE,
-            version: [0, 2, 0],
-            sha256: sha2::Sha256::digest(&program).into(),
-        };
-        flash[record_at as usize..][..60].copy_from_slice(&record.to_bytes());
-        fs::write(folder().join("epochs.bin"), flash).unwrap();
+        write_program("epochs.bin", &program);
     };
     let epoch_of = |args: &[&str]| {
         let args = [

@@ -16,7 +16,7 @@ use auris_runtime_esp32::{
 };
 
 use crate::{
-    mixed::{disturbed, random},
+    mixed::{disturbed, interrupts, kinds, random},
     report,
 };
 
@@ -60,6 +60,8 @@ pub fn far(cx: &ThreadCx) {
 /// After [`far`], which starts the second timer.
 pub fn run(cx: &ThreadCx) {
     let (mut waits, mut lost, mut early) = (0, 0, 0);
+    let calls = || kinds()[1].iter().sum::<u32>();
+    let (interrupts_before, calls_before) = (interrupts(), calls());
     disturbed(|| {
         while waits < WAITS && lost < TOO_MANY {
             waits += 1;
@@ -75,5 +77,10 @@ pub fn run(cx: &ThreadCx) {
         second_timer::set_alarm(u64::MAX);
     });
     println!("     of {waits} waits {lost} did not end by themselves, {early} ended early");
-    report("a wait of a few microseconds ends", (lost, early) == (0, 0));
+    let (came, waited) = (interrupts() - interrupts_before, calls() - calls_before);
+    println!("     {waited} times a thread really waited, and {came} other interrupts came");
+    report(
+        "a wait of a few microseconds ends",
+        (lost, early) == (0, 0) && waited >= WAITS / 4 && came >= 1_000,
+    );
 }

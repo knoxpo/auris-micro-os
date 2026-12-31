@@ -14,15 +14,17 @@ use serde_json::Value;
 
 use crate::{
     IS_RELEASE, board,
+    choice::{self, Choice, Tool},
     commands::Options,
     output::{self, Failure, array, object, string},
     packages::Packages,
     port, project,
-    toolchain::{self, version},
+    toolchain::{self, Compiler, version, with_gcc},
 };
 
 const RUSTUP: &str = "rustup";
 const COMPILER: &str = "ESP32 compiler";
+const PLAIN_CARGO: &str = "plain Cargo";
 const SOURCE: &str = "Auris source";
 const RELEASE: &str = "Auris release";
 const ESPFLASH: &str = "espflash";
@@ -104,7 +106,9 @@ fn check_computer(report: &mut Report) -> (bool, bool) {
             report.add("Rust", rust, |_| version("RUST_VERSION").into());
         }
         let compiler = toolchain::check_compiler();
-        report.add(COMPILER, compiler, |_| version("XTENSA_VERSION").into())
+        report.add(COMPILER, compiler, |found| {
+            chosen(&found.number, Tool::Compiler)
+        })
     } else {
         if !IS_RELEASE {
             report.skip("Rust", RUSTUP);
@@ -113,15 +117,76 @@ fn check_computer(report: &mut Report) -> (bool, bool) {
         None
     };
     match compiler {
-        Some(()) => {
-            report.add("ESP32 linker", toolchain::find_linker(), |_| String::new());
+        Some(_) => {
+            report.add("ESP32 linker", toolchain::find_linker(), |gcc| {
+                format!("GCC {}", gcc.version)
+            });
         }
         None => report.skip("ESP32 linker", COMPILER),
     }
-    let espflash = toolchain::check_espflash();
-    let espflash = report.add(ESPFLASH, espflash, |_| version("ESPFLASH_VERSION").into());
+    let espflash = report.add(ESPFLASH, toolchain::espflash(), |found| {
+        chosen(&found.number, Tool::Espflash)
+    });
     report.add("C linker", toolchain::check_c_linker(), |_| String::new());
     (compiler.is_some(), espflash.is_some())
+}
+
+/// The version, who chose it, and what the choice of this computer replaces.
+fn chosen(number: &str, tool: Tool) -> String {
+    let Ok(choice) = choice::here(tool) else {
+        return number.into();
+    };
+    let Choice { by, pinned, .. } = choice;
+    let mut text = format!("{number}, {}", choice.who());
+    if by.is_override() {
+        let pinned = with_gcc(pinned.number().unwrap_or_default(), pinned.gcc());
+        text += &format!(". Without this choice it is {pinned}");
+    }
+    text
+}
+
+/// Cargo without `auris`, and with it an editor, asks rustup for the compiler. That can be another
+/// one, which is no problem for `auris`.
+fn check_plain_cargo(report: &mut Report, folder: &Path, compiler: &Compiler) {
+    match toolchain::plain_cargo(folder) {
+        Ok(found) if choice::real(&found) == choice::real(&compiler.sysroot) => {
+            report.line("ok", PLAIN_CARGO, "uses the same compiler");
+        }
+        Ok(_) => {
+            let id = Tool::Compiler.id();
+            let hint = match choice::here(Tool::Compiler) {
+                Ok(choice) if choice.by.is_override() => format!(
+                    "`auris tools use {id}@{}` sets it for this project too",
+                    choice.wanted.text()
+                ),
+                _ => {
+                    "`auris tools use --pin` writes the one of this Auris release into the project"
+                        .into()
+                }
+            };
+            let text = format!("uses another compiler than `auris` here. {hint}");
+            report.line("note", PLAIN_CARGO, &text);
+        }
+        Err(said) => {
+            // `setup` makes only names with a version, so it cannot help a project that asks for another one.
+            let hint = match choice::here(Tool::Compiler) {
+                Ok(choice) if choice::is_pinned(folder) => match choice.by.is_override() {
+                    true => format!(
+                        "`auris setup {}@{}` makes the name for it",
+                        Tool::Compiler.id(),
+                        choice.pinned.text()
+                    ),
+                    false => "`auris setup` makes the name for it".into(),
+                },
+                _ => {
+                    "`auris tools use --pin` writes the one of this Auris release into the project"
+                        .into()
+                }
+            };
+            let text = format!("finds no compiler here: {said}. {hint}");
+            report.line("note", PLAIN_CARGO, &text);
+        }
+    }
 }
 
 /// Checks only the programs.
@@ -148,7 +213,8 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
             format!("profile {}, target {}", p.files.profile_name(), p.target())
         });
         target = project.map(|p| p.files.target);
-        if compiler {
+        if let (true, Ok(compiler)) = (compiler, toolchain::check_compiler()) {
+            check_plain_cargo(&mut report, folder, compiler);
             check_auris(&mut report, folder);
         } else {
             report.skip(SOURCE, COMPILER);
@@ -209,7 +275,7 @@ fn check_auris(report: &mut Report, folder: &Path) {
 }
 
 fn read_project(folder: &Path) -> Result<Value, Failure> {
-    let copy = new_folder(&env::temp_dir())?;
+    let copy = new_folder(&env::temp_dir(), "doctor")?;
     let metadata = toolchain::quiet_metadata(folder, &copy);
     let _ = fs::remove_dir_all(&copy);
     metadata?.map_err(|said| {
@@ -226,14 +292,14 @@ fn read_project(folder: &Path) -> Result<Value, Failure> {
 
 /// A new folder that only this user can read. Everyone can write to the folder for temporary files
 /// on some systems, so one that is there already can hold a trap, such as a link.
-fn new_folder(parent: &Path) -> Result<PathBuf, Failure> {
+pub fn new_folder(parent: &Path, name: &str) -> Result<PathBuf, Failure> {
     #[cfg_attr(not(unix), allow(unused_mut))]
     let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
     let mut number = 0;
     loop {
-        let folder = parent.join(format!("auris-doctor-{}-{number}", process::id()));
+        let folder = parent.join(format!("auris-{name}-{}-{number}", process::id()));
         match builder.create(&folder) {
             Ok(()) => return Ok(folder),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists && number < 100 => number += 1,
@@ -425,7 +491,7 @@ mod tests {
         let trap = parent.join(format!("auris-doctor-{}-0", process::id()));
         fs::create_dir(&trap).unwrap();
         symlink(parent.join("mine"), trap.join("Cargo.lock")).unwrap();
-        let folder = new_folder(&parent).unwrap();
+        let folder = new_folder(&parent, "doctor").unwrap();
         let mode = fs::metadata(&folder).unwrap().permissions().mode();
         let is_empty = fs::read_dir(&folder).unwrap().next().is_none();
         fs::remove_dir_all(&parent).unwrap();

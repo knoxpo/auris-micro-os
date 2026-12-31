@@ -57,6 +57,26 @@ fn starts(layout: &FlashLayout, bootloader: &[u8], program: &[u8]) -> Option<[u1
     Some(start.choice.image.version)
 }
 
+/// What `auris build` refuses, `auris-pack sign` refuses too.
+#[test]
+fn a_program_with_an_open_shell_is_never_signed() {
+    let key = key("open-shell");
+    // In the data of the program, as the compiler leaves it.
+    let with_mark = |kind: u8| {
+        let mut bytes = program();
+        bytes.truncate(32);
+        bytes[28..].copy_from_slice(&16u32.to_le_bytes());
+        [&bytes[..], b"\x01AurisShell\x01", &[kind, 0, 0, 0]].concat()
+    };
+    for (kind, is_signed) in [(1, false), (2, true)] {
+        let signed = key.sign_program(&MICRO, "app.bin", &with_mark(kind), "1.2.3");
+        assert_eq!(signed.is_ok(), is_signed, "{kind}");
+        if let Err(why) = signed {
+            assert!(why.to_string().contains("open to whoever has the cable"));
+        }
+    }
+}
+
 #[test]
 fn only_a_program_signed_with_this_key_starts() {
     let (own, other) = (key("own"), key("other"));

@@ -17,7 +17,9 @@ use serde_json::Value;
 /// Knows a toolchain when its file is there.
 const RUSTUP: &str = r#"case "$*" in
   --version) echo 'rustup 1.29.4 (2026-11-02)' ;;
-  "toolchain list") if [ -e "$HERE/esp" ]; then echo esp; fi ;;
+  "run /"*" rustc --version") /bin/cat "$2/version" ;;
+  "run /"*" rustc --print=sysroot") echo "$2" ;;
+  "toolchain link "*) /bin/mkdir -p "$RUSTUP_HOME/toolchains"; /bin/ln -s "$4" "$RUSTUP_HOME/toolchains/$3" ;;
   "toolchain install 1.100.1 --no-self-update --profile minimal") echo 'rustc 1.100.1 (0)' >"$HERE/rust" ;;
   "run 1.100.1 rustc --version") read -r line <"$HERE/rust" && echo "$line" ;;
   "run esp rustc --version") read -r line <"$HERE/esp" && echo "$line" ;;
@@ -28,11 +30,15 @@ const ESPUP: &str = r#"if [ "$1" = --version ]; then echo 'espup 0.19.0'; exit; 
 echo "$*" >>"$HERE/espup.log"
 echo 'text on the normal output'
 [ ! -e "$HERE/broken" ] || exit 1
-echo 'rustc 1.100.0-nightly (0) (1.100.0.0)' >"$HERE/esp""#;
+new=$RUSTUP_HOME/toolchains/auris
+/bin/mkdir -p "$new/bin" "$new/xtensa-esp-elf"
+echo 'rustc 1.100.0-nightly (0) (1.100.0.0)' >"$new/version"
+: >"$new/bin/rustc"
+/bin/cp -R "$HERE/gcc" "$new/xtensa-esp-elf/esp-16.1.0_20260609""#;
 const CURL: &str = r#"echo "$*" >>"$HERE/curl.log"
 while [ "$1" != --output ]; do shift; done
 echo 'another file' >"$2""#;
-const LINKER: &str = "sysroot/xtensa-esp-elf/1/xtensa-esp-elf/bin/xtensa-esp32-elf-gcc";
+const LINKER: &str = "gcc/xtensa-esp-elf/bin/xtensa-esp32-elf-gcc";
 
 struct Test {
     folder: PathBuf,
@@ -51,7 +57,7 @@ impl Test {
             test.program(&format!("bin/{name}"), "");
         }
         test.program("home/tools/espup-0.19.0/espup", ESPUP);
-        test.program(LINKER, "");
+        test.program(LINKER, common::GCC);
         test
     }
 
@@ -67,6 +73,7 @@ impl Test {
         let mut command = auris(&self.folder);
         command.env("PATH", self.folder.join("bin"));
         command.env("AURIS_HOME", self.folder.join("home"));
+        command.env("RUSTUP_HOME", self.folder.join("rustup"));
         command.arg("setup").args(args);
         command
     }
@@ -110,7 +117,6 @@ fn nothing_happens_without_a_yes() {
     ] {
         assert!(text.contains(part), "{part:?} is not in {text}");
     }
-    assert!(!text.contains("replaces the toolchain"), "{text}");
 
     let output = test.run(&["--json"]);
     assert_ends(&output, 2, "", "");
@@ -133,26 +139,17 @@ fn it_installs_what_is_missing_and_then_nothing() {
     );
     let text = String::from_utf8(output.stdout).unwrap();
     assert!(
-        text.contains("ok       ESP32 compiler    1.100.0.0\n"),
+        text.contains("ok       ESP32 compiler    1.100.0.0, from the Auris release\n"),
         "{text}"
     );
-    let export = test.folder.join("home/export-esp.sh");
-    assert_eq!(
-        fs::read_to_string(test.folder.join("espup.log")).unwrap(),
-        format!(
-            "install --targets esp32 --name esp --toolchain-version 1.100.0.0 --stable-version 1.100.1 --export-file {}\n",
-            export.display()
-        )
-    );
+    assert!(test.has("espup.log"));
     for args in [&["--yes"][..], &[]] {
         assert_ends(&test.run(args), 0, "Everything is there already", "");
     }
     assert!(!test.has("curl.log"), "espup was there already");
 
-    // Another version gets replaced, and says so.
-    fs::write(test.folder.join("esp"), "rustc 1.99.0 (1.99.0.0)\n").unwrap();
-    let text = "This replaces the toolchain `esp` that is there";
-    assert_ends(&test.run(&["--dry-run"]), 0, text, "");
+    // tests/tools.rs has what happens to a toolchain that is there.
+    fs::remove_dir_all(test.folder.join("home/toolchains")).unwrap();
     let output = test.run(&["--yes", "--json"]);
     assert_ends(&output, 0, "", "text on the normal output");
     let json: Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -242,15 +239,13 @@ fn it_asks_once_in_a_terminal() {
 }
 
 #[test]
-fn espup_in_path_gets_a_folder_for_its_file() {
+fn espup_in_path_is_fine_too() {
     let test = Test::new("no-home");
     fs::remove_dir_all(test.folder.join("home")).unwrap();
-    // Like the real one, it writes the file last, and does not make the folder.
-    let writes = "while [ \"$1\" != --export-file ]; do shift; done\necho export >\"$2\"";
-    test.program("bin/espup", &format!("{ESPUP}\n{writes}"));
+    test.program("bin/espup", ESPUP);
     let output = test.run(&["--yes"]);
     assert_ends(&output, 0, "Everything is installed", "");
-    assert!(test.has("home/export-esp.sh"));
+    assert!(!test.has("home/tools"));
 }
 
 #[test]

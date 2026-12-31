@@ -1,7 +1,10 @@
 //! The target files: what a module has, and the faults of its chip.
 
+use std::ops::RangeInclusive;
+
 use crate::{
     Problem,
+    drivers::ONE_WIRE,
     toml::{File, Section},
 };
 
@@ -15,6 +18,7 @@ pub struct Target {
     pub flash_kib: u32,
     pub pins: Pins,
     pub buses: Vec<BusPort>,
+    pub shared: Shared,
 }
 
 /// GPIO numbers.
@@ -29,6 +33,10 @@ pub struct Pins {
     pub adc_glitch: Vec<u8>,
     /// First and last pin of each group in which only one pin can use edge interrupts.
     pub edge_groups: Vec<[u8; 2]>,
+    /// Pins that can wake the chip from deep sleep.
+    pub deep_sleep_wake: Vec<u8>,
+    /// Pins whose output can keep its level in deep sleep.
+    pub deep_sleep_hold: Vec<u8>,
     /// With what the pin decides at a reset.
     pub strapping: Vec<(u8, String)>,
 }
@@ -38,8 +46,17 @@ pub struct Pins {
 pub struct BusPort {
     pub name: String,
     pub kind: String,
-    pub min_frequency_hz: u32,
-    pub max_frequency_hz: u32,
+    /// `None` for a bus that has only one speed.
+    pub frequency_hz: Option<RangeInclusive<u32>>,
+}
+
+/// How many devices can use a part of the chip that has several outputs or inputs.
+#[derive(Debug)]
+pub struct Shared {
+    pub pwm_outputs: usize,
+    /// Different ones, for all outputs together.
+    pub pwm_frequencies: usize,
+    pub pulse_inputs: usize,
 }
 
 /// Reads a size such as 4MB or 512KB.
@@ -54,10 +71,16 @@ pub fn flash_kib(size: &str) -> Option<u32> {
 }
 
 impl Target {
+    /// What Rust calls the chip.
+    pub fn triple(&self) -> &'static str {
+        // The only chip so far. A test compares it with that of `auris build`.
+        "xtensa-esp32-none-elf"
+    }
+
     pub fn read(id: &str, text: &str) -> Result<Self, Problem> {
         let file = File::parse(&format!("targets/{id}.toml"), text.to_owned())?;
         let root = file.root();
-        root.only(&["schema", "target", "pins", "buses"])?;
+        root.only(&["schema", "target", "pins", "buses", "shared"])?;
         let target = root.table("target")?;
         target.only(&[
             "name",
@@ -83,6 +106,7 @@ impl Target {
             flash_kib,
             pins: pins(&root.table("pins")?)?,
             buses: buses(&root.table("buses")?)?,
+            shared: shared(&root.table("shared")?)?,
         })
     }
 }
@@ -97,6 +121,8 @@ fn pins(section: &Section) -> Result<Pins, Problem> {
         "adc2",
         "adc_glitch",
         "edge_groups",
+        "deep_sleep_wake",
+        "deep_sleep_hold",
         "strapping",
     ])?;
     let available = section.pins("available")?;
@@ -126,6 +152,8 @@ fn pins(section: &Section) -> Result<Pins, Problem> {
         adc1: some("adc1")?,
         adc2: some("adc2")?,
         adc_glitch: some("adc_glitch")?,
+        deep_sleep_wake: some("deep_sleep_wake")?,
+        deep_sleep_hold: some("deep_sleep_hold")?,
         edge_groups: section.pin_ranges("edge_groups")?,
         strapping: strapping.collect::<Result<_, _>>()?,
         available,
@@ -135,13 +163,30 @@ fn pins(section: &Section) -> Result<Pins, Problem> {
 fn buses(section: &Section) -> Result<Vec<BusPort>, Problem> {
     let bus = |name: &str| {
         let bus = section.table(name)?;
-        bus.only(&["type", "min_frequency_hz", "max_frequency_hz"])?;
+        let kind = bus.text("type")?;
+        let frequency_hz = if kind == ONE_WIRE {
+            bus.only(&["type"])?;
+            None
+        } else {
+            bus.only(&["type", "min_frequency_hz", "max_frequency_hz"])?;
+            let number = |key| bus.number(key, 1..=u32::MAX);
+            Some(number("min_frequency_hz")?..=number("max_frequency_hz")?)
+        };
         Ok(BusPort {
             name: name.into(),
-            kind: bus.text("type")?.into(),
-            min_frequency_hz: bus.number("min_frequency_hz", 1..=u32::MAX)?,
-            max_frequency_hz: bus.number("max_frequency_hz", 1..=u32::MAX)?,
+            kind: kind.into(),
+            frequency_hz,
         })
     };
     section.keys().map(bus).collect()
+}
+
+fn shared(section: &Section) -> Result<Shared, Problem> {
+    section.only(&["pwm_outputs", "pwm_frequencies", "pulse_inputs"])?;
+    let count = |key| Ok(section.number(key, 0..=64)? as usize);
+    Ok(Shared {
+        pwm_outputs: count("pwm_outputs")?,
+        pwm_frequencies: count("pwm_frequencies")?,
+        pulse_inputs: count("pulse_inputs")?,
+    })
 }

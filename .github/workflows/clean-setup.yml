@@ -17,6 +17,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The hashes in benchmarks/same-image.txt belong to an older commit.
+          fetch-depth: 0
       # The Mac comes with Rust and Homebrew. An empty home folder and a short PATH hide Rust.
       # Homebrew moves away, because programs also look for it by its full path.
       - name: Show that no toolchain can be found
@@ -43,6 +45,8 @@ jobs:
         run: '"$RUNNER_TEMP/clean" scripts/setup.sh'
       - name: Build for the host, the ESP32 and RISC-V
         run: '"$RUNNER_TEMP/clean" scripts/check.sh'
+      - name: Make the same images as the computer that stored their hashes
+        run: '"$RUNNER_TEMP/clean" scripts/same_image_test.sh check'
       - name: Install again, which must change nothing
         run: '"$RUNNER_TEMP/clean" scripts/setup.sh'
 

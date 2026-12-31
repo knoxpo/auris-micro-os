@@ -51,7 +51,7 @@ fn assert_fails(output: &Output, code: i32, message: &str) {
 #[test]
 fn wrong_usage() {
     let folder = project("usage", SETTINGS, BOARD, "exit 1");
-    for arg in ["--release", "device", "--locked=yes"] {
+    for arg in ["--debug", "device", "--locked=yes"] {
         assert_fails(
             &build(&folder, &[arg]),
             2,
@@ -83,7 +83,23 @@ fn wrong_settings() {
         (
             "[app]",
             "[apps]",
-            "unknown setting apps. The settings there are: schema, app, services",
+            "unknown setting apps. The settings there are: schema, build_scripts, app, services",
+        ),
+        (
+            "[app]",
+            "build_scripts = \"allow\"\n[app]",
+            "auris.toml:2: build_scripts is allow, but only \"refuse\" is known",
+        ),
+        (
+            "[app]",
+            "build_scripts = false\n[app]",
+            "auris.toml:2: build_scripts has to be text in quotes",
+        ),
+        // Behind [app], it would belong to that.
+        (
+            "profile =",
+            "build_scripts = \"refuse\"\nprofile =",
+            "auris.toml:3: unknown setting build_scripts in [app]",
         ),
         ("profile =", "version =", "unknown setting version in [app]"),
         (
@@ -180,7 +196,7 @@ fn a_missing_or_wrong_compiler() {
     for (rustup, message) in [
         (
             missing,
-            "does not run: error: toolchain 'esp' is not installed. Run `auris setup`",
+            "the Rust compiler for the ESP32 1.100.0.0 with GCC 16.1.0_20260609 is not on this computer, from the Auris release. Run `auris setup`",
         ),
         (
             old,

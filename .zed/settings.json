@@ -1,0 +1,12 @@
+// The ESP32 programs need Espressif's compiler. Without this, the editor checks them for this
+// computer too, and shows hundreds of errors. So it checks what a plain `cargo check` does.
+{
+  "lsp": {
+    "rust-analyzer": {
+      "initialization_options": {
+        "cargo": { "allTargets": false },
+        "check": { "overrideCommand": ["cargo", "check", "--message-format=json"] }
+      }
+    }
+  }
+}

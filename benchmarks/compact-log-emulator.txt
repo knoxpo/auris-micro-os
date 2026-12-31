@@ -1,0 +1,34 @@
+What a message of the compact log takes, against `println!`.
+29 December 2026.
+settings profile micro, release build, scripts/log_test.sh size and scripts/log_test.sh emulator
+settings emulator of Espressif, 9.2.2-20261109. It counts 4 ns for each instruction, so the cycles are counts
+settings of instructions and not times of the chip. NOT HARDWARE: nothing here ran on a board. The sizes are
+settings from the build, and are the same for a board
+
+A program with the same 20 messages, with 28 values in all      flash    instruction   data
+                                                                          memory        memory
+as text, with println!                                           1,232    0             0
+as a log, with its thread                                        4,384    432           3,096
+The data memory of the log is 2,048 bytes for the stack of the thread, 1,024 for the buffer, and 24 more.
+The function with the 20 messages alone takes 504 bytes as a log. So a message takes 25 bytes of flash, and
+as text 62. The texts of the log are 1,486 bytes in a file on the computer.
+From about 105 such messages on, the log takes less flash than println!. Below that, it takes more.
+
+Cycles of one message in a thread, 50 times, with interrupts masked   fewest   typical   most
+no value                                                               308      317       321
+two whole numbers                                                      508      541       552
+a text of 61 bytes, which is cut                                       539      545       546
+println! with two whole numbers, into an empty send buffer             739      762       783
+At 240 cycles in a microsecond, 541 are 2.3 us. On the ESP32 it takes longer, because code also comes from
+flash. Nobody has measured that yet.
+
+Stack                                             bytes used of 2,048
+a thread that only sleeps                         288
+a thread that prints 200 lines and sleeps         528, and 432 and 480 in earlier forms of the test
+a thread that writes 200 log messages and sleeps  720
+the thread that sends the log                     768
+A timer interrupted both threads all the time, because the deepest point is an interrupt in the middle.
+
+300 messages with one value at once: 78 arrived, 222 had no room and were counted.
+In all, the program wrote 2,856 messages after its three planned restarts. 2,634 arrived and these 222 were lost. 900 of
+them came from a timer that interrupted a thread in the middle of 900 others, and none got mixed up.

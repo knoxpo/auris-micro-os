@@ -9,13 +9,17 @@ use std::{fs, path::PathBuf, time::Instant};
 use auris_ota::{Boards, MAX_MANIFEST, Manifest, epoch::Epoch};
 use auris_ota_link::State;
 use auris_pack::signing;
+use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use crate::{
-    build,
+    build::{self, Wanted},
     commands::Options,
     monitor,
-    output::{Failure, object, string},
-    port, project, serial, start_key, ui,
+    output::{Failure, object, print_error, string},
+    port, project, release_shell, serial, start_key,
+    toolchain::with_gcc,
+    ui,
 };
 use key::PrivateKey;
 use link::Link;
@@ -78,10 +82,9 @@ pub fn key(options: &Options, json: bool) -> Result<String, Failure> {
         "{first}\n  private  {}\n  public   {shown}",
         private.display()
     );
+    let (id, result) = (key.id, ui::result(&text));
     Ok(format!(
-        "{}\n\nThe private key is not encrypted. Whoever has that file can sign updates for your devices, and\nwithout it nobody can. Keep a copy in a safe place, and never put it into Git.\nThe public key belongs into the program, among the `keys` of its `update::Product`:\n\n  ({}, *include_bytes!(\"../{name}.pub\"))",
-        ui::result(&text),
-        key.id
+        "{result}\n\nThe private key is not encrypted. Keep a copy in a safe place, and never put it into Git.\n\nThe public key belongs into one of two lists of the program, and never into both:\n  update::Product  ({id}, *include_bytes!(\"../{name}.pub\")),\n  shell::Access    ({id}, include_bytes!(\"../{name}.pub\")),\n\nIn the first, whoever has the private key can replace the program on your devices. In the second,\nthey can run the commands of a release, with `auris shell`."
     ))
 }
 
@@ -114,24 +117,43 @@ pub fn sign(options: &Options, json: bool) -> Result<String, Failure> {
         }
     })?;
 
-    let (flash, folder) = match file {
+    let (flash, folder, tools) = match file {
         Some(file) => {
             let flash = fs::read(&file)
                 .map_err(|e| Failure::failed(format!("cannot read {}: {e}", file.display())))?;
             let folder = file.parent().map(PathBuf::from).unwrap_or_default();
-            (flash, folder)
+            if !json {
+                print_error(
+                    "Nobody knows which tools made this file, so the release does not say it",
+                );
+            }
+            (flash, folder, "null".to_owned())
         }
         None => {
             let locked = options.has("--locked");
             let image = if options.has("--no-build") {
-                build::existing(locked)?
+                build::existing(locked, true)?
             } else {
-                build::build(locked, false, None)?.0
+                build::build(Wanted {
+                    locked,
+                    release: true,
+                    ..Wanted::default()
+                })?
+                .0
             };
-            (image.flash, image.folder)
+            (image.flash, image.folder, image.tools)
         }
     };
     let (layout, record, image) = release::image_in(&flash)?;
+    // Every release for an update goes through here, whichever command built the program. No option allows an
+    // open shell, or the time from anybody.
+    let shell = auris_shell::kind_in_image(image);
+    release_shell::check(shell, None)?;
+    if auris_clock::is_in_image(image) {
+        return Err(Failure::failed(
+            "this program takes the time from whoever has the cable, so it cannot be a release. Build it without the thread that calls `clock::over_cable`",
+        ));
+    }
     let epoch = epoch(given_epoch, image)?;
     let build: String = record.sha256[..8]
         .iter()
@@ -170,6 +192,23 @@ pub fn sign(options: &Options, json: bool) -> Result<String, Failure> {
         None => folder.join(format!("{product}-{version}.ota")),
     };
     release::write(&out, &release)?;
+    let bytes = fs::read(&out)
+        .map_err(|e| Failure::failed(format!("cannot read {}: {e}", out.display())))?;
+    let digest = Sha256::digest(&bytes);
+    let digest: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    // Beside the release, whose format every device knows.
+    let about = out.with_file_name(format!(
+        "{}.tools.json",
+        out.file_stem().unwrap_or_default().to_string_lossy()
+    ));
+    let text = object(&[
+        ("schema", "1".into()),
+        ("product", string(&product)),
+        ("version", string(&version)),
+        ("sha256", string(&digest)),
+        ("tools", tools.clone()),
+    ]);
+    build::write(&about, format!("{text}\n").as_bytes())?;
     let start = signing::signed_by(image).map(|id| start_key::short(&id));
     if json {
         return Ok(object(&[
@@ -182,10 +221,13 @@ pub fn sign(options: &Options, json: bool) -> Result<String, Failure> {
             ("epoch", epoch.to_string()),
             ("build", string(&build)),
             ("image_bytes", image.len().to_string()),
+            ("shell", string(release_shell::word(shell))),
             (
                 "start_key",
                 start.as_ref().map_or("null".into(), |id| string(id)),
             ),
+            ("tools", tools),
+            ("tools_file", string(&about.display().to_string())),
         ]));
     }
     let boards: Vec<_> = manifest
@@ -196,7 +238,7 @@ pub fn sign(options: &Options, json: bool) -> Result<String, Failure> {
         .collect();
     let shown = out.strip_prefix(&here).unwrap_or(&out).display();
     Ok(ui::result(&format!(
-        "Signed {product} {version} with key {}\n  for      {}, board revision {}\n  image    {} KiB, build {build}\n  epoch    {epoch}\n  release  {shown}{}",
+        "Signed {product} {version} with key {}\n  for      {}, board revision {}\n  image    {} KiB, build {build}\n  epoch    {epoch}\n  release  {shown}{}{}{}",
         key.id,
         layout.name,
         boards.join(", "),
@@ -204,7 +246,29 @@ pub fn sign(options: &Options, json: bool) -> Result<String, Failure> {
         start.map_or(String::new(), |id| format!(
             "\n  start    also signed with start key {id}"
         )),
+        release_shell::text(shell).map_or(String::new(), |text| format!("\n  shell    {text}")),
+        made_with(&tools),
     )))
+}
+
+/// A line for each tool that made the program.
+fn made_with(tools: &str) -> String {
+    let tools: Value = serde_json::from_str(tools).unwrap_or_default();
+    let lines = tools.as_array().into_iter().flatten().map(|tool| {
+        let text = |key: &str| tool[key].as_str();
+        let version = with_gcc(text("version").unwrap_or("unknown"), text("gcc"));
+        let who = match (tool["override"] == true, text("given_as")) {
+            (true, Some("path")) => ", another one, chosen by its path",
+            (true, Some("name")) => ", another one, chosen by its name in rustup",
+            (true, _) => ", in place of the usual one",
+            (false, _) => "",
+        };
+        format!(
+            "\n  tool     {} {version}{who}",
+            text("name").unwrap_or("unknown")
+        )
+    });
+    lines.collect()
 }
 
 /// `auris ota install`

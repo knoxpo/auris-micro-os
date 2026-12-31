@@ -18,8 +18,7 @@ choose_layout
 find_port
 out=target/flash/run
 build=$(git describe --always --dirty --abbrev=12)
-cargo +esp build --locked --release --target xtensa-esp32-none-elf -Zbuild-std=core,alloc \
-  --target-dir target/esp32 -p auris-bootloader-esp32 -p "$package" $layout_args
+build_esp32 -p auris-bootloader-esp32 -p "$package" $layout_args
 built=target/esp32/xtensa-esp32-none-elf/release
 scripts/flash_file.sh "$built/auris-bootloader-esp32" "$built/$package" 0.0.1 "$out"
 echo "$1, build $build"

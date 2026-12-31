@@ -2,6 +2,8 @@
 //!
 //! `auris-boot` decides which slot to start, and this file loads it and jumps to it. If none can start,
 //! it waits for a program on the serial line. It leaves the clocks as the ROM set them.
+//!
+//! After deep sleep it does the same, with every check, but faster and without a word.
 #![no_std]
 #![no_main]
 
@@ -16,9 +18,9 @@ use auris_chip_esp32::{
     console::Console,
     flash::{self, FlashError, RomFlash},
     image::{self, HEADER_LEN, Header, Load, SEGMENT_HEADER_LEN},
-    serial, watchdog,
+    serial, sleep, watchdog,
 };
-use auris_ota_link::{Receiver, Writer, encode, room};
+use auris_link::{Receiver, Writer, encode, room};
 
 /// Goes up by one with each change of the bootloader that a program could need. The manifest of an
 /// update names the oldest one that will do.
@@ -72,13 +74,20 @@ extern "C" fn _start() -> ! {
     }
     watchdog::stop_rom_timer();
     watchdog::start(START_SECONDS);
-    say!(
-        "\nAuris bootloader {}, number {NUMBER}",
-        env!("CARGO_PKG_VERSION")
-    );
-
-    #[cfg(feature = "signed-start")]
-    auris_chip_esp32::signed_start::show();
+    let mut slept = sleep::woken();
+    let fast = slept.is_some();
+    if fast {
+        // The check of the program takes most of the time. If this goes wrong, the watchdog restarts, and
+        // that is no wake-up any more.
+        sleep::begin_fast_start();
+    } else {
+        say!(
+            "\nAuris bootloader {}, number {NUMBER}",
+            env!("CARGO_PKG_VERSION")
+        );
+        #[cfg(feature = "signed-start")]
+        auris_chip_esp32::signed_start::show();
+    }
     // SAFETY: only this code is running: one core, no interrupts, and nothing in flash is in use.
     let mut flash = unsafe {
         flash::unmap_all();
@@ -91,20 +100,30 @@ extern "C" fn _start() -> ! {
     let choice = loop {
         match next(auris_boot::choose(&mut flash, &LAYOUT)) {
             Next::Start(choice) => break choice,
-            Next::Recover => recover(&mut flash),
+            Next::Recover => {
+                recover(&mut flash);
+                slept = None;
+            }
             Next::Retry(e) => halt(format_args!("cannot start: {e:?}")),
         }
     };
-    let [major, minor, patch] = choice.image.version;
-    say!(
-        "slot {:?}, version {major}.{minor}.{patch}, {:?}",
-        choice.slot,
-        choice.reason
-    );
+    if slept != Some(choice.slot) {
+        // This is no wake-up for the program that starts, and it may not know that its pins were held.
+        sleep::forget();
+        let [major, minor, patch] = choice.image.version;
+        say!(
+            "slot {:?}, version {major}.{minor}.{patch}, {:?}",
+            choice.slot,
+            choice.reason
+        );
+    }
 
     match load(&mut flash, &choice) {
         Ok(entry) => {
             Console::flush();
+            if fast {
+                sleep::end_fast_start();
+            }
             // SAFETY: `load` checked that the entry point is in memory it just filled, and
             // the hash of the whole image matched.
             unsafe {

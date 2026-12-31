@@ -28,12 +28,22 @@ version = "0.1.0-preview.1"
 dependencies = [
  "auris-adc-voltage",
  "auris-async",
+ "auris-clock",
  "auris-crash",
+ "auris-device",
+ "auris-ds18b20",
  "auris-gpio-button",
  "auris-gpio-led",
  "auris-kernel",
+ "auris-link",
+ "auris-log",
  "auris-macros",
  "auris-mock-indicator",
+ "auris-one-wire",
+ "auris-power",
+ "auris-pwm-led",
+ "auris-shell",
+ "auris-sleep",
  "auris-start-esp32",
  "auris-supervisor",
  "auris-vl53l0x",
@@ -43,6 +53,8 @@ dependencies = [
  "embassy-sync",
  "embassy-time",
  "embedded-hal 1.0.0",
+ "embedded-hal-async",
+ "embedded-io",
 ]
 
 [[package]]
@@ -60,6 +72,15 @@ dependencies = [
  "embassy-time",
  "embassy-time-driver",
  "embassy-time-queue-utils",
+]
+
+[[package]]
+name = "auris-bh1750"
+version = "0.1.0"
+dependencies = [
+ "auris-device",
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
 ]
 
 [[package]]
@@ -84,6 +105,12 @@ name = "auris-board"
 version = "0.1.0-preview.1"
 dependencies = [
  "auris-chip-esp32",
+ "auris-clock",
+ "auris-device",
+ "auris-pwm-led",
+ "auris-sleep",
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
  "toml_edit",
 ]
 
@@ -100,14 +127,19 @@ version = "0.1.0-preview.1"
 dependencies = [
  "auris-boot",
  "auris-chip-esp32",
- "auris-ota-link",
+ "auris-link",
 ]
+
+[[package]]
+name = "auris-c"
+version = "0.1.0-preview.1"
 
 [[package]]
 name = "auris-chip-esp32"
 version = "0.1.0-preview.1"
 dependencies = [
  "auris-boot",
+ "auris-one-wire",
  "embedded-hal 1.0.0",
  "embedded-hal-async",
 ]
@@ -119,10 +151,14 @@ dependencies = [
  "auris-board",
  "auris-boot",
  "auris-chip-esp32",
+ "auris-clock",
  "auris-crash",
+ "auris-link",
+ "auris-log",
  "auris-ota",
  "auris-ota-link",
  "auris-pack",
+ "auris-shell",
  "cliclack",
  "console",
  "crossterm",
@@ -138,10 +174,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "auris-clock"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris-link",
+ "auris-sleep",
+]
+
+[[package]]
 name = "auris-crash"
 version = "0.1.0-preview.1"
 dependencies = [
  "auris-boot",
+]
+
+[[package]]
+name = "auris-device"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+]
+
+[[package]]
+name = "auris-ds18b20"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris-one-wire",
+ "embedded-hal 1.0.0",
 ]
 
 [[package]]
@@ -155,6 +215,7 @@ dependencies = [
 name = "auris-gpio-led"
 version = "0.1.0-preview.1"
 dependencies = [
+ "auris-device",
  "embedded-hal 1.0.0",
 ]
 
@@ -170,9 +231,23 @@ dependencies = [
  "auris-chip-esp32",
  "auris-crash",
  "auris-kernel",
+ "auris-one-wire",
  "auris-runtime-esp32",
+ "auris-sleep",
  "embedded-hal 1.0.0",
+ "embedded-io",
 ]
+
+[[package]]
+name = "auris-link"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris-boot",
+]
+
+[[package]]
+name = "auris-log"
+version = "0.1.0-preview.1"
 
 [[package]]
 name = "auris-macros"
@@ -188,9 +263,14 @@ dependencies = [
 name = "auris-mock-indicator"
 version = "0.1.0-preview.1"
 dependencies = [
+ "auris-device",
  "auris-gpio-led",
  "embedded-hal 1.0.0",
 ]
+
+[[package]]
+name = "auris-one-wire"
+version = "0.1.0-preview.1"
 
 [[package]]
 name = "auris-ota"
@@ -211,7 +291,9 @@ dependencies = [
  "auris-boot",
  "auris-chip-esp32",
  "auris-kernel",
+ "auris-link",
  "auris-ota",
+ "auris-power",
  "auris-storage",
  "auris-supervisor",
  "p256",
@@ -225,7 +307,21 @@ dependencies = [
  "auris-boot",
  "auris-chip-esp32",
  "auris-crash",
+ "auris-log",
+ "auris-shell",
  "sha2 0.11.3",
+]
+
+[[package]]
+name = "auris-power"
+version = "0.1.0-preview.1"
+
+[[package]]
+name = "auris-pwm-led"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris-device",
+ "embedded-hal 1.0.0",
 ]
 
 [[package]]
@@ -250,6 +346,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "auris-shell"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris-boot",
+ "auris-crash",
+ "auris-link",
+ "auris-ota",
+ "auris-signature",
+ "p256",
+]
+
+[[package]]
+name = "auris-sht3x"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris-c",
+ "embedded-hal 1.0.0",
+]
+
+[[package]]
 name = "auris-signature"
 version = "0.1.0-preview.1"
 dependencies = [
@@ -258,17 +374,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "auris-sleep"
+version = "0.1.0-preview.1"
+
+[[package]]
 name = "auris-start-esp32"
 version = "0.1.0-preview.1"
 dependencies = [
  "auris-boot",
  "auris-chip-esp32",
+ "auris-clock",
  "auris-crash",
  "auris-kernel",
  "auris-kernel-esp32",
+ "auris-link",
+ "auris-log",
  "auris-ota",
  "auris-ota-link",
  "auris-runtime-esp32",
+ "auris-shell",
+ "auris-signature",
+ "auris-sleep",
  "auris-supervisor",
 ]
 
@@ -286,6 +412,15 @@ name = "auris-supervisor"
 version = "0.1.0-preview.1"
 dependencies = [
  "auris-kernel",
+]
+
+[[package]]
+name = "auris-veml7700"
+version = "0.1.0"
+dependencies = [
+ "auris-device",
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
 ]
 
 [[package]]
@@ -801,6 +936,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a263f718a730e25be23d69aef9982b832a15400a3e8c60b02a31158679fed426"
 
 [[package]]
+name = "example-esp32-apps"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+]
+
+[[package]]
 name = "example-esp32-async-test"
 version = "0.1.0-preview.1"
 dependencies = [
@@ -885,6 +1027,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "example-esp32-c-driver-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-sht3x",
+]
+
+[[package]]
 name = "example-esp32-callback-test"
 version = "0.1.0-preview.1"
 dependencies = [
@@ -900,6 +1050,15 @@ dependencies = [
  "auris-boot",
  "auris-chip-esp32",
  "auris-runtime-esp32",
+]
+
+[[package]]
+name = "example-esp32-clock-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-chip-esp32",
+ "auris-start-esp32",
 ]
 
 [[package]]
@@ -933,6 +1092,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "example-esp32-io-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-chip-esp32",
+ "auris-kernel",
+ "auris-kernel-esp32",
+ "auris-runtime-esp32",
+]
+
+[[package]]
 name = "example-esp32-kernel-test"
 version = "0.1.0-preview.1"
 dependencies = [
@@ -940,6 +1110,42 @@ dependencies = [
  "auris-chip-esp32",
  "auris-kernel",
  "auris-kernel-esp32",
+ "auris-runtime-esp32",
+]
+
+[[package]]
+name = "example-esp32-light-bh1750"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-bh1750",
+]
+
+[[package]]
+name = "example-esp32-light-sleep-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-chip-esp32",
+ "auris-kernel-esp32",
+ "auris-runtime-esp32",
+ "auris-start-esp32",
+]
+
+[[package]]
+name = "example-esp32-light-veml7700"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-veml7700",
+]
+
+[[package]]
+name = "example-esp32-log-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-chip-esp32",
  "auris-runtime-esp32",
 ]
 
@@ -965,6 +1171,56 @@ dependencies = [
 ]
 
 [[package]]
+name = "example-esp32-page-examples"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-pwm-led",
+]
+
+[[package]]
+name = "example-esp32-panic-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris-chip-esp32",
+ "auris-kernel",
+ "auris-kernel-esp32",
+ "auris-runtime-esp32",
+ "embedded-hal 1.0.0",
+]
+
+[[package]]
+name = "example-esp32-power"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+]
+
+[[package]]
+name = "example-esp32-pulse-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris-chip-esp32",
+ "auris-ds18b20",
+ "auris-kernel",
+ "auris-kernel-esp32",
+ "auris-one-wire",
+ "auris-runtime-esp32",
+ "embedded-hal 1.0.0",
+]
+
+[[package]]
+name = "example-esp32-radio-io-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-chip-esp32",
+ "auris-kernel",
+ "auris-kernel-esp32",
+ "auris-radio-esp32",
+]
+
+[[package]]
 name = "example-esp32-radio-start"
 version = "0.1.0-preview.1"
 dependencies = [
@@ -976,11 +1232,68 @@ dependencies = [
 ]
 
 [[package]]
+name = "example-esp32-schedule-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-chip-esp32",
+ "auris-kernel",
+ "auris-start-esp32",
+]
+
+[[package]]
+name = "example-esp32-shell-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-chip-esp32",
+]
+
+[[package]]
 name = "example-esp32-signature-test"
 version = "0.1.0-preview.1"
 dependencies = [
  "auris",
  "auris-signature",
+]
+
+[[package]]
+name = "example-esp32-sleep-after"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+]
+
+[[package]]
+name = "example-esp32-sleep-every"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+]
+
+[[package]]
+name = "example-esp32-sleep-night"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+]
+
+[[package]]
+name = "example-esp32-sleep-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-boot",
+ "auris-chip-esp32",
+ "auris-kernel-esp32",
+]
+
+[[package]]
+name = "example-esp32-spi-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-chip-esp32",
 ]
 
 [[package]]
@@ -990,6 +1303,13 @@ dependencies = [
  "auris-chip-esp32",
  "auris-crash",
  "auris-runtime-esp32",
+]
+
+[[package]]
+name = "example-esp32-stay-awake"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
 ]
 
 [[package]]
@@ -1037,10 +1357,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "example-esp32-uart-test"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-boot",
+ "auris-chip-esp32",
+ "auris-kernel",
+ "auris-kernel-esp32",
+]
+
+[[package]]
+name = "example-esp32-update-power"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-power",
+]
+
+[[package]]
+name = "example-esp32-update-power-mains"
+version = "0.1.0-preview.1"
+dependencies = [
+ "auris",
+ "auris-power",
+]
+
+[[package]]
 name = "example-esp32-update-test"
 version = "0.1.0-preview.1"
 dependencies = [
  "auris",
+ "auris-chip-esp32",
 ]
 
 [[package]]

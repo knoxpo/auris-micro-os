@@ -1,0 +1,12 @@
+[package]
+name = "auris-clock"
+description = "The rules of the time of day: sources, drift, jumps and time zones"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+auris-link.workspace = true
+auris-sleep.workspace = true

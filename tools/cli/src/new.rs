@@ -9,7 +9,9 @@ use auris_board::{FlashSize, PROFILES, Profile, TARGETS, flash_kib};
 
 use crate::{
     IS_RELEASE,
+    choice::{PREFIX, Tool, Wanted},
     commands::{Options, did_you_mean},
+    device_crate,
     output::{Failure, array, object, print_error, string},
     prompt, ui,
 };
@@ -46,10 +48,14 @@ target = "xtensa-esp32-none-elf"
 build-std = ["core", "alloc"]
 trim-paths = true
 "#;
-const TOOLCHAIN: &str = r#"# Espressif's Rust compiler. `auris setup` installs it.
-[toolchain]
-channel = "esp"
-"#;
+
+/// The file that pins the compiler of a project. rustup reads it too.
+pub fn toolchain(wanted: &Wanted) -> String {
+    format!(
+        "# Espressif's Rust compiler, and the GCC that belongs to it. If it is missing: auris setup\n[toolchain]\nchannel = \"{PREFIX}{}\"\n",
+        wanted.text()
+    )
+}
 
 /// Path in the project, and contents.
 type File = (String, String);
@@ -154,7 +160,11 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
     let manifest = MANIFEST
         .replace("{name}", &name)
         .replace("{chip}", chip)
-        .replace("{auris}", &dependency(auris.as_deref()));
+        .replace("{auris}", &dependency(auris.as_deref()))
+        .replace(
+            "{device}",
+            &device_crate::new_entry(&dependency(auris.as_deref())),
+        );
     let files: [File; 9] = [
         ("Cargo.toml".into(), manifest),
         ("Cargo.lock".into(), LOCKFILE.into()),
@@ -168,7 +178,10 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
         (board.clone(), board_file),
         ("build.rs".into(), BUILD.into()),
         (".cargo/config.toml".into(), CARGO_CONFIG.into()),
-        ("rust-toolchain.toml".into(), TOOLCHAIN.into()),
+        (
+            "rust-toolchain.toml".into(),
+            toolchain(&Wanted::release(Tool::Compiler)),
+        ),
         ("src/main.rs".into(), MAIN.into()),
         (".gitignore".into(), "/target\n".into()),
     ];

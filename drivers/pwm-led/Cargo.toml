@@ -1,0 +1,30 @@
+[package]
+name = "auris-pwm-led"
+description = "Driver for a light on a PWM output, with a brightness"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[package.metadata.auris]
+schema = 1
+kind = "driver"
+adi = 2
+device = "PwmLed"
+provides = ["light.v1", "light.dim.v1"]
+stack_bytes = 32
+heap = false
+
+[package.metadata.auris.bind.output]
+type = "pwm"
+
+[lib]
+doctest = false
+
+[dependencies]
+auris-device.workspace = true
+embedded-hal.workspace = true
+
+[dev-dependencies]
+auris-device = { workspace = true, features = ["simulated"] }

@@ -29,8 +29,7 @@ fi
 choose_layout
 find_port
 mkdir -p target/logs "$folder"
-cargo +esp build --locked --release --target xtensa-esp32-none-elf -Zbuild-std=core,alloc \
-  --target-dir target/esp32 -p auris-bootloader-esp32 -p example-esp32-stress-test $layout_args
+build_esp32 -p auris-bootloader-esp32 -p example-esp32-stress-test $layout_args
 built=target/esp32/xtensa-esp32-none-elf/release
 out=target/flash/stress
 scripts/flash_file.sh "$built/auris-bootloader-esp32" "$built/example-esp32-stress-test" 0.0.1 "$out"

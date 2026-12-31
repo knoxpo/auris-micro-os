@@ -342,3 +342,16 @@ impl<E> From<E> for StoreError<E> {
         StoreError::Flash(e)
     }
 }
+
+// Down here, because the messages of a panic hold line numbers.
+impl Kind {
+    /// For people, in the middle of a sentence.
+    pub fn reason(self) -> &'static str {
+        match self {
+            Kind::Panic => "panic",
+            Kind::Watchdog => "hang",
+            Kind::Deadline => "missed deadline",
+            Kind::SelfTest => "failed self-test",
+        }
+    }
+}

@@ -11,7 +11,13 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+auris-clock.workspace = true
+auris-sleep.workspace = true
 toml_edit.workspace = true
 
 [dev-dependencies]
 auris-chip-esp32.workspace = true
+auris-device = { workspace = true, features = ["simulated"] }
+auris-pwm-led.workspace = true
+embedded-hal.workspace = true
+embedded-hal-async.workspace = true

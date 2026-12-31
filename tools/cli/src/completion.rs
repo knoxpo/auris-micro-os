@@ -307,7 +307,7 @@ mod tests {
         assert_eq!(of("new --target e"), "esp32-wroom-32");
         assert_eq!(of("help mo"), "monitor");
         assert_eq!(of("help monitor mo"), "");
-        assert_eq!(of("b"), "build board");
+        assert_eq!(of("b"), "build bench board");
         assert_eq!(of("board "), "check init");
         assert_eq!(of("help board c"), "check");
         assert_eq!(of("help board check "), "--json --no-input --help");

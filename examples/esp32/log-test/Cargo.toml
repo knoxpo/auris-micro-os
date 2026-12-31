@@ -1,0 +1,25 @@
+[package]
+name = "example-esp32-log-test"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT OR Apache-2.0"
+publish.workspace = true
+
+[features]
+default = ["test"]
+test = ["log"]
+log = ["auris/log"]
+# Without `test`, a small program with 20 messages, to see what they take: with `log` as log messages, with
+# `print` as text, and without both not at all.
+print = []
+
+[[bin]]
+name = "example-esp32-log-test"
+test = false
+bench = false
+
+[dependencies]
+auris = { workspace = true, features = ["esp32"] }
+auris-chip-esp32.workspace = true
+auris-runtime-esp32.workspace = true

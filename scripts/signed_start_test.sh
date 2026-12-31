@@ -27,8 +27,7 @@ cargo build --quiet --locked --target-dir target/host -p auris-pack
 
 built=target/esp32/xtensa-esp32-none-elf/release
 build() { # [option], for the bootloader
-  cargo +esp build --quiet --locked --release --target xtensa-esp32-none-elf -Zbuild-std=core,alloc \
-    --target-dir target/esp32 -p auris-bootloader-esp32 $layout_args "$@"
+  build_esp32 --quiet -p auris-bootloader-esp32 $layout_args "$@"
 }
 build -p example-esp32-hello
 scripts/flash_file.sh "$built/auris-bootloader-esp32" "$built/example-esp32-hello" 0.0.1 "$work/off"
