@@ -1237,6 +1237,7 @@ version = "0.1.0-preview.1"
 dependencies = [
  "auris",
  "auris-chip-esp32",
+ "auris-kernel",
  "auris-start-esp32",
 ]
 

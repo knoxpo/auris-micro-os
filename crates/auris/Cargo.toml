@@ -19,6 +19,8 @@ update = ["auris-start-esp32?/update"]
 # The module `shell`, which answers commands over the serial line. It is open to whoever has the cable, unless
 # this is a release.
 shell = ["dep:auris-shell", "auris-start-esp32?/shell"]
+# The command `threads`, and with it `auris inspect tasks`, also shows the processor time of each thread.
+task-times = ["shell", "auris-start-esp32?/task-times"]
 # What a release makes of `shell`. `auris` chooses these from `auris.toml`, so a project does not name them.
 shell-signed = ["shell", "auris-start-esp32?/shell-signed"]
 shell-control = ["shell", "auris-start-esp32?/shell-control"]

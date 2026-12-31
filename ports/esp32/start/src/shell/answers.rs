@@ -372,6 +372,8 @@ impl Device for Chip<'_> {
                     activity,
                     stack_used: thread.stack_used,
                     stack_size: thread.stack_size,
+                    #[cfg(feature = "task-times")]
+                    ran: auris_kernel::processor_time(number),
                 },
             );
         }

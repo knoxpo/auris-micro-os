@@ -242,6 +242,9 @@ pub(crate) unsafe fn long(alarm: u64, rate: Rate, high: u64, low: u64) -> End {
     let begin = (timer::now(), chip::ticks());
     // SAFETY: promised by the caller.
     let (woke, _, now) = unsafe { sleep_until(alarm, begin, rate) };
+    // This runs in the thread that asked for the sleep, which did nothing meanwhile.
+    #[cfg(feature = "task-times")]
+    auris_kernel::slept(now - begin.0);
     // The contact of a button can be open again right now, because it bounces.
     let seen = pin::seen_levels() | sleep::held(high, true) | sleep::held(low, false);
     for pin in (0..40).filter(|pin| own >> pin & 1 != 0) {

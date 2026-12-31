@@ -157,8 +157,25 @@ impl App {
     }
 }
 
-/// `auris inspect power`: one command, with other words if there is no answer.
+/// `auris inspect tasks`: the threads of the program, with the processor time of each if it counts that.
+pub fn tasks(options: &Options, json: bool) -> Result<String, Failure> {
+    let answer = ask_once(options, "threads", json)?;
+    // The heading of that column, which only a program with the feature prints.
+    if !answer.contains("PROCESSOR TIME") {
+        print_error(
+            "this program does not count processor time. For that, add \"task-times\" to the features of `auris` in Cargo.toml, and write it to the board again",
+        );
+    }
+    Ok(answer)
+}
+
+/// `auris inspect power`
 pub fn power(options: &Options, json: bool) -> Result<String, Failure> {
+    ask_once(options, "power", json)
+}
+
+/// One command of the shell for `auris inspect`, with other words if there is no answer.
+fn ask_once(options: &Options, line: &str, json: bool) -> Result<String, Failure> {
     let port = match options.value("--port") {
         None => port::ask(),
         port => port::choose(port),
@@ -166,7 +183,7 @@ pub fn power(options: &Options, json: bool) -> Result<String, Failure> {
     port::check_free(&port)?;
     serial::on_ctrl_c(&STOP);
     let mut link = Link::open_port(&port, options.value("--key").map(Into::into))?;
-    let result = run_one(&mut link, "power", LONGEST, json).and_then(|done| done.map_err(|end| match end {
+    let result = run_one(&mut link, line, LONGEST, json).and_then(|done| done.map_err(|end| match end {
         End::UnknownCommand => Failure::failed(
             "the program on the board is older than this command. Build it again with a newer Auris",
         ),

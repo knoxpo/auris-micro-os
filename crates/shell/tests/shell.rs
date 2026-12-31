@@ -100,6 +100,8 @@ impl Device for Chip {
                     activity: activities[number % 3],
                     stack_used: [1204, 940, 101_600][number % 3],
                     stack_size: [4096, 4096, 104_848][number % 3],
+                    #[cfg(feature = "times")]
+                    ran: [61_234_567, 999, 4_000_000][number % 3],
                 },
             );
         }
@@ -278,6 +280,14 @@ fn output(answers: &[Answer]) -> String {
     all
 }
 
+#[cfg(feature = "times")]
+const THREADS: &str = " #  NAME              PRIORITY  STATE    PROCESSOR TIME  MOST STACK USED
+ 0  panel                    7  waiting        61.234 s      1,204 of 4,096
+ 1  console                  2  running         0.000 s      940 of 4,096
+ 2  a thread with a long name        31  ready           4.000 s      101,600 of 104,848
+since the start: 0.000 s
+";
+#[cfg(not(feature = "times"))]
 const THREADS: &str = " #  NAME              PRIORITY  STATE    MOST STACK USED
  0  panel                    7  waiting  1,204 of 4,096
  1  console                  2  running  940 of 4,096
@@ -587,7 +597,19 @@ fn a_long_output_comes_whole() {
     device.chip.count = 3000;
     let text = output(&device.run(1, "threads"));
     assert!(text.len() > 2 * 65536);
-    assert_eq!(text.lines().count(), 3001);
+    // With processor times, the last line says since when they count.
+    let lines = if cfg!(feature = "times") { 3002 } else { 3001 };
+    assert_eq!(text.lines().count(), lines);
+}
+
+/// The processor times are shown beside the time that they are a part of.
+#[cfg(feature = "times")]
+#[test]
+fn threads_says_since_when_the_time_counts() {
+    let mut device = Running::opened();
+    device.chip.uptime = 93_784_005_000;
+    let text = output(&device.run(1, "threads"));
+    assert!(text.ends_with("\nsince the start: 93784.005 s\n"), "{text}");
 }
 
 #[test]

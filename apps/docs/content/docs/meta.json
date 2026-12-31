@@ -189,6 +189,7 @@
             "cli/ota",
             "cli/crashes",
             "cli/power",
+            "cli/tasks",
             "cli/time",
             "cli/add",
             "cli/marketplace",

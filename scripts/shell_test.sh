@@ -10,6 +10,8 @@
 #                               script has the board. The last line says if all passed
 #   shell_test.sh emulator time, shell_test.sh board time
 #                               only the last part, which takes about 2 minutes on the board
+#   shell_test.sh emulator tasks, shell_test.sh board tasks
+#                               only the part about the processor time of the threads, `auris inspect tasks`
 #   shell_test.sh size          only builds, and compares with the same program without a shell
 # AURIS_PROFILE chooses the profile, as in run.sh.
 # On the board, it writes the bootloader, the program and an empty slot choice, as run.sh does, once for each
@@ -17,8 +19,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/env.sh
-[[ "$*" =~ ^(emulator|board|size|emulator time|board time)$ ]] ||
-  { echo "usage: shell_test.sh size, or shell_test.sh emulator|board [time]" >&2; exit 2; }
+[[ "$*" =~ ^(emulator|board|size|(emulator|board) (time|tasks))$ ]] ||
+  { echo "usage: shell_test.sh size, or shell_test.sh emulator|board [time|tasks]" >&2; exit 2; }
 choose_layout
 if [ "$1" = board ]; then
   find_port
@@ -53,6 +55,8 @@ make off --features auris/shell-off
 make without-key --features auris/shell-signed
 make clock --features "$key,auris/shell-signed,auris/clock"
 make clock-off --features auris/shell-off,auris/clock
+make times --features auris/task-times
+make times-signed --features "$key,auris/task-times,auris/shell-signed"
 # Only a signed shell in a program with a clock has the command.
 for name in with signed control clock clock-off; do
   has=0
@@ -116,7 +120,7 @@ programs() {
     fi
   done
 }
-[ "${2:-}" != time ] || programs() { :; }
+[ -z "${2:-}" ] || programs() { :; }
 case $1 in
   emulator)
     # Slot A as an update that has not confirmed itself yet. Nano has no trials.

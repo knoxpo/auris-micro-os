@@ -75,7 +75,7 @@ pub const GROUPS: [(&str, &str); 6] = [
     ("board", "Check a board file, or start a new one"),
     (
         "inspect",
-        "Show the pins, the memory, the crashes or the sleep of a project",
+        "Show the pins, the memory, the crashes, the threads or the sleep of a project",
     ),
     (
         "marketplace",
@@ -302,6 +302,28 @@ on trial, that ends the trial, and the old version comes back.",
         options: &[PORT],
         example: "auris inspect crashes",
         run: crashes::run,
+    },
+    Command {
+        name: "inspect tasks",
+        about: "Show the threads of the running program, their stacks and processor time",
+        word: "",
+        details: "\
+Asks the program that runs on the board: its threads, their priorities, what each does now and how
+deep its stack went. With the feature `task-times` of `auris`, also how much processor time each has
+had since the start. It changes nothing. The program needs the feature `shell` of Auris, or
+`task-times`, which brings it. A release answers only the owner of a key.
+
+A device in deep sleep does not answer. Then this command ends with exit code 3.",
+        options: &[
+            PORT,
+            flag(
+                "--key",
+                "<FILE>",
+                "signs for the shell of a release, and not ~/.auris/keys/<program>-shell.key",
+            ),
+        ],
+        example: "auris inspect tasks",
+        run: shell::tasks,
     },
     Command {
         name: "inspect power",
@@ -1029,7 +1051,7 @@ mod tests {
             ),
             (
                 "inspect --json",
-                "Use `auris inspect pins` or `auris inspect memory` or `auris inspect crashes` or `auris inspect power`",
+                "Use `auris inspect pins` or `auris inspect memory` or `auris inspect crashes` or `auris inspect tasks` or `auris inspect power`",
             ),
             (
                 "board chek",

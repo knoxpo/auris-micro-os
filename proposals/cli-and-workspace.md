@@ -1,7 +1,7 @@
 # Proposal: command line and workspace
 
 Status: agreed on 26 December 2026. `new`, `build`, `flash`, `monitor`, `doctor`, `setup`, `board check`,
-`board init`, `inspect pins`, `inspect memory` and `explain` work, for projects that use a local copy of
+`board init`, `inspect pins`, `inspect memory`, `inspect tasks` and `explain` work, for projects that use a local copy of
 this repository. [Installing](../docs/install.md) says how releases are made.
 
 ## Decided
@@ -262,9 +262,14 @@ PRD section 11 also lists these for M1. Each needs something that is not there y
 
 | Command | Why it waits |
 |---|---|
-| `test` | A project's program is for the chip and has no tests that run on a computer. Tests on the board need an agreed way to say which test runs and how it ended. Until then, `cargo test` works for logic in a package of its own, and `monitor --until` lets a script wait for a text of a test program |
-| `bench` | The measurements are in `examples/esp32/benchmark` and measure the kernel, not a project. `scripts/benchmark.sh` runs them, stores them with the build ID, and takes the lock of the test board, which `auris` does not know |
-| `inspect tasks` | A running program does not say which threads it has, how deep their stacks went or how much time they took. The kernel would have to count that, and send it over the serial port, which belongs to the diagnostics of M4. `inspect memory` shows the stacks as they are planned |
+| `test` | A project's program is for the chip and has no tests that run on a computer. Tests on the board need an agreed way to say which test runs and how it ended. Until then, `cargo test` works for logic in a package of its own, and `monitor --until` lets a script wait for a text of a test program. [Proposal](test-and-bench.md) |
+| `bench` | The measurements are in `examples/esp32/benchmark` and measure the kernel, not a project. `scripts/benchmark.sh` runs them, stores them with the build ID, and takes the lock of the test board, which `auris` does not know. [Proposal](test-and-bench.md) |
+
+`inspect tasks` waited too, and is built. It did not need the diagnostics of M4: it asks the
+[shell](device-shell.md), whose `threads` command already had the names, priorities and stacks, so a
+release is locked as for every command of it. The kernel counts processor time only for a program
+with the feature `task-times`. [auris inspect tasks](../apps/docs/content/docs/cli/tasks.md) has
+what the time includes.
 
 ## Order of work
 
