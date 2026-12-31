@@ -12,7 +12,8 @@ mkdir -p target/logs
 host() {
   cargo fmt --all --check &&
     cargo clippy --locked --all-targets --features auris-kernel/trace --target-dir target/host -- -D warnings &&
-    cargo test --locked --features auris-kernel/trace --target-dir target/host &&
+    # Goes on after a failure, so that one run shows every problem.
+    cargo test --locked --no-fail-fast --features auris-kernel/trace --target-dir target/host &&
     cargo test --locked -p auris-kernel --features near-wraps --target-dir target/host &&
     # The processor time of each thread, which is off in the runs above, also in the shell.
     cargo clippy --locked -p auris-kernel -p auris-shell --all-targets --features auris-kernel/times,auris-shell/times --target-dir target/host -- -D warnings &&
