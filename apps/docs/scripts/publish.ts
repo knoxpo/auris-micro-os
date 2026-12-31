@@ -5,7 +5,8 @@ import { docsDir } from './paths';
 
 /*
  * Checks and builds the site, and puts it on the branch that GitHub Pages serves, as one commit.
- * Only a person starts this. It touches no other branch, and no file outside dist/.
+ * The workflow `publish-site.yml` starts this after each change on main, and a person can too. It
+ * touches no other branch, and no file outside dist/.
  */
 const branch = 'gh-pages';
 const domain = 'auris.knoxpo.com';
