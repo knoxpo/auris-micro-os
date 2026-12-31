@@ -56,3 +56,18 @@ result size, main data RAM: 19280 of 122880 bytes
 result size, upper data RAM: 0 of 98768 bytes
 result size, instruction RAM: 12376 of 130048 bytes
 result size, RTC memory: 732 of 8192 bytes
+
+The same day, at 69f6c051c908, after the steps of a measurement became 32 for each power of two, so these
+numbers are not rounded to 100 ns like those above. `auris test` passed again with 11, and:
+
+$ auris bench
+result reading the clock: median 316 ns, 99% 316 ns, longest 8045 ns
+result a number through a queue: median 3466 ns, 99% 3466 ns, longest 58370 ns
+
+$ auris test late   (a program that panics 50 ms after its last line)
+panic in thread "main": late.rs:17 after the last line
+late: FAILED: panic in thread "main": late.rs:17 after the last line. a restart that was not planned, after start 1
+exit code 1
+
+$ auris bench long  (one of 10,000 samples sleeps 10 ms)
+result reading the clock, one long sample: median 350 ns, 99% 350 ns, longest 10006641 ns
