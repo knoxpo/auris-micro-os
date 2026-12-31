@@ -6,6 +6,28 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 ## Unreleased
 
+## 0.1.0-preview.2
+
+Not released yet, unless it is on the [releases page](https://github.com/knoxpo/auris-micro-os/releases). The commands below work once it is there.
+
+### Install
+
+macOS on Apple silicon, and Linux on x64 and arm64:
+
+```bash
+curl -fsSL https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.2/install.sh | sh
+```
+
+Windows on x64, in PowerShell:
+
+```powershell
+irm https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.2/install.ps1 | iex
+```
+
+With npm: `npm install -g @auris-os/auris@preview`. The part `@preview` is needed.
+
+Then `auris setup` gets the compiler for the ESP32, and `auris new` creates a project. [More about installing](docs/install.md)
+
 ### Documentation
 
 - The guides start with the install script, and need no copy of the repository. Work on Auris itself has [a page of its own](apps/docs/content/docs/contributing/setup.md).
@@ -101,27 +123,9 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 ## 0.1.0-preview.1
 
-Not released yet, unless it is on the [releases page](https://github.com/knoxpo/auris-micro-os/releases). The commands below work once it is there.
+Never released.
 
 The first preview of Auris Micro OS, a small real-time operating system in Rust for the ESP32. Names, commands and file formats may change in the next version, without a way to convert a project. The [roadmap](docs/roadmap.md) says how each part was tested.
-
-### Install
-
-macOS on Apple silicon, and Linux on x64 and arm64:
-
-```bash
-curl -fsSL https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.1/install.sh | sh
-```
-
-Windows on x64, in PowerShell:
-
-```powershell
-irm https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.1/install.ps1 | iex
-```
-
-With npm: `npm install -g @auris-os/auris@preview`. The part `@preview` is needed.
-
-Then `auris setup` gets the compiler for the ESP32, and `auris new` creates a project. [More about installing](docs/install.md)
 
 ### Kernel
 
