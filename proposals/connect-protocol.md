@@ -771,8 +771,11 @@ stayed the same. [All numbers](../benchmarks/connect-reconnect-esp32.txt).
 
 **With an iPhone over the radio**, 200 breaks [passed in one run](../benchmarks/connect-iphone-a824060a.txt): by the phone, by the device, and by a reset of the device.
 
-**C-01 is still not reached.** Nobody has walked away yet until the connection times out, and the memory was not measured over many breaks
-without a reset. An app in the background gets no answers from iOS, and Android was not tried.
+Another 200 [without a reset](../benchmarks/connect-iphone-37b3d6fb.txt) left the memory of the radio as it was after the tenth. Five times
+somebody carried the iPhone away until the connection timed out, and it came back with its key and the state.
+
+**C-01 is reached**, in three runs together and not in one where all four ways take turns. Over the radio, five kinds of requests without a proof
+were tried. All others were refused on a computer. An app in the background gets no answers from iOS, and Android was not tried.
 
 ## Examples in bytes
 
