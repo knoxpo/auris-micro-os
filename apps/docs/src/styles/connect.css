@@ -1,0 +1,195 @@
+/* The way to the phone. */
+.au-route ol {
+  display: grid;
+}
+.au-route li {
+  position: relative;
+  padding-inline-start: 2rem;
+}
+.au-route li::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: 0.25rem;
+  width: 0.875rem;
+  height: 0.875rem;
+  border: 2px solid #6f748c;
+  border-radius: 0.25rem;
+  background: #12141d;
+  translate: 0 -50%;
+}
+/* The path to the next stop. It is lit as far as the work is done. */
+.au-route li:not(.au-route-end)::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: calc(0.6875rem - 1px);
+  height: 100%;
+  border-inline-start: 2px dashed #4a4e6b;
+}
+.au-route li:is([data-state="Works"], [data-state="Builds"])::before {
+  border-color: #b0b1ff;
+  background: #b0b1ff;
+}
+.au-route li:is([data-state="Works"], [data-state="Builds"])::after {
+  border-color: #b0b1ff;
+  border-style: solid;
+}
+.au-route li[data-state="Partly"]::before {
+  border-color: #b0b1ff;
+  background: linear-gradient(#12141d 50%, #b0b1ff 50%);
+}
+.au-route button,
+.au-route-end {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 2.75rem;
+}
+.au-route button {
+  justify-content: space-between;
+  gap: 1rem;
+  padding-inline: 0.875rem;
+  border-radius: 0.5rem;
+  font-weight: 600;
+  text-align: start;
+}
+.au-route button > :last-child {
+  color: #9a9eb3;
+  font: 500 0.8125rem var(--font-mono);
+}
+.au-route li:is([data-state="Works"], [data-state="Builds"], [data-state="Partly"]) button > :last-child {
+  color: #b0b1ff;
+}
+.au-route button:hover {
+  background: #1b1e2b;
+}
+.au-route button[aria-pressed="true"] {
+  background: #26284a;
+}
+.au-route-end {
+  gap: 0.5rem;
+  padding-inline-start: 2.875rem !important;
+  color: #9a9eb3;
+}
+.au-route-end svg {
+  width: 1.125rem;
+}
+.au-route > p[role="status"] {
+  min-height: 6rem;
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid #272b3a;
+  color: #b8bbcb;
+}
+.au-route > p strong {
+  color: #f8f7f3;
+}
+.au-route > p a {
+  color: #b0b1ff;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.au-key-maker {
+  display: grid;
+  gap: 1rem;
+}
+@media (min-width: 56rem) {
+  .au-key-maker {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.au-key-maker fieldset {
+  display: grid;
+  gap: 0.625rem;
+  min-width: 0;
+}
+.au-key-maker legend {
+  margin-bottom: 0.625rem;
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.875rem;
+}
+.au-key-maker label {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-control);
+  background: var(--color-fd-card);
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.9375rem;
+  cursor: pointer;
+}
+.au-key-maker label:has(:checked) {
+  border-color: var(--color-fd-primary);
+}
+.au-key-maker label strong {
+  display: block;
+  color: var(--color-fd-foreground);
+}
+.au-key-maker input {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  accent-color: var(--color-fd-primary);
+}
+.au-key-maker .au-dark {
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 1.25rem;
+  min-height: 14rem;
+}
+.au-key-maker [role="status"] {
+  color: #b8bbcb;
+}
+.au-key-maker [role="status"] strong {
+  display: block;
+  margin-bottom: 0.5rem;
+  color: #88d1aa;
+  font: 600 1.0625rem / 1.6 var(--font-mono);
+}
+.au-key-maker [data-refused] strong {
+  color: #ffa2af;
+}
+
+.au-room {
+  display: grid;
+  gap: 1rem;
+}
+.au-room > p:first-child {
+  color: var(--color-fd-muted-foreground);
+  font-size: 1.0625rem;
+}
+.au-room strong {
+  color: var(--color-fd-foreground);
+  font: 700 clamp(2.25rem, 5vw, 3.25rem) / 1 var(--font-display);
+  letter-spacing: -0.04em;
+}
+.au-room > div {
+  display: flex;
+  overflow: hidden;
+  height: 4rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-control);
+  background: var(--color-fd-card);
+}
+.au-room > div span {
+  display: grid;
+  align-items: center;
+  padding-inline: 1rem;
+  overflow: hidden;
+  background: var(--auris-action);
+  color: #fff;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.au-room > div span + span {
+  background: #3d3f87;
+}
+.au-room .faint {
+  max-width: 44rem;
+}

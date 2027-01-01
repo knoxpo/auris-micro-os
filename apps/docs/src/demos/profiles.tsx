@@ -1,1 +1,1 @@
-export { ProfilePanel as default } from '../profiles';
+export { ProfilePanel as default } from '@/components/profiles';

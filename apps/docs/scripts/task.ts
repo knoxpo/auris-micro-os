@@ -15,7 +15,7 @@ run('scripts/generate.ts');
 if (task === 'dev') run('--bun', 'vite', ...process.argv.slice(3));
 if (task === 'check') {
   run('x', 'tsc', '-p', 'tsconfig.json');
-  run('test', 'src');
+  run('test', 'src', 'scripts');
 }
 if (task === 'check' || task === 'build') {
   run('--bun', 'vite', 'build');

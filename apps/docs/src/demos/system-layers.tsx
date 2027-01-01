@@ -1,9 +1,9 @@
 import { ArrowLeft, ArrowRight, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { GAP, offsets, progress, stretch } from '../chip';
-import { bundle } from '../lanes';
-import { settings } from '../status';
+import { GAP, offsets, progress, stretch } from '@/lib/chip';
+import { bundle } from '@/lib/lanes';
+import { settings } from '@/data/status';
 
 type State = 'works' | 'tested' | 'simulated' | 'started' | 'planned';
 interface Layer {

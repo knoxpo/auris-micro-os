@@ -1,0 +1,367 @@
+/* Illustrations in guides: blocks written in Markdown and the live demos in src/demos. */
+.au-figure {
+  --au-on: #21694f;
+  --au-warn: #895418;
+  --au-off: #a83642;
+  --au-info: #5153ad;
+  margin-block: 1.75rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-panel);
+  color: var(--color-fd-card-foreground);
+  line-height: 1.45;
+}
+.dark .au-figure {
+  --au-on: #88d1aa;
+  --au-warn: #f2be7d;
+  --au-off: #ffa2af;
+  --au-info: #b0b1ff;
+}
+.au-figure-body {
+  padding: 1rem;
+}
+.au-figure-title {
+  padding: 0.625rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--color-fd-muted-foreground);
+}
+.au-figure [data-tone] {
+  --au-tone: var(--color-fd-muted-foreground);
+}
+.au-figure [data-tone="on"] {
+  --au-tone: var(--au-on);
+}
+.au-figure [data-tone="warn"] {
+  --au-tone: var(--au-warn);
+}
+.au-figure [data-tone="off"] {
+  --au-tone: var(--au-off);
+}
+.au-figure [data-tone="info"] {
+  --au-tone: var(--au-info);
+}
+.au-figure [data-tone="accent"] {
+  --au-tone: var(--color-fd-primary);
+}
+.au-panel {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid color-mix(in oklab, var(--au-tone) 55%, var(--color-fd-border));
+  border-radius: 0.625rem;
+  background: color-mix(in oklab, var(--au-tone) 7%, var(--color-fd-background));
+  transition:
+    background-color 200ms,
+    border-color 200ms;
+}
+.au-panel[data-tone="idle"] {
+  border-color: var(--color-fd-border);
+  background: color-mix(in oklab, var(--color-fd-secondary) 45%, var(--color-fd-background));
+}
+.au-panel[data-dim] {
+  border-style: dashed;
+}
+.au-badge {
+  flex: none;
+  padding: 0.0625rem 0.5rem;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--au-tone) 14%, transparent);
+  color: var(--au-tone);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+}
+.au-badge:is([data-tone="idle"], [data-tone="accent"]) {
+  color: color-mix(in oklab, var(--au-tone) 60%, var(--color-fd-foreground));
+}
+.au-parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.au-parts > * {
+  flex: 1 1 8.5rem;
+}
+.au-part,
+.au-action,
+.au-choice label {
+  padding: 0.4375rem 0.75rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 0.5rem;
+  background: var(--color-fd-background);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.au-action:disabled {
+  opacity: 0.5;
+}
+/* The label is the control; the radio stays reachable by keyboard and screen reader. */
+.au-choice label {
+  position: relative;
+  padding-block: 0.3125rem;
+}
+button.au-part:hover,
+.au-action:hover:not(:disabled),
+.au-choice label:hover {
+  border-color: color-mix(in oklab, var(--color-fd-primary) 60%, var(--color-fd-border));
+}
+.au-part[aria-expanded="true"],
+.au-choice label:has(:checked) {
+  border-color: var(--color-fd-primary);
+  background: color-mix(in oklab, var(--color-fd-primary) 12%, var(--color-fd-background));
+}
+.au-figure :is(button, input):focus-visible,
+.au-choice label:has(:focus-visible) {
+  outline: 2px solid var(--color-fd-primary);
+  outline-offset: 2px;
+}
+.au-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+.au-choice input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+.au-switch {
+  position: relative;
+  flex: none;
+  width: 2.25rem;
+  height: 1.25rem;
+  appearance: none;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--color-fd-muted-foreground) 70%, transparent);
+  transition: background-color 150ms;
+}
+.au-switch::after {
+  content: "";
+  position: absolute;
+  top: 0.1875rem;
+  left: 0.1875rem;
+  width: 0.875rem;
+  height: 0.875rem;
+  border-radius: 999px;
+  background: #fff;
+  transition: translate 150ms;
+}
+.au-switch:checked {
+  background: var(--au-on);
+}
+.au-switch:checked::after {
+  translate: 1rem;
+}
+.au-switch:disabled {
+  opacity: 0.45;
+}
+/* The bright green of dark mode would hide the white knob. */
+.dark .au-switch:checked {
+  background: #16a34a;
+}
+.au-stages {
+  counter-reset: au-stage;
+}
+.au-stage {
+  position: relative;
+  padding: 0 0 1.125rem 2.5rem;
+  counter-increment: au-stage;
+}
+.au-stage:last-child {
+  padding-bottom: 0;
+}
+.au-stage::before {
+  content: counter(au-stage);
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 999px;
+  background: var(--color-fd-background);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.375rem;
+  text-align: center;
+}
+.au-stage[data-primary]::before {
+  border-color: var(--color-fd-primary);
+  color: var(--color-fd-primary);
+}
+.au-stage:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 1.75rem;
+  bottom: 0.25rem;
+  left: 0.75rem;
+  width: 1px;
+  background: var(--color-fd-border);
+}
+@media (prefers-reduced-motion: reduce) {
+  .au-panel,
+  .au-switch,
+  .au-switch::after {
+    transition: none;
+  }
+}
+
+/* The rows of the memory map demo. */
+.au-region {
+  display: grid;
+  grid-template-columns: 6.25rem 1fr auto;
+  align-items: center;
+  gap: 0.75rem;
+  padding-inline: 0.75rem;
+  border: 1px solid var(--color-fd-border);
+  border-inline-start-width: 6px;
+  border-radius: 0.375rem;
+  background: var(--color-fd-background);
+  font-size: 0.8125rem;
+  text-align: start;
+}
+.au-region code {
+  font-size: 0.6875rem;
+}
+.au-region[aria-pressed="true"] {
+  border-block-color: var(--color-fd-primary);
+  border-inline-end-color: var(--color-fd-primary);
+  background: color-mix(in oklab, var(--color-fd-primary) 10%, var(--color-fd-background));
+}
+
+/* Small capitals of the brand: labels in the code font. */
+.au-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--color-fd-primary);
+}
+
+/* State machines and maps. */
+.au-graph {
+  position: relative;
+  width: 100%;
+  margin-inline: auto;
+  aspect-ratio: var(--au-ratio);
+}
+.au-graph svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.au-edge path {
+  fill: none;
+  stroke: color-mix(in oklab, var(--color-fd-muted-foreground) 45%, transparent);
+  stroke-width: 1.5;
+}
+.au-edge polygon {
+  fill: color-mix(in oklab, var(--color-fd-muted-foreground) 60%, var(--color-fd-card));
+}
+.au-edge .au-flow {
+  stroke: none;
+}
+.au-edge[data-lit] path {
+  stroke: var(--color-fd-primary);
+  stroke-width: 2;
+}
+.au-edge[data-lit] polygon {
+  fill: var(--color-fd-primary);
+}
+.au-edge[data-lit] .au-flow {
+  stroke: var(--color-fd-card);
+  stroke-width: 2.5;
+  stroke-dasharray: 5 19;
+  animation: au-flow 1.2s linear infinite;
+}
+@keyframes au-flow {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+.au-edge circle {
+  fill: var(--color-fd-card);
+  stroke: var(--color-fd-primary);
+  stroke-width: 1.5;
+}
+.au-edge text {
+  fill: var(--color-fd-primary);
+  font: 600 11px var(--font-mono);
+  text-anchor: middle;
+}
+.au-node {
+  position: absolute;
+  translate: -50% -50%;
+  display: grid;
+  place-items: center;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid color-mix(in oklab, var(--color-fd-muted-foreground) 45%, var(--color-fd-border));
+  border-radius: var(--auris-radius-control);
+  background: var(--color-fd-background);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  overflow-wrap: anywhere;
+  transition: border-color 150ms, background-color 150ms;
+}
+.au-node:hover {
+  border-color: var(--color-fd-primary);
+}
+.au-node[aria-pressed="true"] {
+  border-color: var(--color-fd-primary);
+  background: var(--color-fd-primary);
+  color: var(--color-fd-primary-foreground);
+}
+@container (max-width: 32rem) {
+  .au-graph {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    aspect-ratio: auto;
+  }
+  .au-graph svg {
+    display: none;
+  }
+  .au-node {
+    position: static;
+    translate: none;
+    width: auto !important;
+    height: auto !important;
+    padding: 0.5rem 0.75rem;
+  }
+}
+.au-action-row {
+  display: flex;
+  gap: 0.625rem;
+  width: 100%;
+  padding: 0.375rem 0.5rem;
+  border-radius: 0.375rem;
+  font-size: 0.875rem;
+  text-align: start;
+}
+.au-action-row:hover {
+  background: color-mix(in oklab, var(--color-fd-primary) 12%, transparent);
+}
+.au-number {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.375rem;
+  height: 1.375rem;
+  border: 1px solid var(--color-fd-primary);
+  border-radius: 999px;
+  color: var(--color-fd-primary);
+  font: 600 0.6875rem var(--font-mono);
+}
+@media (prefers-reduced-motion: reduce) {
+  .au-edge[data-lit] .au-flow {
+    animation: none;
+  }
+}

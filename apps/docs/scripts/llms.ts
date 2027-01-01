@@ -1,7 +1,7 @@
 import meta from '../content/docs/meta.json';
-import { release } from '../src/install';
-import { markdownPath } from '../src/model';
-import { comparePage, installPage, products, repository, site } from '../src/products';
+import { release } from '@/data/install';
+import { markdownPath } from '@/lib/model';
+import { comparePage, installPage, products, repository, site } from '@/data/products';
 
 /** A page as the files for AI agents need it. */
 export interface AgentPage {

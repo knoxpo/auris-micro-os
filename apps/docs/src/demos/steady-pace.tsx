@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { rounds } from '../reference';
-import { Range, Result } from '../kit';
+import { rounds } from '@/lib/reference';
+import { Range, Result } from '@/components/kit';
 
 const end = 640;
 const rows = [

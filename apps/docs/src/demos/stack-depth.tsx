@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { calls, guard, overrun, usedBy } from '../reference';
-import { Action, Choice, Result } from '../kit';
+import { calls, guard, overrun, usedBy } from '@/lib/reference';
+import { Action, Choice, Result } from '@/components/kit';
 
 export default function StackDepth() {
   const [size, setSize] = useState<'1024' | '2048'>('1024');

@@ -1,6 +1,6 @@
 import { type ReactNode, useContext, useState } from 'react';
 import { Link } from 'react-router';
-import { Snippets } from '../code';
+import { Snippets } from '@/components/code';
 
 /** Each part of hello: its lines in `program` of `emulator.ts`, counted from 0, and a picture. */
 const parts: { name: string; lines: number[]; what: string; here: string; url: string; picture: ReactNode }[] = [

@@ -29,6 +29,8 @@ export default defineConfig({
   base: process.env.DOCS_BASE ?? '/',
   plugins: [react(), tailwindcss(), liveContent()],
   publicDir: '.source',
+  // `@/` is `src/`, as in tsconfig.json.
+  resolve: { alias: { '@': join(import.meta.dirname, 'src') } },
   build: { target: 'esnext' },
   // The logo and icons live in the brand folder of the repository.
   server: { fs: { allow: ['../..'] } },

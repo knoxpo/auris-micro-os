@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Action, Result } from '../kit';
+import { Action, Result } from '@/components/kit';
 
 const places = 4;
 

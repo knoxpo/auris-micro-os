@@ -1,7 +1,7 @@
 import { copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { markdownPath, type SiteData } from '../src/model';
-import { comparePage, installPage, moved, products, roadmapPage } from '../src/products';
+import { markdownPath, type SiteData } from '@/lib/model';
+import { comparePage, installPage, moved, products, roadmapPage } from '@/data/products';
 import { docsDir } from './paths';
 import { worker } from './worker';
 

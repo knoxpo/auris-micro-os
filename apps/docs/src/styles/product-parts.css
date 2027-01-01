@@ -1,0 +1,365 @@
+.au-points {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: 1rem;
+}
+.au-points a {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 0.625rem;
+  height: 100%;
+  padding: 1.5rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-panel);
+  background: var(--color-fd-card);
+  transition: border-color 200ms;
+}
+.au-points a:hover {
+  border-color: var(--color-fd-primary);
+}
+.au-points a:hover .au-more svg {
+  translate: 0.25rem 0;
+}
+.au-points h3 {
+  font-size: 1.1875rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+.au-points h3 code {
+  color: var(--color-fd-primary);
+  font: 600 1.0625rem var(--font-mono);
+  letter-spacing: 0;
+}
+.au-points p {
+  color: var(--color-fd-muted-foreground);
+  line-height: 1.55;
+}
+
+.au-code {
+  display: grid;
+  align-items: center;
+  gap: 2rem 3rem;
+}
+@media (min-width: 60rem) {
+  .au-code {
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  }
+}
+.au-code pre {
+  overflow-x: auto;
+  font: 0.8125rem / 1.65 var(--font-mono);
+}
+/* The ways to a board, and what each one changes. */
+.au-boards {
+  display: grid;
+  gap: 0.75rem;
+}
+.au-boards-ways {
+  display: grid;
+  gap: 0.75rem;
+}
+.au-boards-ways button {
+  display: grid;
+  gap: 0.25rem;
+  align-content: center;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-panel);
+  background: var(--color-fd-card);
+  text-align: start;
+}
+.au-boards-ways button:hover {
+  border-color: var(--color-fd-primary);
+}
+.au-boards-ways button[aria-pressed="true"] {
+  border-color: var(--color-fd-primary);
+  background: var(--color-fd-accent);
+}
+.au-boards-ways span {
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.875rem;
+}
+.au-boards > .au-dark {
+  display: grid;
+  gap: 1.5rem 2.5rem;
+  align-items: center;
+}
+.au-boards-text {
+  display: grid;
+  gap: 0.75rem;
+  align-content: center;
+}
+.au-boards-text h3 {
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+.au-boards-text p {
+  color: #b8bbcb;
+}
+.au-boards-text a {
+  width: fit-content;
+  color: #b0b1ff;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.au-boards ol {
+  display: grid;
+  gap: 0.375rem;
+}
+.au-boards li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.5625rem 0.875rem;
+  border: 1px solid #343849;
+  border-radius: 0.5rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.au-boards li span + span {
+  color: #9a9eb3;
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+.au-boards li[data-share="new"] {
+  border-color: #b0b1ff;
+  background: #26284a;
+}
+.au-boards li[data-share="new"] span + span {
+  color: #b0b1ff;
+}
+.au-boards li[data-share="done"] {
+  border-color: #83d1c3;
+}
+.au-boards li[data-share="done"] span + span {
+  color: #83d1c3;
+}
+@media (min-width: 60rem) {
+  .au-boards {
+    grid-template-columns: 17rem minmax(0, 1fr);
+  }
+  .au-boards > .au-dark {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  }
+}
+@media (max-width: 59.99rem) {
+  .au-boards-text {
+    min-height: 13rem;
+  }
+}
+
+/* Code on the product pages is dark in both themes, as every piece there is. */
+.au-code-dark {
+  --color-fd-card: #12141d;
+  --color-fd-border: #343849;
+  --color-fd-muted-foreground: #b8bbcb;
+  --color-fd-accent-foreground: #f8f7f3;
+  margin-block: 0;
+  border-color: #343849;
+  color: #f8f7f3;
+}
+.au-code .au-code-dark.shiki code span {
+  color: var(--shiki-dark);
+}
+
+.au-code ol {
+  display: grid;
+  gap: 1.25rem;
+  color: var(--color-fd-muted-foreground);
+  line-height: 1.6;
+}
+.au-code ol strong {
+  color: var(--color-fd-foreground);
+}
+/* The longest sample decides, so that the page does not move with the choice. */
+.au-primitive {
+  align-items: start;
+}
+.au-primitive a {
+  color: var(--color-fd-primary);
+  font-weight: 600;
+}
+@media (min-width: 60rem) {
+  .au-primitive {
+    min-height: 24rem;
+  }
+  .au-compare {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+  }
+}
+.au-codes > div {
+  display: grid;
+  grid-template-columns: 2.5rem 1fr;
+  padding-block: 0.75rem;
+  border-top: 1px solid var(--color-fd-border);
+}
+.au-codes > div:first-child {
+  border-top: 0;
+}
+.au-codes dt {
+  color: var(--color-fd-primary);
+  font: 600 1rem var(--font-mono);
+}
+.au-codes dd {
+  color: var(--color-fd-muted-foreground);
+}
+
+.au-panels > .au-state {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  padding: 0;
+}
+.au-state h3,
+.au-market-card h2,
+.au-versus .au-tally h3 {
+  padding: 0.75rem 1.25rem;
+  color: var(--color-fd-muted-foreground);
+  font: 500 0.9375rem / 1.5 var(--font-sans);
+  letter-spacing: 0;
+}
+.au-state ul {
+  display: grid;
+  align-content: start;
+  gap: 0.875rem;
+  padding: 1.25rem;
+}
+.au-state li {
+  display: grid;
+  grid-template-columns: 1.125rem 1fr;
+  gap: 0.75rem;
+  color: var(--color-fd-muted-foreground);
+  line-height: 1.5;
+}
+.au-state li svg {
+  width: 1rem;
+  margin-top: 0.1875rem;
+}
+.au-state:is([data-on], [data-state="Tested"]) li {
+  color: var(--color-fd-foreground);
+}
+.au-state[data-on] svg {
+  color: var(--color-fd-primary);
+}
+
+.au-others {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-top: -3rem;
+}
+/* The cards of the last row share its width. */
+.au-others a {
+  flex: 1 1 min(100%, 19rem);
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 1.125rem 1.25rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-panel);
+  background: var(--color-fd-card);
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  transition: border-color 200ms;
+}
+.au-others a:hover {
+  border-color: var(--color-fd-primary);
+}
+.au-others strong {
+  display: block;
+  color: var(--color-fd-foreground);
+  font-size: 1rem;
+  font-weight: 600;
+}
+.au-others a > svg {
+  flex: none;
+  width: 1rem;
+  margin-inline-start: auto;
+}
+
+/* The program that grows. */
+.au-budget {
+  display: grid;
+  gap: 2rem 3rem;
+}
+@media (min-width: 60rem) {
+  .au-budget {
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  }
+}
+.au-budget label {
+  color: #b8bbcb;
+  font: 500 0.8125rem var(--font-mono);
+}
+.au-budget-size {
+  margin-block: 0.75rem 1.25rem;
+  font: 700 clamp(2.5rem, 6vw, 4rem) / 1 var(--font-display);
+  letter-spacing: -0.045em;
+  font-variant-numeric: tabular-nums;
+}
+.au-budget-size span {
+  color: #9a9eb3;
+  font-size: 1.125rem;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.au-budget-bar {
+  position: relative;
+  display: block;
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--color-fd-secondary);
+}
+.au-budget-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--auris-brand);
+}
+.au-budget .au-dark .au-budget-bar {
+  height: 1.5rem;
+  margin-bottom: 0.75rem;
+  border-radius: 0.375rem;
+  background: #1b1e2b;
+}
+.au-budget-bar > i {
+  position: absolute;
+  inset-block: -0.375rem;
+  width: 2px;
+  background: #f8f7f3;
+}
+.au-budget[data-over] .au-dark .au-budget-bar > span {
+  background: #ffa2af;
+}
+.au-budget-result {
+  min-height: 3rem;
+  margin-top: 1rem;
+  color: #b8bbcb;
+}
+.au-budget-result strong {
+  color: #88d1aa;
+}
+.au-budget[data-over] .au-budget-result strong {
+  color: #ffa2af;
+}
+.au-budget dl {
+  display: grid;
+  align-content: space-between;
+  gap: 1rem;
+}
+.au-budget dl > div {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.5rem 1rem;
+  font-size: 0.875rem;
+}
+.au-budget dt {
+  font-weight: 600;
+}
+.au-budget dd span {
+  color: var(--color-fd-muted-foreground);
+}
+.au-budget dl .au-budget-bar {
+  grid-column: 1 / -1;
+}

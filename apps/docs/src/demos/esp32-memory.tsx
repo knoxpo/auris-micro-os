@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Choice, Panel } from '../kit';
+import { Choice, Panel } from '@/components/kit';
 
 type Kind = 'program' | 'system' | 'chip' | 'free';
 interface Region {

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Badge, Choice, Panel, Result } from '../kit';
+import { Badge, Choice, Panel, Result } from '@/components/kit';
 
 const calls = [
   { name: 'READY.acquire(cx, Deadline::NEVER)', proof: 'ThreadCx', why: 'It may wait.' },
