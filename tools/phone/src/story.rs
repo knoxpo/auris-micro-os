@@ -469,6 +469,16 @@ pub async fn user(bridge: &Bridge) -> Result<(), Bad> {
     late(bridge).await
 }
 
+/// The owner removes all other phones, and is still the owner.
+pub async fn others(bridge: &Bridge, kept: &Kept) -> Result<(), Bad> {
+    println!("\nThe owner removes all other phones");
+    let mut session = come_back(bridge, kept, Role::Owner, Seen::default(), 0).await?;
+    let got = session.ask(1, 4, &[]).await?;
+    must(got.is_ok(), "the device has removed them")?;
+    bridge.leave(session.app.link)?;
+    light(bridge, kept).await
+}
+
 /// A factory reset, and then the phone comes with the key from before. Its Bluetooth keys are new, so the device can only
 /// refuse because of the proof. At the end, this phone is the owner again, with a new key.
 pub async fn reset(bridge: &Bridge, old: &Kept) -> Result<(), Bad> {

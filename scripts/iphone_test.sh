@@ -8,6 +8,7 @@
 #   iphone_test.sh reset        a factory reset, and then the key from before. REMOVES the phones on the board. First remove
 #                               "Lamp" in the Bluetooth settings
 #   iphone_test.sh light        the phone comes back with its stored key, and uses the light and its lease
+#   iphone_test.sh others       the owner removes all other phones from the board, and still is the owner
 #   iphone_test.sh breaks [200] breaks the connection so many times, and compares the state after each
 #   iphone_test.sh steady [200] the same without a reset of the board, to see whether its memory shrinks
 #   iphone_test.sh away [5]     the same, but each time the person carries the iPhone out of reach and back
@@ -58,6 +59,7 @@ case ${1:-} in
   late) HOST=mac_phone.py exec scripts/listen.sh 300 /usr/bin/python3 -I scripts/iphone_app.py "$phone" 7 0 ;;
   reset) HOST=mac_phone.py exec scripts/listen.sh 300 /usr/bin/python3 -I scripts/iphone_app.py "$phone" 8 0 ;;
   light) HOST=mac_phone.py exec scripts/listen.sh 300 /usr/bin/python3 -I scripts/iphone_app.py "$phone" 2 0 ;;
+  others) HOST=mac_phone.py exec scripts/listen.sh 300 /usr/bin/python3 -I scripts/iphone_app.py "$phone" 10 0 ;;
   breaks | steady | away | flight)
     case $1 in
       breaks) test=3 times=${2:-200} ;;
@@ -69,5 +71,5 @@ case ${1:-} in
     HOST=mac_phone.py exec scripts/listen.sh $((300 + times * (test == 4 || test == 9 ? 300 : 30))) \
       /usr/bin/python3 -I scripts/iphone_app.py "$phone" "$test" "$times"
     ;;
-  *) fail "usage: iphone_test.sh install|pair|codes|late|reset|light|breaks|steady|away|flight [times]" ;;
+  *) fail "usage: iphone_test.sh install|pair|codes|late|reset|light|others|breaks|steady|away|flight [times]" ;;
 esac
