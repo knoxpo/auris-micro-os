@@ -51,6 +51,8 @@ fn every_line_comes_back_in_pieces_of_any_size() {
         Order::Keep(vec![7; 64]),
         Order::Kept,
         Order::Forget,
+        Order::Flight(true),
+        Order::Flight(false),
     ];
     for order in orders {
         assert_eq!(Order::read(&order.line()), Ok(order));

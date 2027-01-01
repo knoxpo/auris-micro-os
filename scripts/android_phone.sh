@@ -7,6 +7,9 @@
 #   android_phone.sh codes      tries many wrong codes, and restarts the board in the wait after them
 #   android_phone.sh user       joins as a user. The board needs an owner already, for example from iphone_test.sh pair.
 #                               Its program and its phones stay
+#   android_phone.sh absent     joins as a user too, and comes back after flight mode and after a restart of the phone.
+#                               TURNS FLIGHT MODE ON AND OFF, AND RESTARTS THE PHONE. Its owner has to unlock it then
+#   android_phone.sh restart    restarts the phone, and waits until it is unlocked. `auris-phone` starts this
 #   android_phone.sh bridge     connects its input and output with the app. `auris-phone` starts this
 # ANDROID_HOME has platform-tools, build-tools and platforms. JAVA_HOME has a JDK of version 17 or newer.
 set -euo pipefail
@@ -50,8 +53,27 @@ case ${1:-} in
     phone
     "$adb" install --no-incremental -r -g "$work/auris-test.apk"
     ;;
+  restart)
+    phone
+    "$adb" reboot
+    echo ">>> PLEASE UNLOCK THE ANDROID PHONE when it has started again, within 5 minutes"
+    for _ in $(seq 60); do [ "$("$adb" get-state 2>/dev/null)" = device ] || break; sleep 0.5; done
+    [ "$("$adb" get-state 2>/dev/null)" != device ] || fail "the phone does not restart"
+    for _ in $(seq 150); do
+      # Until somebody has unlocked it, no app has its settings.
+      if [[ $("$adb" shell am get-started-user-state 0 2>/dev/null) == *RUNNING_UNLOCKED* ]] &&
+        "$adb" shell dumpsys window 2>/dev/null | grep -q 'mDreamingLockscreen=false' &&
+        [ "$("$adb" shell settings get global bluetooth_on 2>/dev/null)" = 1 ]; then
+        echo "the phone is unlocked again"
+        exit
+      fi
+      sleep 2
+    done
+    fail "nobody has unlocked the phone"
+    ;;
   bridge)
     phone
+    was=$("$adb" shell settings get global airplane_mode_on </dev/null)
     "$adb" shell input keyevent KEYCODE_WAKEUP </dev/null
     "$adb" shell am start -W -n "$app/.Bridge" </dev/null >/dev/null
     port=$("$adb" forward tcp:0 localabstract:auris-phone-test </dev/null)
@@ -80,7 +102,15 @@ for _ in range(50):
     time.sleep(0.2)
 else: sys.exit("the app on the phone does not answer")
 def send():
-    while line := os.read(0, 4096): link.sendall(line)
+    rest = b""
+    while data := os.read(0, 4096):
+        *lines, rest = (rest + data).split(b"\n")
+        for line in lines:
+            # The app may not change this, but adb may.
+            if mode := {b"flight on": "enable", b"flight off": "disable"}.get(line):
+                subprocess.run([adb, "shell", "cmd", "connectivity", "airplane-mode", mode], stdin=subprocess.DEVNULL, capture_output=True)
+            else: link.sendall(line + b"\n")
+    link.sendall(rest)
     time.sleep(1)
     link.shutdown(socket.SHUT_RDWR)
 threading.Thread(target=send, daemon=True).start()
@@ -91,9 +121,11 @@ while data:
     except OSError: break
 ' "$port" "$adb" || code=$?
     "$adb" forward --remove "tcp:$port" </dev/null
+    # Also after a failure, the phone does not stay in flight mode.
+    [ "$was" != 0 ] || "$adb" shell cmd connectivity airplane-mode disable </dev/null >/dev/null
     exit "${code:-0}"
     ;;
-  pair | breaks | codes | user)
+  pair | breaks | codes | user | absent)
     phone
     . scripts/env.sh
     cargo build --locked -p auris-phone --target-dir target/host
@@ -103,8 +135,9 @@ while data:
     echo ">>> Keep the phone unlocked beside the board. This accepts the question of Android about pairing with \"Lamp\"."
     play=(scripts/run.sh connect 2400)
     [ "$1" != user ] || { which+=(--user); play=(scripts/listen.sh 300); }
+    [ "$1" != absent ] || { which+=(--absent); play=(scripts/listen.sh 900); }
     HOST=mac_phone.py exec "${play[@]}" "$PWD/target/host/debug/auris-phone" "${which[@]}" \
       "$PWD/scripts/android_phone.sh" bridge
     ;;
-  *) fail "usage: android_phone.sh install|pair|breaks <number>|codes|user|bridge" ;;
+  *) fail "usage: android_phone.sh install|pair|breaks <number>|codes|user|absent|restart|bridge" ;;
 esac

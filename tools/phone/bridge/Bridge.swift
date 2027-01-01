@@ -11,13 +11,15 @@ let request = CBUUID(string: "69F30002-29FD-4372-AD4F-3ABA0053171F")
 let reply = CBUUID(string: "69F30003-29FD-4372-AD4F-3ABA0053171F")
 
 final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
-  enum State { case starting, idle, looking, joining, connected, leaving }
+  enum State { case starting, off, idle, looking, joining, connected, leaving }
 
   var state = State.starting
   var central: CBCentralManager!
   var device: CBPeripheral?
   var requests: CBCharacteristic?
   var writes = false
+  /// An order to connect came while Bluetooth was off.
+  var waits = false
   var lines = Lines()
   /// Counts the steps, so that an old timer does nothing.
   var step = 0
@@ -81,6 +83,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
       }
       central.scanForPeripherals(withServices: [service])
       limit(20, "no device with Auris Connect is near")
+    case (.connect, .off): waits = true
     case (.write(let frame), .connected) where !writes:
       writes = true
       device!.writeValue(Data(frame), for: requests!, type: .withResponse)
@@ -89,7 +92,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
       central.cancelPeripheralConnection(device!)
       limit(10, "the system does not end the connection")
     // The connection may have ended while this was on its way.
-    case (.disconnect, .idle), (.write, .idle): say("disconnected")
+    case (.disconnect, .idle), (.write, .idle), (.disconnect, .off), (.write, .off): say("disconnected")
     case (.ask(let order), _) where asks != nil: asks!(order)
     case (.keep(let keys), _) where keep != nil:
       let status = keep!(keys)
@@ -137,15 +140,36 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     limit(45, "the device did not let this side in")
   }
 
+  /// Flight mode. The system says nothing more about the connection then.
+  func turnedOff() {
+    let was = state
+    if was == .starting { return stop("Bluetooth is off here") }
+    step += 1
+    leave()
+    state = .off
+    switch was {
+    case .connected, .leaving: say("disconnected")
+    case .looking, .joining: say("failed Bluetooth is off here")
+    default: break
+    }
+  }
+
   func centralManagerDidUpdateState(_ central: CBCentralManager) {
     switch central.state {
     case .poweredOn:
       if state == .starting {
         state = .idle
         say("ready")
+      } else if state == .off {
+        state = .idle
+        say("note Bluetooth is on again")
+        if waits {
+          waits = false
+          obey(.connect)
+        }
       }
     case .unauthorized: stop("the system does not allow this program to use Bluetooth")
-    case .poweredOff: stop("Bluetooth is off here")
+    case .poweredOff: turnedOff()
     case .unsupported: stop("there is no Bluetooth for this")
     default: break
     }

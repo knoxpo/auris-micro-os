@@ -11,6 +11,7 @@
 #   iphone_test.sh breaks [200] breaks the connection so many times, and compares the state after each
 #   iphone_test.sh steady [200] the same without a reset of the board, to see whether its memory shrinks
 #   iphone_test.sh away [5]     the same, but each time the person carries the iPhone out of reach and back
+#   iphone_test.sh flight [1]   the same with flight mode. The iPhone has to be ON A CABLE, or the Mac loses it too
 # docs/iphone-as-phone.md has the steps for the person. PORT chooses the board if there are several.
 # TEAM is the ID of the Apple team. It is kept in target/ios/team, so it is needed only once.
 set -euo pipefail
@@ -34,10 +35,11 @@ import json, sys
 found = [d for d in json.load(open(sys.argv[1]))["result"]["devices"]
          if d["hardwareProperties"].get("reality") == "physical" and d["connectionProperties"].get("transportType")]
 if len(found) != 1: sys.exit(f"FAIL {len(found)} iPhones can be reached, and it has to be one")
+if sys.argv[2] == "flight" and found[0]["connectionProperties"]["transportType"] != "wired": sys.exit("FAIL flight mode ends the Wi-Fi too, so put the iPhone on a cable")
 if found[0]["deviceProperties"].get("developerModeStatus") != "enabled": sys.exit("FAIL turn on Developer Mode on the iPhone")
-print(found[0]["hardwareProperties"]["udid"])' "$list"
+print(found[0]["hardwareProperties"]["udid"])' "$list" "$1"
 }
-phone=$(iphone)
+phone=$(iphone "${1:-}")
 
 case ${1:-} in
   install)
@@ -56,15 +58,16 @@ case ${1:-} in
   late) HOST=mac_phone.py exec scripts/listen.sh 300 /usr/bin/python3 -I scripts/iphone_app.py "$phone" 7 0 ;;
   reset) HOST=mac_phone.py exec scripts/listen.sh 300 /usr/bin/python3 -I scripts/iphone_app.py "$phone" 8 0 ;;
   light) HOST=mac_phone.py exec scripts/listen.sh 300 /usr/bin/python3 -I scripts/iphone_app.py "$phone" 2 0 ;;
-  breaks | steady | away)
+  breaks | steady | away | flight)
     case $1 in
       breaks) test=3 times=${2:-200} ;;
       steady) test=5 times=${2:-200} ;;
       away) test=4 times=${2:-5} ;;
+      flight) test=9 times=${2:-1} ;;
     esac
     # Each one takes some seconds.
-    HOST=mac_phone.py exec scripts/listen.sh $((300 + times * (test == 4 ? 300 : 30))) \
+    HOST=mac_phone.py exec scripts/listen.sh $((300 + times * (test == 4 || test == 9 ? 300 : 30))) \
       /usr/bin/python3 -I scripts/iphone_app.py "$phone" "$test" "$times"
     ;;
-  *) fail "usage: iphone_test.sh install|pair|codes|late|reset|light|breaks|steady|away [times]" ;;
+  *) fail "usage: iphone_test.sh install|pair|codes|late|reset|light|breaks|steady|away|flight [times]" ;;
 esac

@@ -33,6 +33,8 @@ const ASKED: u64 = 120;
 const AWAY: u64 = 180;
 /// And so long to start back, before the phone looks for the device again.
 const BACK: Duration = Duration::from_secs(15);
+/// So long an Android phone stays in flight mode. A person takes longer anyway.
+const FLIGHT: Duration = Duration::from_secs(5);
 /// So long somebody has to remove the device from the Bluetooth settings of the phone.
 const FORGET: Duration = Duration::from_secs(25);
 /// This much of it is for the proof itself, after somebody has pressed the button.
@@ -225,6 +227,25 @@ impl Bridge {
         self.ends_within(radio, AWAY)?;
         println!("\n>>> PLEASE COME BACK to the board now\n");
         std::thread::sleep(BACK);
+        Ok(())
+    }
+
+    /// Waits until flight mode has ended the connection, and turns it off. The next connection waits for Bluetooth.
+    pub fn flight(&self, radio: Radio<'_>) -> Result<(), Bad> {
+        let by_script = self.button == Button::Android;
+        if by_script {
+            self.order(&Order::Flight(true))?;
+        } else {
+            println!(
+                "\n>>> PLEASE TURN ON FLIGHT MODE within {AWAY} seconds. Bluetooth has to be off too. Come back to this app\n"
+            );
+        }
+        self.ends_within(radio, AWAY)?;
+        if by_script {
+            std::thread::sleep(FLIGHT);
+            return self.order(&Order::Flight(false));
+        }
+        println!("\n>>> PLEASE TURN FLIGHT MODE OFF now, and come back to this app\n");
         Ok(())
     }
 

@@ -428,10 +428,7 @@ pub async fn codes(bridge: &Bridge) -> Result<(), Bad> {
     Ok(())
 }
 
-/// A second phone at a device that has an owner. It becomes a user, and may do nothing that is for the owner.
-/// The phones on the device stay.
-pub async fn user(bridge: &Bridge) -> Result<(), Bad> {
-    println!("\n1. A new phone, and the right label code");
+async fn join(bridge: &Bridge) -> Result<(App<'_>, Kept), Bad> {
     bridge.forget()?;
     let (app, role) = connect(bridge, true).await?;
     must(
@@ -439,6 +436,14 @@ pub async fn user(bridge: &Bridge) -> Result<(), Bad> {
         "the device does not know this phone",
     )?;
     let kept = become_known(bridge, &app, Role::User).await?;
+    Ok((app, kept))
+}
+
+/// A second phone at a device that has an owner. It becomes a user, and may do nothing that is for the owner.
+/// The phones on the device stay.
+pub async fn user(bridge: &Bridge) -> Result<(), Bad> {
+    println!("\n1. A new phone, and the right label code");
+    let (app, kept) = join(bridge).await?;
 
     println!("\n2. What only the owner may do");
     let before = read(&app).await?;
@@ -771,6 +776,8 @@ enum Break {
     Restart,
     /// Somebody carries the phone out of reach, with the light on.
     Away,
+    /// Flight mode, with the light on.
+    Flight,
 }
 
 /// They take turns. In six of eight, something is being sent or changed. The restart is the last, for [`steady`].
@@ -788,28 +795,53 @@ const BREAKS: [Break; 8] = [
 /// Breaks the connection again and again, and compares the state after each time.
 /// The radio out of reach is **not** among the ways, because no program can carry the phone away: [`away`].
 pub async fn breaks(bridge: &Bridge, kept: &Kept, times: usize) -> Result<(), Bad> {
-    break_by(bridge, kept, times, &BREAKS).await
+    break_by(bridge, kept, Role::Owner, times, &BREAKS).await
 }
 
 /// The same without a restart of the device, so that a small loss of memory at each break adds up.
 pub async fn steady(bridge: &Bridge, kept: &Kept, times: usize) -> Result<(), Bad> {
-    break_by(bridge, kept, times, &BREAKS[..7]).await
+    break_by(bridge, kept, Role::Owner, times, &BREAKS[..7]).await
 }
 
 /// The same, but each time somebody carries the phone out of reach and back.
 pub async fn away(bridge: &Bridge, kept: &Kept, times: usize) -> Result<(), Bad> {
-    break_by(bridge, kept, times, &[Break::Away]).await
+    break_by(bridge, kept, Role::Owner, times, &[Break::Away]).await
 }
 
-async fn break_by(bridge: &Bridge, kept: &Kept, times: usize, ways: &[Break]) -> Result<(), Bad> {
+/// The same with flight mode.
+pub async fn flight(bridge: &Bridge, kept: &Kept, times: usize) -> Result<(), Bad> {
+    break_by(bridge, kept, Role::Owner, times, &[Break::Flight]).await
+}
+
+/// A second phone joins as a user, and flight mode ends its connection. Gives its key, for [`user_back`].
+pub async fn user_flight(bridge: &Bridge) -> Result<Kept, Bad> {
+    println!("\nA new phone, and then flight mode");
+    let (app, kept) = join(bridge).await?;
+    bridge.leave(app.link)?;
+    break_by(bridge, &kept, Role::User, 1, &[Break::Flight]).await?;
+    Ok(kept)
+}
+
+/// The same phone after its own restart.
+pub async fn user_back(bridge: &Bridge, kept: &Kept) -> Result<(), Bad> {
+    light_as(bridge, kept, Role::User).await
+}
+
+async fn break_by(
+    bridge: &Bridge,
+    kept: &Kept,
+    role: Role,
+    times: usize,
+    ways: &[Break],
+) -> Result<(), Bad> {
     let mut seen = Seen::default();
     // How many records the next sync has to bring.
     let mut expected = 1;
     let mut started_again = true;
-    let mut counts = [0; 7];
+    let mut counts = [0; 8];
     for at in 0..=times {
         let started = Instant::now();
-        let mut session = come_back(bridge, kept, Role::Owner, seen, at).await?;
+        let mut session = come_back(bridge, kept, role, seen, at).await?;
         let records = session.sync().await?;
         if records != expected {
             return Err(format!(
@@ -859,6 +891,7 @@ async fn break_by(bridge: &Bridge, kept: &Kept, times: usize, ways: &[Break]) ->
             Break::Quiet => bridge.leave(session.app.link)?,
             Break::Restart => bridge.restart(session.app.link)?,
             Break::Away => bridge.away(session.app.link)?,
+            Break::Flight => bridge.flight(session.app.link)?,
             Break::Replay => {
                 let (_, frames) = session.send(0x40, 1, &[level + 1, 0, 0]).await?;
                 for frame in frames {
@@ -883,10 +916,10 @@ async fn break_by(bridge: &Bridge, kept: &Kept, times: usize, ways: &[Break]) ->
         counts[way as usize] += 1;
         say_break(at, times, way, started);
     }
-    let [command, replay, sync, proof, quiet, restart, away] = counts;
+    let [command, replay, sync, proof, quiet, restart, away, flight] = counts;
     ok(&format!(
         "{times} breaks: {command} with a command on its way, {replay} by the device after an old message, {sync} in a \
-         sync, {proof} in a proof, {quiet} with nothing on its way, {restart} by a restart of the device, {away} out of reach"
+         sync, {proof} in a proof, {quiet} with nothing on its way, {restart} by a restart of the device, {away} out of reach, {flight} by flight mode"
     ));
     Ok(())
 }

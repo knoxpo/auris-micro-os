@@ -39,6 +39,8 @@ public final class Bridge extends Activity {
   BluetoothGatt gatt;
   BluetoothGattCharacteristic request;
   boolean writes;
+  /** Bluetooth was turned off, and an order to connect has come since. */
+  boolean off, waits;
   /** How often it may still try to connect after status 133. */
   int again;
   /** The device whose keys the phone is removing. */
@@ -53,6 +55,7 @@ public final class Bridge extends Activity {
     text.setPadding(40, 160, 40, 40);
     setContentView(text);
     show("waiting for the Mac");
+    registerReceiver(power, new IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED));
     registerReceiver(bonds, new IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED));
     new Thread(this::listen).start();
   }
@@ -103,6 +106,7 @@ public final class Bridge extends Activity {
       say("failed Bluetooth is off here");
       return;
     }
+    off = waits = false;
     scanner = adapter.getBluetoothLeScanner();
     say("ready");
   }
@@ -119,6 +123,10 @@ public final class Bridge extends Activity {
   }
 
   void obey(String line) {
+    if (line.equals("connect") && off) {
+      waits = true;
+      return;
+    }
     if (line.equals("connect") && state == State.IDLE) {
       BluetoothDevice last = last();
       if (last != null && last.getBondState() == BluetoothDevice.BOND_BONDED) {
@@ -177,7 +185,7 @@ public final class Bridge extends Activity {
 
   void leave() {
     main.removeCallbacksAndMessages(this);
-    if (state == State.LOOKING) scanner.stopScan(found);
+    if (state == State.LOOKING && !off) scanner.stopScan(found);
     if (gatt != null) {
       gatt.disconnect();
       gatt.close();
@@ -302,6 +310,28 @@ public final class Bridge extends Activity {
     if (value == null || !gatt.setCharacteristicNotification(reply, true)
         || !value.setValue(on) || !gatt.writeDescriptor(value)) giveUp("the phone does not ask for the replies");
   }
+
+  /** Flight mode. Android may say nothing more about the connection then. */
+  final BroadcastReceiver power = new BroadcastReceiver() {
+    @Override public void onReceive(Context context, Intent intent) {
+      int now = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, 0);
+      if (now == BluetoothAdapter.STATE_ON && off) {
+        off = false;
+        scanner = getSystemService(BluetoothManager.class).getAdapter().getBluetoothLeScanner();
+        say("note Bluetooth is on again");
+        if (waits) {
+          waits = false;
+          obey("connect");
+        }
+      } else if (now != BluetoothAdapter.STATE_ON && !off) {
+        State was = state;
+        off = true;
+        leave();
+        if (was == State.CONNECTED || was == State.LEAVING) say("disconnected");
+        else if (was != State.IDLE) say("failed Bluetooth is off here");
+      }
+    }
+  };
 
   final BroadcastReceiver bonds = new BroadcastReceiver() {
     @Override public void onReceive(Context context, Intent intent) {

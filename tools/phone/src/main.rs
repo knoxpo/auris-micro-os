@@ -7,6 +7,7 @@
 //! `--android` comes first if the bridge is an Android phone, which can remove its Bluetooth keys without a person.
 //! `--codes` comes next, and tries many wrong codes instead.
 //! `--user` comes next, and joins a device that has an owner already.
+//! `--absent` comes next: it joins like that, and comes back after flight mode and after a restart of the phone.
 //! `--breaks <number>` comes first, and breaks the connection so many times after the story.
 //!
 //! It keeps its keys only in memory, and prints none.
@@ -19,7 +20,7 @@ use std::{
 
 use auris_phone::{
     bridge::{Bad, Bridge, Button},
-    story::{breaks, codes, late, light, now, reset, story, user},
+    story::{breaks, codes, late, light, now, reset, story, user, user_back, user_flight},
 };
 
 fn main() -> ExitCode {
@@ -37,6 +38,10 @@ fn main() -> ExitCode {
     if only_user {
         arguments.remove(0);
     }
+    let absent = arguments.first().is_some_and(|first| first == "--absent");
+    if absent {
+        arguments.remove(0);
+    }
     if arguments.first().is_some_and(|first| first == "--breaks") {
         times = arguments.get(1).and_then(|n| n.parse().ok()).unwrap_or(0);
         arguments.drain(..arguments.len().min(2));
@@ -50,7 +55,7 @@ fn main() -> ExitCode {
     }
     if arguments.is_empty() {
         eprintln!(
-            "usage: auris-phone [--android] [--codes | --user | --breaks <number>] [--stand-in] <bridge> [arguments]"
+            "usage: auris-phone [--android] [--codes | --user | --absent | --breaks <number>] [--stand-in] <bridge> [arguments]"
         );
         return ExitCode::from(2);
     }
@@ -59,7 +64,10 @@ fn main() -> ExitCode {
         (_, true) => Button::Android,
         _ => Button::Script,
     };
-    let result = play(&arguments, button, only_codes, only_user, times);
+    let result = match absent {
+        true => be_absent(&arguments, button),
+        false => play(&arguments, button, only_codes, only_user, times),
+    };
     match result {
         Ok(()) if stand_in => println!(
             "phone test done with a STAND-IN and a simulated device, all passed. No radio was used."
@@ -99,16 +107,8 @@ fn play(
     only_user: bool,
     times: usize,
 ) -> Result<(), Bad> {
-    let child = Command::new(&command[0])
-        .args(&command[1..])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .map_err(|error| format!("the bridge does not start: {error}"))?;
-    // Dropped after the bridge, which closes its input.
-    let mut program = Program(child);
-    let (to, from) = (program.0.stdin.take(), program.0.stdout.take());
-    let bridge = Bridge::start(from.unwrap(), to.unwrap(), button)?;
+    // The program is dropped after the bridge, which closes its input.
+    let (program, bridge) = open(command, button)?;
     if only_user {
         now(user(&bridge))?;
     } else if only_codes {
@@ -127,6 +127,38 @@ fn play(
             now(reset(&bridge, &kept))?;
         }
     }
+    close(program, bridge)
+}
+
+/// The phone that is a user goes away by flight mode, and then by its own restart.
+fn be_absent(command: &[String], button: Button) -> Result<(), Bad> {
+    let (program, bridge) = open(command, button)?;
+    let kept = now(user_flight(&bridge))?;
+    close(program, bridge)?;
+    println!("\nThe phone starts again");
+    let restarted = Command::new(&command[0]).arg("restart").status();
+    if !restarted.is_ok_and(|code| code.success()) {
+        return Err("the phone did not start again".into());
+    }
+    let (program, bridge) = open(command, button)?;
+    now(user_back(&bridge, &kept))?;
+    close(program, bridge)
+}
+
+fn open(command: &[String], button: Button) -> Result<(Program, Bridge), Bad> {
+    let child = Command::new(&command[0])
+        .args(&command[1..])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("the bridge does not start: {error}"))?;
+    let mut program = Program(child);
+    let (to, from) = (program.0.stdin.take(), program.0.stdout.take());
+    let bridge = Bridge::start(from.unwrap(), to.unwrap(), button)?;
+    Ok((program, bridge))
+}
+
+fn close(mut program: Program, bridge: Bridge) -> Result<(), Bad> {
     bridge.end()?;
     match program.0.wait() {
         Ok(code) if code.success() => Ok(()),

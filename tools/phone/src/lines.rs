@@ -60,6 +60,8 @@ pub enum Order {
     Hold,
     /// Only for the app on Android.
     Forget,
+    /// Turns flight mode of an Android phone on or off. The script on the computer does that, and the app does not see it.
+    Flight(bool),
     /// Only for the app.
     Ask(String),
     Keep(Vec<u8>),
@@ -188,6 +190,8 @@ impl Order {
             ("press", None) => Self::Press,
             ("hold", None) => Self::Hold,
             ("forget", None) => Self::Forget,
+            ("flight", Some("on")) => Self::Flight(true),
+            ("flight", Some("off")) => Self::Flight(false),
             ("ask", Some(what)) => Self::Ask(what.into()),
             ("keep", Some(keys)) => Self::Keep(bytes(keys)?),
             ("kept", None) => Self::Kept,
@@ -203,6 +207,8 @@ impl Order {
             Self::Press => "press".into(),
             Self::Hold => "hold".into(),
             Self::Forget => "forget".into(),
+            Self::Flight(true) => "flight on".into(),
+            Self::Flight(false) => "flight off".into(),
             Self::Ask(what) => format!("ask {what}"),
             Self::Keep(keys) => hex("keep", keys),
             Self::Kept => "kept".into(),
