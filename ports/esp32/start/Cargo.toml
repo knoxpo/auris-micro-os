@@ -33,6 +33,8 @@ shell-control = ["shell"]
 shell-off = ["shell"]
 # Takes signed updates over the serial line.
 update = ["dep:auris-link", "dep:auris-ota", "dep:auris-ota-link"]
+# Typed settings, with one owner of the store that the update uses too.
+settings = ["dep:auris-storage"]
 nano = ["auris-chip-esp32/nano"]
 lite-512k = ["auris-chip-esp32/lite-512k"]
 lite-1m = ["auris-chip-esp32/lite-1m"]
@@ -56,4 +58,5 @@ auris-runtime-esp32.workspace = true
 auris-shell = { workspace = true, optional = true }
 auris-sleep = { workspace = true, optional = true }
 auris-signature = { workspace = true, optional = true }
+auris-storage = { workspace = true, optional = true }
 auris-supervisor.workspace = true

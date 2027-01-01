@@ -15,7 +15,7 @@ use auris_shell::{Commands, MAX_FRAME, Named};
 #[cfg(not(feature = "shell-off"))]
 pub(crate) mod answers;
 
-/// The stack that the thread of [`over_cable`] needs: 6 KiB in a development build. In a signed release, 16 KiB,
+/// The stack that the thread of [`over_cable`] needs: 6 KiB in a development build, or 8 KiB with the feature `settings`. In a signed release, 16 KiB,
 /// because the check of a signature takes most of it. Without the shell, 2 KiB for a thread that only ends.
 ///
 /// The commands of the program run on this stack too. One that needs more than about 1.5 KiB, such as for an
@@ -27,6 +27,8 @@ const fn stack() -> usize {
         2 * 1024
     } else if cfg!(feature = "shell-signed") {
         16 * 1024
+    } else if cfg!(feature = "settings") {
+        8 * 1024
     } else {
         6 * 1024
     }

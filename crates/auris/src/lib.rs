@@ -200,6 +200,8 @@ pub use {embassy_futures, embassy_sync, embassy_time};
 // The start package has code only for the chip.
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
 pub mod power;
+#[cfg(feature = "settings")]
+pub mod settings;
 #[cfg(feature = "shell")]
 pub mod shell;
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
@@ -350,6 +352,21 @@ macro_rules! __if_async {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __if_async {
+    ($($code:tt)*) => {};
+}
+
+/// The same for the feature `shell`.
+#[cfg(feature = "shell")]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __if_shell {
+    ($($code:tt)*) => { $($code)* };
+}
+
+#[cfg(not(feature = "shell"))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __if_shell {
     ($($code:tt)*) => {};
 }
 

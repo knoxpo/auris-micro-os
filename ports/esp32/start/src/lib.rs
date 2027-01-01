@@ -21,6 +21,8 @@ use auris_supervisor::{Supervisor, TRIAL};
 
 mod supervisor;
 
+#[cfg(feature = "settings")]
+pub mod settings;
 #[cfg(feature = "update")]
 pub mod update;
 

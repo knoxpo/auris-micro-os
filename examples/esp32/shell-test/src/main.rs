@@ -21,17 +21,37 @@ mod with_shell {
     #[cfg(not(feature = "key"))]
     const ACCESS: Access = Access::new("shell-test", &[]);
 
-    #[cfg(not(feature = "commands"))]
+    #[cfg(not(any(feature = "commands", feature = "settings")))]
     const COMMANDS: &Commands = shell::commands![];
-    #[cfg(feature = "commands")]
+    #[cfg(feature = "settings")]
+    const COMMANDS: &Commands = {
+        use super::settings::{get, set, settings, unset};
+        shell::commands![settings, get, set, unset]
+    };
+    #[cfg(all(feature = "commands", not(feature = "settings")))]
     const COMMANDS: &Commands = {
         use super::commands::{count, fail, repeat, wait};
         shell::commands![count, fail, repeat, wait]
     };
 
+    #[cfg(not(feature = "updates"))]
     #[auris::thread(priority = 2, stack = shell::STACK)]
     pub fn console(cx: ThreadCx) -> ! {
         shell::over_cable(cx, &ACCESS, COMMANDS)
+    }
+
+    /// It takes no update, because it has no key. But it keeps its security epoch in the settings.
+    #[cfg(feature = "updates")]
+    #[auris::thread(priority = 2, stack = auris::update::STACK)]
+    pub fn console(cx: ThreadCx) -> ! {
+        use auris::update::{self, Epoch, Product};
+        const PRODUCT: Product = Product {
+            name: "shell-test",
+            board_revision: 1,
+            epoch: Epoch::new(3),
+            keys: &[],
+        };
+        update::with_shell(cx, &PRODUCT, || Ok(()), &ACCESS, COMMANDS)
     }
 
     #[auris::thread(priority = 3, stack = shell::STACK)]
@@ -44,6 +64,19 @@ mod with_shell {
     #[auris::thread(priority = 4, stack = auris::log::STACK)]
     pub fn logs(cx: ThreadCx) -> ! {
         auris::log::over_cable(cx)
+    }
+}
+
+#[cfg(feature = "settings")]
+mod settings {
+    use auris::settings::Text;
+
+    auris::settings! {
+        /// In percent.
+        brightness: u8 = 40,
+        offset: i16 = -5,
+        night: bool = false,
+        name: Text<16> = Text::new("Lamp"),
     }
 }
 
@@ -143,12 +176,19 @@ fn pretend_noise() {
     println!("shell test: the emulator pretends to have noise");
 }
 
+/// A thread that uses the settings needs more.
+const TEXT_STACK: usize = if cfg!(feature = "settings") {
+    8192
+} else {
+    4096
+};
+
 /// Less urgent than the shell, so it gets what that leaves. It never sleeps.
-#[cfg_attr(all(feature = "log", feature = "adc"), auris::main(priority = 1, stack = 4096, threads = [with_shell::console, with_shell::second, with_shell::logs, voltages::voltage]))]
-#[cfg_attr(all(feature = "log", not(feature = "adc")), auris::main(priority = 1, stack = 4096, threads = [with_shell::console, with_shell::second, with_shell::logs]))]
-#[cfg_attr(all(feature = "shell", feature = "adc", not(feature = "log")), auris::main(priority = 1, stack = 4096, threads = [with_shell::console, with_shell::second, voltages::voltage]))]
-#[cfg_attr(all(feature = "shell", not(any(feature = "adc", feature = "log"))), auris::main(priority = 1, stack = 4096, threads = [with_shell::console, with_shell::second]))]
-#[cfg_attr(not(feature = "shell"), auris::main(priority = 1, stack = 4096))]
+#[cfg_attr(all(feature = "log", feature = "adc"), auris::main(priority = 1, stack = TEXT_STACK, threads = [with_shell::console, with_shell::second, with_shell::logs, voltages::voltage]))]
+#[cfg_attr(all(feature = "log", not(feature = "adc")), auris::main(priority = 1, stack = TEXT_STACK, threads = [with_shell::console, with_shell::second, with_shell::logs]))]
+#[cfg_attr(all(feature = "shell", feature = "adc", not(feature = "log")), auris::main(priority = 1, stack = TEXT_STACK, threads = [with_shell::console, with_shell::second, voltages::voltage]))]
+#[cfg_attr(all(feature = "shell", not(any(feature = "adc", feature = "log"))), auris::main(priority = 1, stack = TEXT_STACK, threads = [with_shell::console, with_shell::second]))]
+#[cfg_attr(not(feature = "shell"), auris::main(priority = 1, stack = TEXT_STACK))]
 fn text(cx: ThreadCx) -> ! {
     let mut next = cx.now();
     #[cfg(feature = "key")]
@@ -164,6 +204,11 @@ fn text(cx: ThreadCx) -> ! {
             continue;
         }
         println!("shell test: running for {} ms", next.as_micros() / 1000);
+        #[cfg(feature = "settings")]
+        match settings::SETTINGS.brightness.get(&cx) {
+            Ok(percent) => println!("shell test: the brightness is {percent}"),
+            Err(e) => println!("shell test: no brightness: {e:?}"),
+        }
         #[cfg(feature = "log")]
         auris::log::info!("beside the shell for {} ms", next.as_micros() / 1000);
         if reset::emulated() {

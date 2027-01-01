@@ -10,7 +10,7 @@ const COMMANDS: &str = "commands";
 const LOOK: &str = "look";
 const CONTROL: &str = "control";
 /// Known words for groups that do not work yet.
-const PLANNED: [&str; 3] = ["pins", "settings", "files"];
+const PLANNED: [&str; 2] = ["pins", "files"];
 
 /// What a release makes of the shell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

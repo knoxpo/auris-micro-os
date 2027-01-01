@@ -4,8 +4,8 @@ Status: agreed on 28 December 2026, with [the recommended answers](#decided-on-2
 **[Steps 1 to 4](#built-so-far) are done. They work in the emulator, and in Micro [on the ESP32](../benchmarks/shell-joined-esp32.txt).** So a
 program can have all commands of the groups Look and Control, with `auris shell` and at the plain prompt. It can also
 have [commands of its own, and several apps](#step-3-as-built). [No release has an open shell](#step-4-as-built), and
-a signed one runs only what the owner of a key has signed. Nothing else of this page exists yet: no pins, no settings
-and no files.
+a signed one runs only what the owner of a key has signed. [Step 6, settings](#step-6-as-built), works in the emulator.
+Nothing else of this page exists yet: no pins and no files.
 
 **No outside expert has reviewed the shell, and that includes [signing in](#signing-in).**
 
@@ -250,7 +250,8 @@ commands = ["look"]     # built-in groups in a release. Those of the program are
 - If the program has the shell and `release` is missing, a release **stops and asks**. In a script, it fails
   and names the line to add. So nobody ships a shell, or loses one, without having decided it.
 - There is no value for an open shell in a release.
-- `commands` starts with only Look. Control, pins, settings and files have to be named.
+- `commands` starts with only Look. Control, pins and files have to be named. Settings have to be named in the program
+  instead, see [step 6](#step-6-as-built).
 - With `"off"`, the release has no code of the shell.
 - A program with the shell carries a mark that says which kind it is. `auris ota sign --no-build` and `--file`
   refuse a development build that has the shell.
@@ -566,6 +567,20 @@ of flash together, with the text formatting that they bring.
 
 Settings and files will be counted by themselves, without the store and the file system.
 
+### Step 6 as built
+
+- **The four commands belong to the program.** `auris::settings!` makes them, and `shell::commands![…]` names them. The plan
+  was a built-in group that a release names in `auris.toml`. This way, a program without settings has nothing of
+  them, also no reserved names, so a program can still have a `get` of its own. In a signed release, they are there if
+  the program names them, as all its commands are.
+- **One owner:** the program, the shell and the update go through `auris_start_esp32::settings`. It never opens the pairing
+  keys.
+- **Tested on the computer:** `crates/ota/tests/epoch.rs` cuts the power at every write and erase while the shell and the
+  update change one store. Each value is the old or the new one, and no byte of the pairing keys changes.
+- **Tested in the emulator:** `scripts/shell_test.sh emulator settings`. It passes in Micro, in
+  Lite with 1 MB and in Nano. The shell used at most 4,464 of 8,192 bytes of stack, and beside updates 8,016 of 16,384.
+- **Not yet:** the ESP32.
+
 In the emulator, all four steps work in Micro, both sizes of Lite, and Nano. Nano has no updates over the cable, but
 the shell does not need them.
 
@@ -578,11 +593,11 @@ the shell does not need them.
 | 3, done | `#[auris::command]`, apps with their own commands, `--app`, an example with two apps, and the documentation | Each mistake in a program has a tested message. Two apps with a command of the same name each run their own on the ESP32, and `--app` shows only one of them |
 | 4, done | Release builds, the question about `release`, and signing in | No release has an open shell, whichever command made it. Recorded, changed, repeated and foreign signatures run nothing, and neither does one made for an update. Works on the ESP32 |
 | 5 | Pins | A test tries every pin of a board file, and none can be changed |
-| 6 | Settings | The update and the shell use the store in one program, with a power cut at every write and erase. No command reaches a pairing key |
+| 6, in the emulator | Settings | The update and the shell use the store in one program, with a power cut at every write and erase. No command reaches a pairing key |
 | 7 | Files | Each command works on a volume in RAM and one in flash |
 
-Step 7 waits for step 5 of the storage proposal, which brings files into the `auris` package. Settings need
-the typed names from there too.
+Step 7 waits for step 5 of the storage proposal, which brings files into the `auris` package. The typed names for
+settings from there came with step 6.
 
 After step 2, `auris inspect tasks` from the PRD can use the same messages. It waits today because a
 running program cannot say which threads it has. It would work only with programs that have the shell.

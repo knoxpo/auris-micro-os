@@ -27,6 +27,8 @@ task-times = ["shell", "auris-start-esp32?/task-times"]
 shell-signed = ["shell", "auris-start-esp32?/shell-signed"]
 shell-control = ["shell", "auris-start-esp32?/shell-control"]
 shell-off = ["shell", "auris-start-esp32?/shell-off"]
+# The module `settings`: values with names and types that stay in flash. With `shell`, also its commands.
+settings = ["dep:auris-storage", "auris-start-esp32?/settings"]
 # The module `log`, whose messages are short on the cable, because their texts stay on the computer.
 log = ["dep:auris-log", "auris-start-esp32?/log"]
 # Pretended devices in `auris::device`, and the tests that every driver has to pass. Only for tests on the
@@ -73,6 +75,10 @@ name = "kept"
 required-features = ["sleep"]
 
 [[test]]
+name = "settings"
+required-features = ["settings"]
+
+[[test]]
 name = "decorators_shell"
 required-features = ["shell"]
 
@@ -93,6 +99,7 @@ auris-power.workspace = true
 auris-shell = { workspace = true, optional = true }
 auris-sleep = { workspace = true, optional = true }
 auris-start-esp32 = { workspace = true, optional = true }
+auris-storage = { workspace = true, optional = true }
 auris-supervisor.workspace = true
 auris-vl53l0x.workspace = true
 embassy-executor = { workspace = true, optional = true }

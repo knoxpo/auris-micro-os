@@ -28,6 +28,10 @@ host() {
     # And with commands of a program, which are off there too.
     cargo clippy --locked -p auris-os --all-targets --features shell --target-dir target/host -- -D warnings &&
     cargo test --locked -p auris-os --features shell --target-dir target/host &&
+    # And with settings, alone and with their commands.
+    cargo clippy --locked -p auris-os --all-targets --features settings --target-dir target/host -- -D warnings &&
+    cargo clippy --locked -p auris-os --all-targets --features settings,shell --target-dir target/host -- -D warnings &&
+    cargo test --locked -p auris-os --features settings,shell --target-dir target/host &&
     # And with light and deep sleep.
     cargo clippy --locked -p auris-os --all-targets --features light-sleep --target-dir target/host -- -D warnings &&
     cargo test --locked -p auris-os --features light-sleep --target-dir target/host &&

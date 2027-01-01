@@ -277,6 +277,7 @@ dependencies = [
  "auris-shell",
  "auris-sleep",
  "auris-start-esp32",
+ "auris-storage",
  "auris-supervisor",
  "auris-vl53l0x",
  "critical-section",
@@ -412,6 +413,7 @@ dependencies = [
  "auris-shell",
  "auris-signature",
  "auris-sleep",
+ "auris-storage",
  "auris-supervisor",
 ]
 

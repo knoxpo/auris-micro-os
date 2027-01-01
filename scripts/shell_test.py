@@ -1,11 +1,11 @@
 """Talks to the shell of examples/esp32/shell-test: with the real `auris` command, in frames, and as somebody
 types in any terminal. Then to a release of it, whose shell runs only what is signed, and with the real command to
 examples/esp32/apps. At last, `auris time set` with a release. shell_test.sh starts it. Arguments: all, or time,
-tasks or power for only that part, `auris`, the folder with the programs and keys, and then
+tasks, power or settings for only that part, `auris`, the folder with the programs and keys, and then
 either the port of the board, or the emulator, the size of the profile, and an image that starts on trial or
 nothing.
 It ends by itself after LIMIT seconds, whatever the device does."""
-import json, os, pty, random, re, select, signal, subprocess, sys, tempfile, threading, time, tty
+import hashlib, json, os, pty, random, re, select, signal, subprocess, sys, tempfile, threading, time, tty
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import p256, qemu, serial_port
@@ -297,11 +297,11 @@ def on_trial(program, image, size):
         device.end()
 
 
-def used_stack(what, text, thread):
+def used_stack(what, text, thread, who="the shell"):
     """Checks that a quarter of the stack was never used."""
     if row := threads(text).get(thread):
         used, size = (int(row[n].replace(",", "")) for n in (5, 6))
-        check(f"{what}, the shell used {used} of {size} bytes of stack, and a quarter is left", used <= size * 3 / 4)
+        check(f"{what}, {who} used {used} of {size} bytes of stack, and a quarter is left", used <= size * 3 / 4)
     else:
         check(f"{what}, the stack of the shell", False, text)
 
@@ -1020,13 +1020,75 @@ def battery():
     used_stack("battery", ends("", "threads", 0, "console"), "console")
 
 
+def settings(has_updates):
+    """Values that stay in flash, in a program without updates, and in one whose updates use the same place."""
+    global everything
+    everything = b""
+    names = ["brightness", "offset", "night", "name"]
+    device.open(reset=True)
+    start = listen(120, lambda data: b"the brightness is " in data)
+    check("settings: the program reads one", b"the brightness is " in start, start)
+    # The board can have some from before.
+    for name in names:
+        ends("back to the default", f"unset {name}", 0, " (default)\n")
+    defaults = """brightness           40 (default)
+offset               -5 (default)
+night                false (default)
+name                 "Lamp" (default)
+"""
+    out = ends("the defaults", "settings", 0, "brightness")
+    check("settings lists all of them, and nothing else", out == defaults, out)
+    for line, shown in [("set brightness 60", "60\n"), ("set offset -32768", "-32768\n"), ("set night true", "true\n"),
+                        ('set name "two words"', '"two words"\n'), ("get offset", "-32768\n")]:
+        out = ends("", line, 0, shown.strip())
+        check("and nothing else", out == shown, out)
+    device.open()
+    seen = listen(60, lambda data: b"the brightness is 60\n" in data.replace(b"\r", b""))
+    check("the running program sees the new value", b"the brightness is 60" in seen, seen)
+    for line, can_be in [("set brightness 256", "0 to 255"), ("set brightness bright", "0 to 255"),
+                         ("set offset 32768", "-32768 to 32767"), ("set night 1", "true or false"),
+                         ("set name 12345678901234567", "a text of up to 16 bytes")]:
+        out = ends("", line, 1, "that is not possible, so nothing changed")
+        check("it says what is possible", f"can be {can_be}\n" in out, out)
+    for line in ("get epoch", "set epoch 9", "unset epoch", "set 65281 9", "get pairing", 'set "" 1'):
+        ends("only the settings of the program can be reached", line, 1, "there is no such setting")
+    for line in ("get", "set brightness", "set brightness 1 2", "unset", "settings all"):
+        ends("", line, 2, "does not take these arguments")
+    out = ends("", "threads", 0, "console")
+    used_stack("settings", out, "console")
+    used_stack("settings", out, "text", "the thread that reads one")
+    ends("", "restart", 0, "the outputs are off, and the device restarts")
+    check("the device starts again", starts_again())
+    after = "brightness           60\noffset               -32768\nnight                true\nname                 \"two words\"\n"
+    out = ends("after a restart, all values are there", "settings", 0, "brightness")
+    check("as they were", out == after, out)
+    device.open()
+    listen(1)
+    if has_updates:
+        again = everything.rpartition(b"Auris bootloader ")[2]
+        check("the update says nothing about lost settings", b"the settings " not in again, again)
+        # If the shell had lost the epoch, the update would have written it a second time.
+        if isinstance(device, Emulator):
+            with open(device.flash, "rb") as f:
+                written = f.read().count(hashlib.sha256(b"shell-test").digest()[:4] + (3).to_bytes(4, "little"))
+            check("the security epoch was written once, and found again after the restart", written == 1, written)
+    for name in names:
+        ends("", f"unset {name}", 0, " (default)\n")
+    out = ends("all defaults are back", "settings", 0, "brightness")
+    check("and nothing else", out == defaults, out)
+    check("nothing crashed", b"panic in thread" not in everything and b"exception: " not in everything, everything[-2000:])
+
+
 TESTS = [("test", development_build), ("release", signed_release), ("off", without_shell), ("apps", two_apps),
          ("log", lambda: with_log(False)), ("log-release", lambda: with_log(True))]
 TIME_TESTS = [("clock", signed_time), ("signed", without_clock), ("clock-off", clock_without_shell)]
 POWER_TESTS = [("power", battery)]
+# Nano has no updates.
+SETTINGS_TESTS = [("settings", lambda: settings(False)), ("settings-updates", lambda: settings(True))]
+SETTINGS_TESTS = [test for test in SETTINGS_TESTS if os.path.exists(f"{work}/{test[0]}")]
 TASK_TESTS = [("times", processor_times), ("times-signed", processor_times_signed)]
-for image, test in {"all": TESTS + TIME_TESTS + TASK_TESTS + POWER_TESTS, "time": TIME_TESTS, "tasks": TASK_TESTS,
-                    "power": POWER_TESTS}[which]:
+for image, test in {"all": TESTS + TIME_TESTS + TASK_TESTS + POWER_TESTS + SETTINGS_TESTS, "time": TIME_TESTS, "tasks": TASK_TESTS,
+                    "power": POWER_TESTS, "settings": SETTINGS_TESTS}[which]:
     device = start_with(f"{work}/{image}/all.img")
     try:
         test()

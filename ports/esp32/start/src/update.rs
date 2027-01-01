@@ -2,7 +2,7 @@
 
 use auris_boot::Slot;
 use auris_chip_esp32::{
-    FLASH, LAYOUT, SETTINGS,
+    FLASH, LAYOUT,
     console::Console,
     flash::{RomFlash, running_slot},
     image, watchdog,
@@ -16,6 +16,8 @@ use auris_ota_link::{BUFFER, Service};
 use auris_runtime_esp32::println;
 
 use crate::cable::Cable;
+#[cfg(not(feature = "settings"))]
+use auris_chip_esp32::SETTINGS;
 
 const _: () = assert!(
     LAYOUT.slot_b.is_some(),
@@ -130,7 +132,19 @@ fn run(
     let mut flash = WindowedFlash::new(&cx, unsafe { RomFlash::new() });
     // Less urgent threads run between two sectors, so that a supervisor hears from them.
     let pause = || cx.sleep(PAUSE);
-    let stored = lowest_epoch(&mut flash, running, product, pause);
+    let lowest = |flash: &mut WindowedFlash, first| {
+        lowest_epoch(
+            #[cfg(feature = "settings")]
+            &cx,
+            flash,
+            running,
+            product,
+            first,
+            #[cfg(not(feature = "settings"))]
+            pause,
+        )
+    };
+    let stored = lowest(&mut flash, true);
     let mut to_raise = stored < own;
     let mut looked = cx.now();
     let mut device = Device {
@@ -189,7 +203,7 @@ fn run(
         if to_raise && cx.now() - looked > LOOK_AGAIN {
             looked = cx.now();
             if auris_boot::is_confirmed(&mut flash, &LAYOUT, running).unwrap_or(false) {
-                device.epoch = lowest_epoch(&mut flash, running, product, pause).max(own);
+                device.epoch = lowest(&mut flash, false).max(own);
                 to_raise = false;
             }
         }
@@ -200,19 +214,32 @@ fn run(
 /// The number that the device keeps, after this version has raised it if it may. If the settings do not
 /// work, only the number of this program counts, so that the device can still get a repaired one.
 ///
-/// It opens the store anew each time, and only the part with the settings. Nothing else in the `auris`
-/// package uses that yet.
+/// Without the feature `settings`, it opens the store anew each time, and only the part with the settings. With it,
+/// the store has one owner, which the program uses too.
 #[inline(never)]
 fn lowest_epoch(
+    #[cfg(feature = "settings")] cx: &ThreadCx,
     flash: &mut WindowedFlash,
     running: Slot,
     product: &Product,
-    pause: impl FnMut(),
+    // An owner that stays open would say the same again after the confirmation.
+    first: bool,
+    #[cfg(not(feature = "settings"))] pause: impl FnMut(),
 ) -> u32 {
     let (name, own) = (product.name, product.epoch.number());
-    match epoch::raise_in(flash, SETTINGS, &LAYOUT, running, name, own, pause) {
+    #[cfg(not(feature = "settings"))]
+    let lowest = epoch::raise_in(flash, SETTINGS, &LAYOUT, running, name, own, pause);
+    #[cfg(feature = "settings")]
+    let lowest = auris_boot::is_confirmed(flash, &LAYOUT, running)
+        .map_err(|e| auris_boot::RegionError::Flash(e).into())
+        .and_then(|confirmed| {
+            crate::settings::with(cx, |store, flash| {
+                epoch::raise_if(confirmed, store, flash, name, own)
+            })
+        });
+    match lowest {
         Ok(lowest) => {
-            if lowest.lost {
+            if lowest.lost && first {
                 println!(
                     "the settings were empty or damaged, so they name no older security epoch"
                 );

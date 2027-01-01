@@ -16,6 +16,7 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 ### The running device
 
+- Settings with a name, a type and a default: `auris::settings!`, with the feature `settings`. Any thread reads and changes them, and the shell can have the commands `settings`, `get`, `set` and `unset`. They work in the emulator, and have not run on the ESP32 yet. See [settings](apps/docs/content/docs/sdk/settings.md).
 - `auris inspect power` shows the battery of a program with `[services.power]`: the last voltage, how old it is, and whether there is enough. It works in the emulator and on the ESP32, but no battery was connected yet. See [auris inspect power](apps/docs/content/docs/cli/power.md#the-battery).
 
 ### Documentation

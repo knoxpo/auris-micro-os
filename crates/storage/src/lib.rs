@@ -28,6 +28,7 @@
 
 mod log;
 mod record;
+pub mod typed;
 
 use auris_boot::{Flash, Region};
 use log::{Log, VERSION};
