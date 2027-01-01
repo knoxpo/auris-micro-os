@@ -7,6 +7,8 @@
 auris = { git = "https://github.com/knoxpo/auris-micro-os", tag = "v0.1.0-preview.2", features = ["esp32"] }
 ```
 
+From the version after 0.1.0-preview.2, its full name is `auris-os`, because `auris` belongs to somebody else on crates.io. The line then also needs `package = "auris-os"`. Programs still write `auris::`.
+
 [`auris new`](/docs/cli/new.md) writes this line. Programs do not depend on how the port to a chip is made, so a new port will not change them.
 
 ## What is in it
