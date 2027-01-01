@@ -426,9 +426,6 @@
   top: calc(50svh - 7.5rem);
   padding: 0.5rem;
 }
-.au-journey-rail p {
-  display: none;
-}
 .au-journey > ol > li {
   position: relative;
   display: grid;
@@ -694,7 +691,9 @@ li:not([data-powered]) .au-journey-bar i {
 /* On a narrow screen the circuit is at the left edge. */
 @media (max-width: 60rem) {
   .au-journey {
-    --au-bus: 2.5rem;
+    --au-bus: 3.5rem;
+    /* From the top of the drawing of Auris to the middle of its body. */
+    --au-middle: 41px;
   }
   .au-journey-start > .au-wide {
     justify-items: start;
@@ -710,15 +709,16 @@ li:not([data-powered]) .au-journey-bar i {
   .au-journey > ol > li:first-of-type {
     padding-top: 2rem;
   }
+  /* The middle of the traces is 18px from the edge, and so is the middle of Auris. */
   .au-journey-trace {
     width: 20px;
-    margin: 0;
+    margin: 0 0 0 8px;
   }
   /* Only the first part of a branch has room: from the outer trace to the edge of the card. */
   .au-journey :is(.au-journey-branch, li[data-side="left"] > .au-journey-branch) {
     right: auto;
-    left: 19px;
-    width: calc(var(--au-bus) - 19px);
+    left: 27px;
+    width: calc(var(--au-bus) - 27px);
     transform: none;
   }
   .au-journey :is(.au-journey-card, li[data-side="left"] > .au-journey-card) {
@@ -732,55 +732,7 @@ li:not([data-powered]) .au-journey-bar i {
   .au-journey-here p {
     grid-column: 2;
   }
-}
-/* On a tablet Auris rides in a strip below the header. */
-@media (min-width: 48rem) and (max-width: 60rem) {
-  .au-journey-rail {
-    inset: 0 -1.25rem;
-    width: auto;
-    margin: 0;
-  }
-  .au-journey-rail > div {
-    top: var(--au-header);
-    display: flex;
-    align-items: center;
-    gap: 1rem;
-    padding: 0 1.25rem;
-    border-block: 1px solid var(--color-fd-border);
-    background: var(--color-fd-background);
-  }
-  .au-journey-rail .au-growing {
-    width: 5rem;
-    height: 5rem;
-  }
-  .au-journey-rail p {
-    display: block;
-    font: 600 1rem var(--font-display);
-  }
-  .au-journey-rail span {
-    margin-right: 0.5rem;
-    color: var(--color-fd-primary);
-    font: 600 0.875rem var(--font-mono);
-  }
-  .au-journey > ol {
-    padding-top: 5rem;
-  }
-}
-/* On a phone Auris rides on the traces, as on a wide screen, and the light ends at its middle. */
-@media (max-width: 47.99rem) {
-  .au-journey {
-    --au-bus: 3.5rem;
-    /* From the top of its drawing to the middle of its body. */
-    --au-middle: 41px;
-  }
-  /* The middle of the traces is 18px from the edge, and so is the middle of Auris. */
-  .au-journey-trace {
-    margin-left: 8px;
-  }
-  .au-journey :is(.au-journey-branch, li[data-side="left"] > .au-journey-branch) {
-    left: 27px;
-    width: calc(var(--au-bus) - 27px);
-  }
+  /* Auris rides on the traces, as on a wide screen, and the light ends at its middle. */
   .au-journey-rail {
     inset: calc(-1 * var(--au-middle)) auto -50px -26px;
     width: 88px;
