@@ -536,7 +536,7 @@ enum Break {
     Away,
 }
 
-/// They take turns. In six of eight, something is being sent or changed.
+/// They take turns. In six of eight, something is being sent or changed. The restart is the last, for [`steady`].
 const BREAKS: [Break; 8] = [
     Break::Command,
     Break::Replay,
@@ -552,6 +552,11 @@ const BREAKS: [Break; 8] = [
 /// The radio out of reach is **not** among the ways, because no program can carry the phone away: [`away`].
 pub async fn breaks(bridge: &Bridge, kept: &Kept, times: usize) -> Result<(), Bad> {
     break_by(bridge, kept, times, &BREAKS).await
+}
+
+/// The same without a restart of the device, so that a small loss of memory at each break adds up.
+pub async fn steady(bridge: &Bridge, kept: &Kept, times: usize) -> Result<(), Bad> {
+    break_by(bridge, kept, times, &BREAKS[..7]).await
 }
 
 /// The same, but each time somebody carries the phone out of reach and back.

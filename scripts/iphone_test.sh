@@ -5,6 +5,7 @@
 #                               settings and the phones on the board
 #   iphone_test.sh light        the phone comes back with its stored key, and uses the light and its lease
 #   iphone_test.sh breaks [200] breaks the connection so many times, and compares the state after each
+#   iphone_test.sh steady [200] the same without a reset of the board, to see whether its memory shrinks
 #   iphone_test.sh away [5]     the same, but each time the person carries the iPhone out of reach and back
 # docs/iphone-as-phone.md has the steps for the person. PORT chooses the board if there are several.
 # TEAM is the ID of the Apple team. It is kept in target/ios/team, so it is needed only once.
@@ -48,11 +49,15 @@ case ${1:-} in
     ;;
   pair) HOST=mac_phone.py exec scripts/run.sh connect 600 /usr/bin/python3 -I scripts/iphone_app.py "$phone" 1 0 ;;
   light) HOST=mac_phone.py exec scripts/listen.sh 300 /usr/bin/python3 -I scripts/iphone_app.py "$phone" 2 0 ;;
-  breaks | away)
-    [ "$1" = breaks ] && test=3 times=${2:-200} || test=4 times=${2:-5}
+  breaks | steady | away)
+    case $1 in
+      breaks) test=3 times=${2:-200} ;;
+      steady) test=5 times=${2:-200} ;;
+      away) test=4 times=${2:-5} ;;
+    esac
     # Each one takes some seconds.
-    HOST=mac_phone.py exec scripts/listen.sh $((300 + times * (test == 3 ? 30 : 300))) \
+    HOST=mac_phone.py exec scripts/listen.sh $((300 + times * (test == 4 ? 300 : 30))) \
       /usr/bin/python3 -I scripts/iphone_app.py "$phone" "$test" "$times"
     ;;
-  *) fail "usage: iphone_test.sh install|pair|light|breaks|away [times]" ;;
+  *) fail "usage: iphone_test.sh install|pair|light|breaks|steady|away [times]" ;;
 esac

@@ -32,6 +32,7 @@ A small test app on an iPhone talks over Bluetooth with a real ESP32 that runs t
    ```sh
    scripts/iphone_test.sh light
    scripts/iphone_test.sh breaks 200
+   scripts/iphone_test.sh steady 200
    scripts/iphone_test.sh away 5
    ```
 
@@ -44,6 +45,7 @@ Each ends with `phone test done over the radio, all passed` or `phone test done,
 | `pair` | The [seven parts](mac-as-phone.md#what-each-part-shows) of the test with a Mac, from a factory reset on. The iPhone keeps its key in the key store of iOS |
 | `light` | The app starts new and comes back with its stored key. The light needs a lease. It goes off when the lease ends by itself, and when the phone leaves |
 | `breaks` | The connection breaks again and again: by the phone, by the board, and by a restart of the board. In six of eight, something is being sent or changed. After each, the phone comes back, a request before its proof is refused, and the state is compared |
+| `steady` | The same without a reset of the board. So a small loss of memory at each break would add up, and show |
 | `away` | The same, but each time you carry the iPhone away until the connection is lost. A line that starts with `>>> PLEASE` says when to go and when to come back. The iPhone shows it too |
 
 After each connection the board prints how much memory the radio uses.
