@@ -212,7 +212,7 @@ const columns: Array<[title: string, links: Array<[label: string, url: string]>]
     [
       ['GitHub', repository],
       ['Changelog', '/docs/changelog'],
-      ['Roadmap', `${repository}/blob/main/docs/roadmap.md`],
+      ['Roadmap', '/roadmap'],
       ['Contributing', '/docs/contributing'],
       ['llms.txt', `${import.meta.env.BASE_URL}llms.txt`],
       ['Knoxpo', 'https://knoxpo.com'],

@@ -3,16 +3,17 @@ import react from '@vitejs/plugin-react';
 import { join } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 
-/** Render the pages again and reload the browser when a page, `meta.json` or the change log changes. */
+/** Render the pages again and reload the browser when a page, `meta.json`, the change log or the roadmap changes. */
 function liveContent(): Plugin {
   return {
     name: 'auris-live-content',
     configureServer(server) {
       const content = join(import.meta.dirname, 'content');
       const changelog = join(import.meta.dirname, '../../CHANGELOG.md');
-      server.watcher.add([content, changelog]);
+      const roadmap = join(import.meta.dirname, '../../docs/roadmap.md');
+      server.watcher.add([content, changelog, roadmap]);
       server.watcher.on('all', (_, path) => {
-        if (!path.startsWith(content) && path !== changelog) return;
+        if (!path.startsWith(content) && path !== changelog && path !== roadmap) return;
         const result = Bun.spawnSync([process.execPath, 'scripts/generate.ts'], {
           cwd: import.meta.dirname,
           stderr: 'inherit',

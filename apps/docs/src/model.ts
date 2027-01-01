@@ -1,3 +1,5 @@
+import type { Phase } from './roadmap';
+
 /** A documentation page, rendered at build time. */
 export interface Page {
   url: string;
@@ -44,6 +46,8 @@ export interface SiteData<Tree> {
   tree: Tree;
   /** Newest first. */
   versions: Version[];
+  /** The phases of docs/roadmap.md, for the page /roadmap. */
+  roadmap: Phase[];
   /** The coloured code of `snippets.ts`. */
   snippets: Record<string, string>;
 }

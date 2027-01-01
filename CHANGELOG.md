@@ -6,6 +6,10 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 ## Unreleased
 
+### Documentation
+
+- The site has a [roadmap](https://auris.knoxpo.com/roadmap): what is done, what is being built and what comes next, as a circuit that Auris travels along.
+
 ## 0.1.0-preview.2
 
 Released 1 January 2027.

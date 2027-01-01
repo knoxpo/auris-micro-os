@@ -39,6 +39,7 @@ import { Code, Snippets } from './code';
 import Compare from './compare-page';
 import Install from './install-page';
 import { Home } from './home';
+import Roadmap from './roadmap-page';
 import Cli from './products/cli';
 import Connect from './products/connect';
 import Drivers from './products/drivers';
@@ -290,6 +291,7 @@ function App({ data }: { data: Data }) {
         <Route path="/marketplace" element={<Marketplace />} />
         <Route path="/compare" element={<Compare />} />
         <Route path="/install" element={<Install />} />
+        <Route path="/roadmap" element={<Roadmap phases={data.roadmap} />} />
         <Route path="*" element={<Documentation data={data} />} />
       </Routes>
     </RootProvider>

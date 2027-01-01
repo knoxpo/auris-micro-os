@@ -90,6 +90,22 @@ and the home page links to each this way.
 page says "Coming soon", and the commands cannot be copied. Once the release is public on GitHub, set it to
 true and publish the site again. For another release, change `version`.
 
+## The roadmap page
+
+`/roadmap` takes the items and their states from [docs/roadmap.md](../../docs/roadmap.md) each time the site is built, so
+tick an item there and the page follows. `src/roadmap.ts` adds a name and a few plain words for each phase.
+Auris tells this story itself, so the page says "I", and "I will" for what is only planned. The build stops
+if the two do not have the same phases. Read the words again when a phase moves on.
+
+`src/growing-mark.tsx` draws Auris, which gets a piece of gear with each phase. A piece is solid once its phase has
+started, and a dashed drawing before that.
+
+The opening fills the window and ends in the switch for the order, where the circuit starts. Auris stands there as it is
+today, at the last phase that was started, and plays a round of five acts (the keyframes `au-body` and after in
+`src/style.css`). While the mouse moves there, the round waits and all three figures watch the mouse.
+
+A card is dim until Auris reaches its branch. Then the current runs from the traces to the card, and the card gets bright.
+
 ## Figures and demos
 
 A fence named `layers` or `steps` makes a figure. `# * Name` highlights a group:
@@ -165,8 +181,8 @@ scrolls. Its height is `--au-header` in `src/style.css`.
 
 Logos, icons, colours and profile names come straight from [brand/](../../brand/README.md), so a change
 there changes the site. The guidelines do not allow the glyph to be turned, outlined or given a
-gradient. It moves in two places only, which the guide allows: in the header while a pointer is on it
-(`src/logo.tsx`), and in the opening of the home page (`src/intro-mark.ts`).
+gradient. It moves in three places only, which the guide allows: in the header while a pointer is on it
+(`src/logo.tsx`), in the opening of the home page (`src/intro-mark.ts`), and on `/roadmap` (`src/growing-mark.tsx`).
 
 The marks of the modules and the icons of the groups in the sidebar are in `src/marks.tsx`. A new
 group needs an icon there.

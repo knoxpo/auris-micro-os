@@ -1,7 +1,7 @@
 import { copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { markdownPath, type SiteData } from '../src/model';
-import { comparePage, installPage, moved, products } from '../src/products';
+import { comparePage, installPage, moved, products, roadmapPage } from '../src/products';
 import { docsDir } from './paths';
 import { worker } from './worker';
 
@@ -31,7 +31,7 @@ for (const page of pages) {
   const link = `<link rel="alternate" type="text/markdown" href="${base}${markdownPath(page.url)}" />`;
   await write(page.url, `${page.title} | Auris Micro OS`, page.description, link);
 }
-const own = [...products, comparePage, installPage];
+const own = [...products, comparePage, installPage, roadmapPage];
 for (const { url, title, description } of own) await write(url, title, description);
 // The old addresses open the same page. A search engine learns the new one.
 for (const { from, url, title, description } of moved)

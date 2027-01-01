@@ -122,3 +122,10 @@ export const installPage = {
   description:
     'How to get the auris command with one line, on macOS, Linux and Windows.',
 };
+
+export const roadmapPage = {
+  url: '/roadmap',
+  title: 'Auris roadmap: what is done, and what comes next',
+  description:
+    'The way of Auris Micro OS, phase by phase: what works today, what is being built, and what is planned, up to the first release and beyond.',
+};
