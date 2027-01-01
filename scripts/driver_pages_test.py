@@ -2,7 +2,7 @@
 runs the `auris add` of the page, puts its wiring into the board file and its program into src/main.rs, then
 checks and builds for the ESP32. Then does the same with the README of each kind of `auris driver new`, after the tests of
 the new driver. Never touches a board. Names of pages or kinds as arguments choose some of them.
-Run it after scripts/env.sh, with target/host/debug/auris built."""
+Run it after scripts/env.sh, with target/project-tools/debug/auris built."""
 import os, pathlib, re, subprocess, sys, tempfile
 
 repo = pathlib.Path(__file__).resolve().parent.parent
@@ -14,7 +14,7 @@ kinds = {"light": "acme-light", "light-sensor": "acme-opt3001", "i2c": "acme-soi
 env = {
     **os.environ,
     "AURIS": str(repo),
-    "PATH": f"{repo}/target/host/debug:{os.environ['PATH']}",
+    "PATH": f"{repo}/target/project-tools/debug:{os.environ['PATH']}",
     # The same folder each time, so only the program itself is compiled again.
     "CARGO_TARGET_DIR": str(repo / "target/driver-pages"),
 }
