@@ -94,8 +94,8 @@ gh workflow run release.yml --repo knoxpo/auris-micro-os --ref main
 
 ## Once, before the first release
 
-The two commands were tested with stand-ins for GitHub, before the first real release. Its version,
-0.1.0-preview.1, was prepared by hand, so that release starts at step 2.
+The two commands were tested with stand-ins for GitHub, before the first real release. 0.1.0-preview.1
+was prepared by hand and never released, so the first release is 0.1.0-preview.2.
 
 1. **npm account and organisation.** On npmjs.com, turn on two-factor authentication in your account.
    The packages belong to the organisation `auris-os`, which exists. Open it there, and check that your

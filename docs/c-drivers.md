@@ -32,7 +32,7 @@ auris-c = { path = "../auris-micro-os/tools/c" }    # the same Auris as the proj
 ```
 
 A project from a released `auris` has no such folder. There, take the same address and tag as in the
-`auris` line of the project. `auris-c` comes with the first version after `0.1.0-preview.1`, and nobody
+`auris` line of the project. `auris-c` comes with `0.1.0-preview.2`, and nobody
 has tried this form yet:
 
 ```toml
