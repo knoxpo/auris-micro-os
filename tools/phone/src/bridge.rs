@@ -29,6 +29,10 @@ const REPLY: u64 = 15;
 const PROOF: u64 = 60;
 /// So long the script may take, with a person who has to press.
 const ASKED: u64 = 120;
+/// So long somebody may take to carry the phone away.
+const AWAY: u64 = 180;
+/// And so long to start back, before the phone looks for the device again.
+const BACK: Duration = Duration::from_secs(15);
 /// This much of it is for the proof itself, after somebody has pressed the button.
 const PROOF_NEEDS: u64 = 15;
 /// The radio may lose a connection.
@@ -202,7 +206,25 @@ impl Bridge {
 
     /// Waits for the end of the connection. What else still comes does not count.
     pub fn ended(&self, radio: Radio<'_>) -> Result<(), Bad> {
-        while self.hear(REPLY)? != Said::Disconnected {}
+        self.ends_within(radio, REPLY)
+    }
+
+    /// Waits until somebody has carried the phone out of reach, and lets them come back.
+    pub fn away(&self, radio: Radio<'_>) -> Result<(), Bad> {
+        println!(
+            "\n>>> PLEASE CARRY THE PHONE AWAY until the next message, within {AWAY} seconds\n"
+        );
+        self.ends_within(radio, AWAY)?;
+        println!("\n>>> PLEASE COME BACK to the board now\n");
+        std::thread::sleep(BACK);
+        Ok(())
+    }
+
+    fn ends_within(&self, radio: Radio<'_>, seconds: u64) -> Result<(), Bad> {
+        let end = Instant::now() + Duration::from_secs(seconds);
+        while self.hear(end.saturating_duration_since(Instant::now()).as_secs())?
+            != Said::Disconnected
+        {}
         drop(radio);
         self.left()
     }

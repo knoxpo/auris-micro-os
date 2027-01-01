@@ -1,0 +1,63 @@
+# An iPhone plays the phone
+
+A small test app on an iPhone talks over Bluetooth with a real ESP32 that runs the example `connect`. It is a **test tool**, and no app for a product. It has the same phone side in Rust as [the test with a Mac](mac-as-phone.md), so that page explains the seven parts of the pairing test and most failures.
+
+**No outside expert has reviewed the pairing or the sealing.** A run that passes shows that both sides understand each other. It does not show that somebody else cannot break in.
+
+## Before you start
+
+- A Mac with Xcode, signed in with an Apple account. A free one is enough, but iOS stops the app after 7 days. Then install it again.
+- An iPhone with Developer Mode turned on, which trusts this Mac. The first time it has to be on a cable. Later, the same Wi-Fi is enough. Only one iPhone may be within reach of the Mac.
+- An ESP32 on the USB cable, for tests only. **`pair` erases its program, its settings and its phones.** The label code of the example is printed in its source, so everyone can know it.
+- No other device with Auris Connect that is switched on nearby.
+- If the iPhone knows an older `Lamp`, remove it in the Bluetooth settings of the iPhone.
+
+## The steps
+
+1. Install the app. `TEAM` is the ID of your Apple team. It is needed only the first time, and stays in `target/ios/team`, which is not part of the repository.
+
+   ```sh
+   TEAM=<your team> scripts/iphone_test.sh install
+   ```
+
+2. Trust your own certificate, the first time: on the iPhone, Settings, General, VPN & Device Management. Without that, iOS refuses to start the app.
+3. Start the pairing test. Keep the iPhone unlocked and beside the board. Allow Bluetooth for `Auris Test`, and accept the pairing with `Lamp` within 30 seconds.
+
+   ```sh
+   scripts/iphone_test.sh pair
+   ```
+
+4. Then the others, in any order. They need the key that `pair` has stored on the iPhone.
+
+   ```sh
+   scripts/iphone_test.sh light
+   scripts/iphone_test.sh breaks 200
+   scripts/iphone_test.sh away 5
+   ```
+
+Each ends with `phone test done over the radio, all passed` or `phone test done, FAILED`. A line that starts with `FAIL` has the reason. If other programs use the same board, set `AURIS_AGENT` to your name.
+
+## What each test shows
+
+| Test | What happens |
+|---|---|
+| `pair` | The [seven parts](mac-as-phone.md#what-each-part-shows) of the test with a Mac, from a factory reset on. The iPhone keeps its key in the key store of iOS |
+| `light` | The app starts new and comes back with its stored key. The light needs a lease. It goes off when the lease ends by itself, and when the phone leaves |
+| `breaks` | The connection breaks again and again: by the phone, by the board, and by a restart of the board. In six of eight, something is being sent or changed. After each, the phone comes back, a request before its proof is refused, and the state is compared |
+| `away` | The same, but each time you carry the iPhone away until the connection is lost. A line that starts with `>>> PLEASE` says when to go and when to come back. The iPhone shows it too |
+
+After each connection the board prints how much memory the radio uses.
+
+**What they do not show:** two phones at once, Android, an app in the background, and somebody who changes messages on the way.
+
+## If it fails
+
+| The line has | What it can mean |
+|---|---|
+| `not been explicitly trusted by the user` | Step 2 is missing |
+| `iPhones can be reached, and it has to be one` | The iPhone is locked, or neither on a cable nor in the same Wi-Fi |
+| `Some(Failed)` in part 3 | The settings of the board are damaged, for example by a test of the flash. **Then the board refuses every new owner, also after a factory reset.** On a test board, erasing the settings helps. What a product does then is [open](../proposals/connect-pairing.md#limits-on-tries) |
+| `app: it is in the background` | The iPhone was locked, or another app was opened. Start the test again, and leave the iPhone alone |
+| `no stored key` | `pair` has not passed on this iPhone yet |
+
+The others are in [the page about the Mac](mac-as-phone.md#if-it-fails).

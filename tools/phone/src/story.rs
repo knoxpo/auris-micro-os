@@ -367,7 +367,9 @@ impl<'a> Session<'a> {
     ) -> Result<Result<Vec<u8>, u8>, Bad> {
         let (number, _) = self.send(group, kind, fields).await?;
         loop {
-            let Some(message) = self.hear().await? else {
+            let heard = self.hear().await;
+            let heard = heard.map_err(|why| format!("{why}, after request {group}/{kind}"))?;
+            let Some(message) = heard else {
                 continue;
             };
             if message[0] != group || message[2..4] != number.to_le_bytes() {
@@ -454,7 +456,8 @@ async fn come_back<'a>(
     let sure = sure.map_err(|error| app.link.why(error))?;
     let sure = sure.ok_or("the device does not have the key of this phone")?;
     let role = app.last_part(&sure.second_prove, &sure.keys()).await;
-    let role = role.map_err(|error| app.link.why(error))?;
+    let role =
+        role.map_err(|no| format!("{}, after the last part of the proof", app.link.why(no)))?;
     if role != Role::Owner as u8 || sure.role != role {
         return Err("the phone is not the owner any more".into());
     }
@@ -529,6 +532,8 @@ enum Break {
     Quiet,
     /// The device starts again, with the light on.
     Restart,
+    /// Somebody carries the phone out of reach, with the light on.
+    Away,
 }
 
 /// They take turns. In six of eight, something is being sent or changed.
@@ -544,13 +549,22 @@ const BREAKS: [Break; 8] = [
 ];
 
 /// Breaks the connection again and again, and compares the state after each time.
-/// The radio out of reach is **not** among the ways, because no program can carry the phone away.
+/// The radio out of reach is **not** among the ways, because no program can carry the phone away: [`away`].
 pub async fn breaks(bridge: &Bridge, kept: &Kept, times: usize) -> Result<(), Bad> {
+    break_by(bridge, kept, times, &BREAKS).await
+}
+
+/// The same, but each time somebody carries the phone out of reach and back.
+pub async fn away(bridge: &Bridge, kept: &Kept, times: usize) -> Result<(), Bad> {
+    break_by(bridge, kept, times, &[Break::Away]).await
+}
+
+async fn break_by(bridge: &Bridge, kept: &Kept, times: usize, ways: &[Break]) -> Result<(), Bad> {
     let mut seen = Seen::default();
     // How many records the next sync has to bring.
     let mut expected = 1;
     let mut started_again = true;
-    let mut counts = [0; 6];
+    let mut counts = [0; 7];
     for at in 0..=times {
         let started = Instant::now();
         let mut session = come_back(bridge, kept, seen, at).await?;
@@ -572,7 +586,7 @@ pub async fn breaks(bridge: &Bridge, kept: &Kept, times: usize) -> Result<(), Ba
             bridge.leave(session.app.link)?;
             break;
         }
-        let way = match BREAKS[at % BREAKS.len()] {
+        let way = match ways[at % ways.len()] {
             Break::Restart if !bridge.can_restart() => Break::Quiet,
             way => way,
         };
@@ -602,6 +616,7 @@ pub async fn breaks(bridge: &Bridge, kept: &Kept, times: usize) -> Result<(), Ba
         match way {
             Break::Quiet => bridge.leave(session.app.link)?,
             Break::Restart => bridge.restart(session.app.link)?,
+            Break::Away => bridge.away(session.app.link)?,
             Break::Replay => {
                 let (_, frames) = session.send(0x40, 1, &[level + 1, 0, 0]).await?;
                 for frame in frames {
@@ -626,10 +641,10 @@ pub async fn breaks(bridge: &Bridge, kept: &Kept, times: usize) -> Result<(), Ba
         counts[way as usize] += 1;
         say_break(at, times, way, started);
     }
-    let [command, replay, sync, proof, quiet, restart] = counts;
+    let [command, replay, sync, proof, quiet, restart, away] = counts;
     ok(&format!(
         "{times} breaks: {command} with a command on its way, {replay} by the device after an old message, {sync} in a \
-         sync, {proof} in a proof, {quiet} with nothing on its way, {restart} by a restart of the device. 0 out of reach"
+         sync, {proof} in a proof, {quiet} with nothing on its way, {restart} by a restart of the device, {away} out of reach"
     ));
     Ok(())
 }

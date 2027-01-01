@@ -66,6 +66,16 @@ final class Test: ObservableObject {
           DispatchQueue.main.async { test.answer(isDone ? "done" : "failed the Mac says why") }
         }, name, nil, .deliverImmediately)
     }
+    // iOS gives an app in the background no answers over Bluetooth, and that looks like a silent board.
+    for (name, text) in [
+      (UIApplication.didEnterBackgroundNotification, "in the background, so it hears nothing"),
+      (UIApplication.didBecomeActiveNotification, "in front"),
+    ] {
+      NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+        puts("     app: it is \(text)")
+        fflush(stdout)
+      }
+    }
     let arguments = CommandLine.arguments.dropFirst().compactMap { UInt32($0) }
     if arguments.count == 2 { run(Int32(arguments[0]), arguments[1], thenExit: true) }
   }
