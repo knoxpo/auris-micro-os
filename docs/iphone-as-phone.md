@@ -68,6 +68,8 @@ After each connection the board prints how much memory the radio uses.
 
 ## If it fails
 
+- **No connection in three tries after a factory reset:** "Lamp" is probably still in the Bluetooth settings. Remove it there.
+
 | The line has | What it can mean |
 |---|---|
 | `not been explicitly trusted by the user` | Step 2 is missing |
