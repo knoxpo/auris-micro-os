@@ -156,6 +156,11 @@ fn refused<T>(app: &App<'_>, got: Result<T, No>, reason: Reason, what: &str) -> 
 
 /// Proves the right label code to a device that has no owner.
 async fn become_owner(bridge: &Bridge, app: &App<'_>) -> Result<Kept, Bad> {
+    become_known(bridge, app, Role::Owner).await
+}
+
+/// Proves the right label code. The device has to give this role.
+async fn become_known(bridge: &Bridge, app: &App<'_>, wanted: Role) -> Result<Kept, Bad> {
     let share = app.label_share(Number(random()?), |_| {}).await;
     let (confirm, shared, device) = share.map_err(|no| app.link.why(no))?;
     ok("the device has shown that it knows the label code");
@@ -167,8 +172,8 @@ async fn become_owner(bridge: &Bridge, app: &App<'_>) -> Result<Kept, Bad> {
     let role = app.last_part(&confirm, &keys).await;
     let role = role.map_err(|no| app.link.why(no))?;
     must(
-        role == Role::Owner as u8,
-        "this phone is the owner. The device said so in a sealed message",
+        role == wanted as u8,
+        &format!("this phone is the {wanted:?}. The device said so in a sealed message"),
     )?;
     Ok(kept)
 }
@@ -423,6 +428,42 @@ pub async fn codes(bridge: &Bridge) -> Result<(), Bad> {
     Ok(())
 }
 
+/// A second phone at a device that has an owner. It becomes a user, and may do nothing that is for the owner.
+/// The phones on the device stay.
+pub async fn user(bridge: &Bridge) -> Result<(), Bad> {
+    println!("\n1. A new phone, and the right label code");
+    bridge.forget()?;
+    let (app, role) = connect(bridge, true).await?;
+    must(
+        role == Role::None as u8,
+        "the device does not know this phone",
+    )?;
+    let kept = become_known(bridge, &app, Role::User).await?;
+
+    println!("\n2. What only the owner may do");
+    let before = read(&app).await?;
+    ok("a user may ask who the device is");
+    let named = [&[NAME.len() as u8 + 1], NAME.as_bytes(), b"2"].concat();
+    let got = app.ask(1, 3, &named).await;
+    refused(&app, got, Reason::NotAllowed, "giving the device a name")?;
+    let got = app.ask(1, 4, &[]).await;
+    refused(
+        &app,
+        got,
+        Reason::NotAllowed,
+        "removing all other phones, also the owner",
+    )?;
+    must(
+        read(&app).await?.name == before.name,
+        "the name has not changed",
+    )?;
+    bridge.leave(app.link)?;
+
+    println!("\n3. The light as a user");
+    light_as(bridge, &kept, Role::User).await?;
+    late(bridge).await
+}
+
 /// The right code more than a minute after the button. The device knows this phone, which may connect at any time, so
 /// only the button can be the reason.
 pub async fn late(bridge: &Bridge) -> Result<(), Bad> {
@@ -582,11 +623,12 @@ impl<'a> Session<'a> {
 async fn come_back<'a>(
     bridge: &'a Bridge,
     kept: &Kept,
+    wanted: Role,
     seen: Seen,
     at: usize,
 ) -> Result<Session<'a>, Bad> {
     let (app, role) = connect(bridge, false).await?;
-    if role != Role::Owner as u8 {
+    if role != wanted as u8 {
         return Err("the device does not know the phone by its Bluetooth keys".into());
     }
     let requests: [(u8, u8, &[u8]); 5] = [
@@ -605,8 +647,8 @@ async fn come_back<'a>(
     let role = app.last_part(&sure.second_prove, &sure.keys()).await;
     let role =
         role.map_err(|no| format!("{}, after the last part of the proof", app.link.why(no)))?;
-    if role != Role::Owner as u8 || sure.role != role {
-        return Err("the phone is not the owner any more".into());
+    if role != wanted as u8 || sure.role != role {
+        return Err(format!("the phone is not the {wanted:?} any more"));
     }
     Ok(Session {
         app,
@@ -618,9 +660,15 @@ async fn come_back<'a>(
 
 /// A phone that has its key from an earlier start of the app, the state, and the light with its lease.
 pub async fn light(bridge: &Bridge, kept: &Kept) -> Result<(), Bad> {
+    light_as(bridge, kept, Role::Owner).await
+}
+
+async fn light_as(bridge: &Bridge, kept: &Kept, role: Role) -> Result<(), Bad> {
     println!("\nThe phone comes back with its stored key");
-    let mut session = come_back(bridge, kept, Seen::default(), 0).await?;
-    ok("both have shown the stored key, and the phone is the owner");
+    let mut session = come_back(bridge, kept, role, Seen::default(), 0).await?;
+    ok(&format!(
+        "both have shown the stored key, and the phone is the {role:?}"
+    ));
     let told = read(&session.app).await?;
     must(
         told.id == kept.device,
@@ -654,7 +702,7 @@ pub async fn light(bridge: &Bridge, kept: &Kept) -> Result<(), Bad> {
     let before = session.seen;
     bridge.leave(session.app.link)?;
     ok("the phone has left while the light was at 80%");
-    let mut session = come_back(bridge, kept, before, 1).await?;
+    let mut session = come_back(bridge, kept, role, before, 1).await?;
     let records = session.sync().await?;
     must(
         session.seen.start == before.start && records == 1 && session.seen.light == OFF,
@@ -719,7 +767,7 @@ async fn break_by(bridge: &Bridge, kept: &Kept, times: usize, ways: &[Break]) ->
     let mut counts = [0; 7];
     for at in 0..=times {
         let started = Instant::now();
-        let mut session = come_back(bridge, kept, seen, at).await?;
+        let mut session = come_back(bridge, kept, Role::Owner, seen, at).await?;
         let records = session.sync().await?;
         if records != expected {
             return Err(format!(

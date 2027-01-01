@@ -6,6 +6,7 @@
 //! `auris-phone --stand-in <bridge> [arguments]` is for a simulated device, which has the button itself.
 //! `--android` comes first if the bridge is an Android phone, which can remove its Bluetooth keys without a person.
 //! `--codes` comes next, and tries many wrong codes instead.
+//! `--user` comes next, and joins a device that has an owner already.
 //! `--breaks <number>` comes first, and breaks the connection so many times after the story.
 //!
 //! It keeps its keys only in memory, and prints none.
@@ -18,7 +19,7 @@ use std::{
 
 use auris_phone::{
     bridge::{Bad, Bridge, Button},
-    story::{breaks, codes, late, light, now, story},
+    story::{breaks, codes, late, light, now, story, user},
 };
 
 fn main() -> ExitCode {
@@ -30,6 +31,10 @@ fn main() -> ExitCode {
     }
     let only_codes = arguments.first().is_some_and(|first| first == "--codes");
     if only_codes {
+        arguments.remove(0);
+    }
+    let only_user = arguments.first().is_some_and(|first| first == "--user");
+    if only_user {
         arguments.remove(0);
     }
     if arguments.first().is_some_and(|first| first == "--breaks") {
@@ -45,7 +50,7 @@ fn main() -> ExitCode {
     }
     if arguments.is_empty() {
         eprintln!(
-            "usage: auris-phone [--android] [--codes | --breaks <number>] [--stand-in] <bridge> [arguments]"
+            "usage: auris-phone [--android] [--codes | --user | --breaks <number>] [--stand-in] <bridge> [arguments]"
         );
         return ExitCode::from(2);
     }
@@ -54,7 +59,7 @@ fn main() -> ExitCode {
         (_, true) => Button::Android,
         _ => Button::Script,
     };
-    let result = play(&arguments, button, only_codes, times);
+    let result = play(&arguments, button, only_codes, only_user, times);
     match result {
         Ok(()) if stand_in => println!(
             "phone test done with a STAND-IN and a simulated device, all passed. No radio was used."
@@ -87,7 +92,13 @@ impl Drop for Program {
     }
 }
 
-fn play(command: &[String], button: Button, only_codes: bool, times: usize) -> Result<(), Bad> {
+fn play(
+    command: &[String],
+    button: Button,
+    only_codes: bool,
+    only_user: bool,
+    times: usize,
+) -> Result<(), Bad> {
     let child = Command::new(&command[0])
         .args(&command[1..])
         .stdin(Stdio::piped())
@@ -98,7 +109,9 @@ fn play(command: &[String], button: Button, only_codes: bool, times: usize) -> R
     let mut program = Program(child);
     let (to, from) = (program.0.stdin.take(), program.0.stdout.take());
     let bridge = Bridge::start(from.unwrap(), to.unwrap(), button)?;
-    if only_codes {
+    if only_user {
+        now(user(&bridge))?;
+    } else if only_codes {
         now(codes(&bridge))?;
         // The simulated device has a clock of its own, which does not wait.
         if button != Button::StandIn {
