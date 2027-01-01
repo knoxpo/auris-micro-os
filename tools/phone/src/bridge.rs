@@ -47,6 +47,8 @@ pub enum Button {
     StandIn,
     /// `scripts/mac_phone.py`, over the input and output of this program.
     Script,
+    /// The same, and the bridge is an Android phone, which can remove its Bluetooth keys without a person.
+    Android,
     /// The same script, but the app around the bridge passes it on.
     App,
 }
@@ -164,6 +166,10 @@ impl Bridge {
     /// The device forgets all phones. Gives what was seen of that.
     pub fn hold(&self) -> Result<&'static str, Bad> {
         self.button(Order::Hold, "hold")?;
+        // The phone would offer its old keys first, and wait for half a minute.
+        if self.button == Button::Android {
+            self.forget()?;
+        }
         Ok(match self.button == Button::StandIn {
             true => "the simulated device says that its factory reset is done",
             false => "the device has started again after BOOT was held",
@@ -177,7 +183,7 @@ impl Bridge {
 
     /// Starts the device again, as if its power had been away. Its phones stay.
     pub fn restart(&self, radio: Radio<'_>) -> Result<(), Bad> {
-        let mut is_done = self.button == Button::Script;
+        let mut is_done = matches!(self.button, Button::Script | Button::Android);
         match is_done {
             true => ask_script("restart")?,
             false => self.order(&Order::Ask("restart".into()))?,
@@ -223,12 +229,16 @@ impl Bridge {
     }
 
     /// Lets somebody remove the device from the Bluetooth settings. No program can do that on an iPhone.
-    pub fn forget_by_hand(&self) {
+    pub fn forget(&self) -> Result<(), Bad> {
+        if self.button == Button::Android {
+            return self.does(&Order::Forget, REPLY);
+        }
         let seconds = FORGET.as_secs();
         println!(
             "\n>>> PLEASE REMOVE \"Lamp\" in the Bluetooth settings, and open this app again, within {seconds} seconds\n"
         );
         std::thread::sleep(FORGET);
+        Ok(())
     }
 
     fn ends_within(&self, radio: Radio<'_>, seconds: u64) -> Result<(), Bad> {
@@ -251,7 +261,7 @@ impl Bridge {
     /// Asks `scripts/mac_phone.py`, which has the cable to the board.
     fn ask(&self, what: &str) -> Result<(), Bad> {
         match self.button {
-            Button::Script => ask_script(what),
+            Button::Script | Button::Android => ask_script(what),
             _ => self.does(&Order::Ask(what.into()), ASKED),
         }
     }

@@ -55,8 +55,21 @@ case ${1:-} in
     port=$("$adb" forward tcp:0 localabstract:auris-phone-test </dev/null)
     # adb tells neither side that only one direction has ended, so this closes both a second after its input.
     /usr/bin/python3 -I -c '
-import socket, sys, threading, time, os
-port = int(sys.argv[1])
+import os, re, socket, subprocess, sys, threading, time
+port, adb = int(sys.argv[1]), sys.argv[2]
+def accept():
+    # Presses "Pair" in the window of Android about "Lamp", and nothing else on this phone.
+    for _ in range(12):
+        window = subprocess.run([adb, "exec-out", "uiautomator dump /dev/tty"], stdin=subprocess.DEVNULL, capture_output=True).stdout.decode(errors="replace")
+        nodes = re.findall(r"<node [^>]*>", window)
+        asks = any("com.android.settings:id/message" in node and "Lamp" in node for node in nodes)
+        for node in nodes:
+            place = re.search(r"bounds=.\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node)
+            if asks and place and "android:id/button1" in node and "com.android.settings" in node:
+                left, top, right, bottom = map(int, place.groups())
+                subprocess.run([adb, "shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2)], stdin=subprocess.DEVNULL)
+                return
+        time.sleep(0.5)
 for _ in range(50):
     link = socket.create_connection(("127.0.0.1", port))
     # Without a listening app, adb takes the connection and closes it.
@@ -71,9 +84,10 @@ def send():
 threading.Thread(target=send, daemon=True).start()
 while data:
     os.write(1, data)
+    if b"note if the system shows" in data: threading.Thread(target=accept, daemon=True).start()
     try: data = link.recv(4096)
     except OSError: break
-' "$port" || code=$?
+' "$port" "$adb" || code=$?
     "$adb" forward --remove "tcp:$port" </dev/null
     exit "${code:-0}"
     ;;
@@ -81,11 +95,11 @@ while data:
     phone
     . scripts/env.sh
     cargo build --locked -p auris-phone --target-dir target/host
-    which=()
-    [ "$1" != codes ] || which=(--codes)
-    [ "$1" != steady ] || which=(--breaks "${2:?how many breaks}")
-    echo ">>> Keep the phone unlocked beside the board. If Android asks to pair with \"Lamp\", accept within 30 seconds."
-    HOST=mac_phone.py exec scripts/run.sh connect 2400 "$PWD/target/host/debug/auris-phone" ${which[@]+"${which[@]}"} \
+    which=(--android)
+    [ "$1" != codes ] || which+=(--codes)
+    [ "$1" != steady ] || which+=(--breaks "${2:?how many breaks}")
+    echo ">>> Keep the phone unlocked beside the board. This accepts the question of Android about pairing with \"Lamp\"."
+    HOST=mac_phone.py exec scripts/run.sh connect 2400 "$PWD/target/host/debug/auris-phone" "${which[@]}" \
       "$PWD/scripts/android_phone.sh" bridge
     ;;
   *) fail "usage: android_phone.sh install|pair|steady <number>|codes|bridge" ;;

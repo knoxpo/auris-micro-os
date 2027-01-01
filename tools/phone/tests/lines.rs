@@ -50,6 +50,7 @@ fn every_line_comes_back_in_pieces_of_any_size() {
         Order::Ask("press 40".into()),
         Order::Keep(vec![7; 64]),
         Order::Kept,
+        Order::Forget,
     ];
     for order in orders {
         assert_eq!(Order::read(&order.line()), Ok(order));

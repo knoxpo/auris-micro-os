@@ -399,7 +399,7 @@ pub async fn codes(bridge: &Bridge) -> Result<(), Bad> {
     bridge.restart(app.link)?;
     let started = Instant::now();
     // The device keeps no Bluetooth keys of a phone without a proof, and the phone still has some.
-    bridge.forget_by_hand();
+    bridge.forget()?;
     let (app, _) = connect(bridge, true).await?;
     let welcome = Instant::now();
     if started.elapsed() + Duration::from_secs(2) >= WAIT {

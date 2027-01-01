@@ -18,7 +18,8 @@
 //! | `failed <why>` | The last order did not work |
 //! | `note <text>` | Something that the person should read |
 //!
-//! `press` and `hold` are only for the stand-in, which has a simulated button. These are only for the app on a phone:
+//! `forget` removes the Bluetooth keys of the last device, with `done` or `failed <why>` as its answer. Only the app on
+//! Android can do that. `press` and `hold` are only for the stand-in, which has a simulated button. These are only for the app on a phone:
 //!
 //! | To the app | | Its answer |
 //! |---|---|---|
@@ -57,6 +58,8 @@ pub enum Order {
     /// Only for the stand-in.
     Press,
     Hold,
+    /// Only for the app on Android.
+    Forget,
     /// Only for the app.
     Ask(String),
     Keep(Vec<u8>),
@@ -184,6 +187,7 @@ impl Order {
             ("disconnect", None) => Self::Disconnect,
             ("press", None) => Self::Press,
             ("hold", None) => Self::Hold,
+            ("forget", None) => Self::Forget,
             ("ask", Some(what)) => Self::Ask(what.into()),
             ("keep", Some(keys)) => Self::Keep(bytes(keys)?),
             ("kept", None) => Self::Kept,
@@ -198,6 +202,7 @@ impl Order {
             Self::Disconnect => "disconnect".into(),
             Self::Press => "press".into(),
             Self::Hold => "hold".into(),
+            Self::Forget => "forget".into(),
             Self::Ask(what) => format!("ask {what}"),
             Self::Keep(keys) => hex("keep", keys),
             Self::Kept => "kept".into(),

@@ -4,7 +4,8 @@
 //! `auris-phone <bridge> [arguments]` starts the program that has the radio, and talks with it in [`auris_phone::lines`].
 //! It asks for the button BOOT with lines that start with `@`, which `scripts/mac_phone.py` answers.
 //! `auris-phone --stand-in <bridge> [arguments]` is for a simulated device, which has the button itself.
-//! `--codes` comes first, and tries many wrong codes instead.
+//! `--android` comes first if the bridge is an Android phone, which can remove its Bluetooth keys without a person.
+//! `--codes` comes next, and tries many wrong codes instead.
 //! `--breaks <number>` comes first, and breaks the connection so many times after the story.
 //!
 //! It keeps its keys only in memory, and prints none.
@@ -23,6 +24,10 @@ use auris_phone::{
 fn main() -> ExitCode {
     let mut arguments: Vec<_> = std::env::args().skip(1).collect();
     let mut times = 0;
+    let android = arguments.first().is_some_and(|first| first == "--android");
+    if android {
+        arguments.remove(0);
+    }
     let only_codes = arguments.first().is_some_and(|first| first == "--codes");
     if only_codes {
         arguments.remove(0);
@@ -40,11 +45,16 @@ fn main() -> ExitCode {
     }
     if arguments.is_empty() {
         eprintln!(
-            "usage: auris-phone [--codes | --breaks <number>] [--stand-in] <bridge> [arguments]"
+            "usage: auris-phone [--android] [--codes | --breaks <number>] [--stand-in] <bridge> [arguments]"
         );
         return ExitCode::from(2);
     }
-    let result = play(&arguments, stand_in, only_codes, times);
+    let button = match (stand_in, android) {
+        (true, _) => Button::StandIn,
+        (_, true) => Button::Android,
+        _ => Button::Script,
+    };
+    let result = play(&arguments, button, only_codes, times);
     match result {
         Ok(()) if stand_in => println!(
             "phone test done with a STAND-IN and a simulated device, all passed. No radio was used."
@@ -77,7 +87,7 @@ impl Drop for Program {
     }
 }
 
-fn play(command: &[String], stand_in: bool, only_codes: bool, times: usize) -> Result<(), Bad> {
+fn play(command: &[String], button: Button, only_codes: bool, times: usize) -> Result<(), Bad> {
     let child = Command::new(&command[0])
         .args(&command[1..])
         .stdin(Stdio::piped())
@@ -87,11 +97,6 @@ fn play(command: &[String], stand_in: bool, only_codes: bool, times: usize) -> R
     // Dropped after the bridge, which closes its input.
     let mut program = Program(child);
     let (to, from) = (program.0.stdin.take(), program.0.stdout.take());
-    let button = if stand_in {
-        Button::StandIn
-    } else {
-        Button::Script
-    };
     let bridge = Bridge::start(from.unwrap(), to.unwrap(), button)?;
     if only_codes {
         now(codes(&bridge))?;

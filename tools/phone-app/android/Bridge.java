@@ -39,6 +39,8 @@ public final class Bridge extends Activity {
   BluetoothGatt gatt;
   BluetoothGattCharacteristic request;
   boolean writes;
+  /** The device whose keys the phone is removing. */
+  BluetoothDevice forgets;
   int room;
   TextView text;
 
@@ -129,6 +131,8 @@ public final class Bridge extends Activity {
         writes = false;
         say("failed the phone does not write");
       }
+    } else if (line.equals("forget") && state == State.IDLE) {
+      forget();
     } else if (line.equals("disconnect") && state == State.CONNECTED) {
       state = State.LEAVING;
       gatt.disconnect();
@@ -183,6 +187,7 @@ public final class Bridge extends Activity {
       state = State.JOINING;
       // The device itself waits 30 seconds for the encryption.
       limit(45, "the device did not let this side in");
+      getPreferences(MODE_PRIVATE).edit().putString("last", result.getDevice().getAddress()).apply();
       gatt = result.getDevice().connectGatt(Bridge.this, false, device, BluetoothDevice.TRANSPORT_LE, BluetoothDevice.PHY_LE_1M_MASK, main);
     }
 
@@ -196,7 +201,6 @@ public final class Bridge extends Activity {
         if (!of.requestMtu(247)) giveUp("the phone does not ask for longer packets");
       } else if (now == BluetoothProfile.STATE_DISCONNECTED) {
         if (state == State.JOINING) {
-          forgetOldKeys(of.getDevice(), status);
           giveUp("the connection ended, status " + status);
           return;
         }
@@ -232,7 +236,6 @@ public final class Bridge extends Activity {
     @Override public void onDescriptorWrite(BluetoothGatt of, BluetoothGattDescriptor value, int status) {
       if (of != gatt || state != State.JOINING) return;
       if (status != BluetoothGatt.GATT_SUCCESS) {
-        forgetOldKeys(of.getDevice(), status);
         giveUp("the device does not send its replies, status " + status);
         return;
       }
@@ -272,27 +275,36 @@ public final class Bridge extends Activity {
   final BroadcastReceiver bonds = new BroadcastReceiver() {
     @Override public void onReceive(Context context, Intent intent) {
       BluetoothDevice which = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
-      if (state != State.JOINING || gatt == null || request == null || !gatt.getDevice().equals(which)) return;
       int now = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, 0);
+      if (now == BluetoothDevice.BOND_NONE && which != null && which.equals(forgets)) {
+        forgets = null;
+        say("done");
+        return;
+      }
+      if (state != State.JOINING || gatt == null || request == null || !gatt.getDevice().equals(which)) return;
       if (now == BluetoothDevice.BOND_BONDED) subscribe();
       else if (now == BluetoothDevice.BOND_NONE) giveUp("the phone and the device did not pair");
     }
   };
 
   /**
-   * After a factory reset the device does not know the phone any more, but the phone still has the Bluetooth keys, so no
-   * connection works. This removes them, and the next try pairs anew. **Only right for a test:** an app for a product has
-   * to ask the person. Android has no public way for it.
+   * Removes the Bluetooth keys of the last device of this app, and of no other one. The board has lost its own by then,
+   * and Android would hold on to them. Android has no public way for it, so this is only right for a test.
    */
-  void forgetOldKeys(BluetoothDevice which, int status) {
-    if (which.getBondState() != BluetoothDevice.BOND_BONDED) return;
-    // 0x3E is a connection that never began, 8 one that got lost, and 133 and 147 are faults of the phone. No key is wrong then.
-    if (status == 0x3E || status == 8 || status == 133 || status == 147) return;
-    try {
-      Object done = BluetoothDevice.class.getMethod("removeBond").invoke(which);
-      say("note the device refused the stored Bluetooth keys, status " + status + ". Removed on the phone: " + done);
-    } catch (ReflectiveOperationException error) {
-      say("note PLEASE REMOVE Lamp in the Bluetooth settings of the phone. The app may not do it");
+  void forget() {
+    String last = getPreferences(MODE_PRIVATE).getString("last", null);
+    BluetoothDevice which = last == null ? null : getSystemService(BluetoothManager.class).getAdapter().getRemoteDevice(last);
+    if (which == null || which.getBondState() == BluetoothDevice.BOND_NONE) {
+      say("done");
+      return;
     }
+    try {
+      forgets = which;
+      if (Boolean.TRUE.equals(BluetoothDevice.class.getMethod("removeBond").invoke(which))) return;
+    } catch (ReflectiveOperationException refused) {
+      // Said below.
+    }
+    forgets = null;
+    say("failed the phone does not let the app remove the Bluetooth keys");
   }
 }
