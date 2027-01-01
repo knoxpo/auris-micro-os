@@ -36,6 +36,7 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 ### Command line
 
 - A release also goes to crates.io and GitHub Packages. `cargo install auris-cli` builds the command from source, and needs `--version` for a preview. `auris build` still takes Auris only from its Git tag. See [releasing](docs/releasing.md#which-crates).
+- `auris setup` downloads the ESP32 compiler itself, and compares each archive with a checksum. Before, Espressif's `espup` did it without one. It is 52 MB less to download on a Mac, because Espressif's Clang is left out, which Auris does not use. Nothing changes in the settings of a Windows account any more. On Linux, it needs `xz`. See [auris setup](apps/docs/content/docs/cli/setup.md#what-to-know).
 
 ### Documentation
 

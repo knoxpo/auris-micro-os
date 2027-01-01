@@ -2,6 +2,7 @@
 //! to run it in.
 #![allow(dead_code)]
 
+pub mod archives;
 pub mod computer;
 pub mod registry;
 
@@ -52,6 +53,7 @@ pub fn auris(folder: &Path) -> Command {
         "AURIS_ESP32_COMPILER",
         "AURIS_ESPFLASH",
         "AURIS_NO_INPUT",
+        "AURIS_TEST_VERSIONS",
         "CI",
         "NO_COLOR",
         "CLICOLOR",

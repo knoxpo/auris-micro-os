@@ -1,7 +1,7 @@
 # Proposal: several versions of the tools side by side
 
-Status: proposed on 29 December 2026. The owner agreed to all eight decisions below on 30 December 2026. Step 1 is built.
-Steps 2 and 3 are not built. Step 2 comes after the other phase 5 and phase 6 work that is in order now.
+Status: proposed on 29 December 2026. The owner agreed to all eight decisions below on 30 December 2026. Steps 1 and 2 are built.
+Step 2 was not tried with the real files yet. Step 3 is not built.
 [What was tried](#what-was-tried) was done by hand, on one Mac.
 
 Today there is one ESP32 compiler on a computer, the toolchain `esp` of rustup. If its version is not the one
@@ -282,12 +282,16 @@ three commands, the lines in `build`, `doctor` and the report, the scripts, the 
 
 Stand-ins do for most tests. Two really different compilers need a computer where a second one may be downloaded.
 
-**Step 2: Auris downloads the compiler itself, without espup.** It is four archives: Rust, its source, GCC and libclang. Done when:
+**Step 2: Auris downloads the compiler itself, without espup.** It is three archives: Rust, its source and GCC. Done when:
 
 - Each archive is compared with a checksum in `scripts/versions.env`. Today none is.
 - `setup` changes nothing in the registry, and asks GitHub's interface nothing, so its limit of requests does not matter.
 - The image is the same as with the compiler from espup.
 - For a version without a checksum in the release, it says that before the question.
+
+As built: the checksums are those that GitHub shows for the files of both releases, and for GCC also those in
+Espressif's own list. Windows has no archive of its own for the source, because it is in the first one. libclang was looked at once more:
+nothing in this repository uses it. What this page says about espup above is how step 1 worked.
 
 **Step 3: RISC-V.** Part of RV7. Done when a computer without the ESP32 compiler builds a project for a RISC-V chip, and `tools list` shows its Rust.
 
