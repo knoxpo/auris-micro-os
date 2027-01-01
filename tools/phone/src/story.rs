@@ -464,6 +464,48 @@ pub async fn user(bridge: &Bridge) -> Result<(), Bad> {
     late(bridge).await
 }
 
+/// A factory reset, and then the phone comes with the key from before. Its Bluetooth keys are new, so the device can only
+/// refuse because of the proof. At the end, this phone is the owner again, with a new key.
+pub async fn reset(bridge: &Bridge, old: &Kept) -> Result<(), Bad> {
+    println!("\nA known phone after a factory reset");
+    ok(bridge.hold()?);
+    let (app, role) = connect(bridge, true).await?;
+    let welcome = Instant::now();
+    must(
+        role == Role::None as u8,
+        "the device does not know this phone any more",
+    )?;
+    // The answer looks the same for every key, so that nobody learns which phones the device knows.
+    let sure = app.phone_key_share(old, random()?).await;
+    let sure = sure.map_err(|no| app.link.why(no))?;
+    must(
+        sure.is_none(),
+        "the app sees from the answer that the device does not have the key from before",
+    )?;
+    let got = app.prove(&[0x11; 33]).await;
+    refused(
+        &app,
+        got,
+        Reason::NotProved,
+        "an app that goes on all the same",
+    )?;
+    let got = app.ask(1, 2, &[]).await;
+    refused(
+        &app,
+        got,
+        Reason::NotProved,
+        "asking who the device is, after that",
+    )?;
+    bridge.press_for_proof(welcome)?;
+    become_owner(bridge, &app).await?;
+    must(
+        read(&app).await?.name.is_empty(),
+        "the name from before is gone",
+    )?;
+    bridge.leave(app.link)?;
+    Ok(())
+}
+
 /// The right code more than a minute after the button. The device knows this phone, which may connect at any time, so
 /// only the button can be the reason.
 pub async fn late(bridge: &Bridge) -> Result<(), Bad> {

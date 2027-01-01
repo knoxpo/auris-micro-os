@@ -19,7 +19,7 @@ use std::{
 
 use auris_phone::{
     bridge::{Bad, Bridge, Button},
-    story::{breaks, codes, late, light, now, story, user},
+    story::{breaks, codes, late, light, now, reset, story, user},
 };
 
 fn main() -> ExitCode {
@@ -122,6 +122,9 @@ fn play(
         if times > 0 {
             now(light(&bridge, &kept))?;
             now(breaks(&bridge, &kept, times))?;
+        }
+        if bridge.can_forget() {
+            now(reset(&bridge, &kept))?;
         }
     }
     bridge.end()?;

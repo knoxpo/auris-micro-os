@@ -104,9 +104,9 @@ while :; do
   lines=$((lines + 1))
 done
 [ "$lines" -gt 30 ] || fail "only $lines lines"
-# Three lines say how long a frame may be. With a digit less, or another one at the end, that is still a right number.
-# And for the phone, a damaged answer to a wrong code is the same as a wrong code.
-[ "$harmless" -eq 7 ] || fail "nobody noticed $harmless damages, and only 7 are harmless"
+# Four lines say how long a frame may be. With a digit less, or another one at the end, that is still a right number.
+# And for the phone, a damaged answer to a wrong code is the same as a wrong code, and one to an unknown key too.
+[ "$harmless" -eq 10 ] || fail "nobody noticed $harmless damages, and only 10 are harmless"
 echo "ok   damage was noticed $noticed times, in $lines lines of the bridge"
 
 if ! is_mac; then

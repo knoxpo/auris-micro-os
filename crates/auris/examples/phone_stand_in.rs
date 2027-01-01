@@ -355,7 +355,11 @@ async fn bridge(air: &'static Air) {
             Order::Press => button(&PRESSED, &mut out).await,
             Order::Hold => button(&HELD, &mut out).await,
             Order::Disconnect | Order::Write(_) => out.say(&Said::Disconnected),
-            Order::Ask(_) | Order::Keep(_) | Order::Kept | Order::Forget => {
+            Order::Forget => {
+                user.forget_bluetooth();
+                out.say(&Said::Done);
+            }
+            Order::Ask(_) | Order::Keep(_) | Order::Kept => {
                 panic!("an order for the app")
             }
         }

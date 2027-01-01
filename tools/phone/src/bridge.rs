@@ -167,7 +167,7 @@ impl Bridge {
     pub fn hold(&self) -> Result<&'static str, Bad> {
         self.button(Order::Hold, "hold")?;
         // The phone would offer its old keys first, and wait for half a minute.
-        if self.button == Button::Android {
+        if self.can_forget() {
             self.forget()?;
         }
         Ok(match self.button == Button::StandIn {
@@ -228,9 +228,14 @@ impl Bridge {
         Ok(())
     }
 
+    /// Whether the phone can remove its Bluetooth keys without a person.
+    pub fn can_forget(&self) -> bool {
+        matches!(self.button, Button::Android | Button::StandIn)
+    }
+
     /// Lets somebody remove the device from the Bluetooth settings. No program can do that on an iPhone.
     pub fn forget(&self) -> Result<(), Bad> {
-        if self.button == Button::Android {
+        if self.can_forget() {
             return self.does(&Order::Forget, REPLY);
         }
         let seconds = FORGET.as_secs();
