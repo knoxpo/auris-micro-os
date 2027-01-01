@@ -24,7 +24,10 @@ const gear = {
   companions: at('Nano and Lite'),
   waves: at('M6'),
   rocket: at('M7'),
+  apps: at('AR'),
   badge: at('M8'),
+  core: at('MP'),
+  links: at('AE'),
   antennas: at('M9'),
   fleet: at('M10'),
 };
@@ -129,6 +132,18 @@ export function GrowingMark({ position, planned }: { position: number; planned: 
             <path className="waves" d="M42 -38a18 18 0 0 1 24 0M34 -47a30 30 0 0 1 40 0M26 -56a42 42 0 0 1 56 0" />
             <rect x="132" y="-58" width="26" height="46" rx="5" />
             <path d="M141 -19H149M94 -42L126 -36" />
+          </g>
+          <g {...piece('apps', 0, 0)}>
+            <path d="M-28 -32L2 4" />
+            {[0, 1, 2, 3].map((i) => (
+              <rect key={i} x={-74 + (i % 2) * 26} y={-72 + (i >> 1) * 26} width="14" height="14" rx="4" />
+            ))}
+          </g>
+          <g {...piece('links', -54, -52)}>
+            <path d="M-60 -65H-48M-60 -39H-48M-67 -58V-46M-41 -58V-46" />
+          </g>
+          <g {...piece('core', 131, 14)}>
+            <path d={drawing.core} transform="translate(91.5 -65)" />
           </g>
           <g {...piece('antenna', 54, 4)}>
             <path className="glass" d="M42 4V-24a12 12 0 0 1 24 0V4Z" />

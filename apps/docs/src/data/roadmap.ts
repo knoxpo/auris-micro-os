@@ -71,10 +71,28 @@ export const journey = [
     gear: 'A rocket pack.',
   },
   {
+    id: 'AR',
+    name: 'Applications you install',
+    text: 'You will install, replace and remove an app, and the rest of me stays as it is. Several will run at once. If one crashes, the others carry on.',
+    gear: 'A set of apps.',
+  },
+  {
     id: 'M8',
     name: 'Release v0.1',
     text: 'My first real release: a pump bench that runs for 24 hours, a guide for newcomers, and every test passed again.',
     gear: 'The badge of v0.1, at full power.',
+  },
+  {
+    id: 'MP',
+    name: 'Micro Plus and Edge',
+    text: 'After v0.1, I will grow into two bigger sizes, for chips that are strong enough. Micro Plus will use both cores of the ESP32.',
+    gear: 'A second core.',
+  },
+  {
+    id: 'AE',
+    name: 'Apps that work together',
+    text: 'My apps will talk to each other, get their own updates over Bluetooth, and come from a registry. On the ESP32-C6, I will protect my memory from them.',
+    gear: 'Lines between my apps.',
   },
   {
     id: 'M9',
@@ -96,7 +114,7 @@ export function phasesOf(markdown: string): Phase[] {
   let items: Phase['items'] | undefined;
   for (const line of markdown.split('\n')) {
     if (/^#{1,3} /.test(line)) {
-      const id = /^#{2,3} (M\d+|Nano and Lite)\b(?! to )/.exec(line)?.[1];
+      const id = /^#{2,3} (M\d+|[A-Z]{2}|Nano and Lite)\b(?! to )/.exec(line)?.[1];
       items = id ? [] : undefined;
       if (id && items) phases.push({ id, items });
       continue;
