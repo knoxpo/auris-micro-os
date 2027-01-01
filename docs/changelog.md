@@ -6,6 +6,30 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.1.0-preview.2
+
+Not released yet, unless it is on the [releases page](https://github.com/knoxpo/auris-micro-os/releases). The commands below work once it is there.
+
+### Install
+
+macOS on Apple silicon, and Linux on x64 and arm64:
+
+```bash
+curl -fsSL https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.2/install.sh | sh
+```
+
+Windows on x64, in PowerShell:
+
+```powershell
+irm https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.2/install.ps1 | iex
+```
+
+With npm: `npm install -g @auris-os/auris@preview`. The part `@preview` is needed.
+
+Then `auris setup` gets the compiler for the ESP32, and `auris new` creates a project. [More about installing](https://github.com/knoxpo/auris-micro-os/blob/main/docs/install.md)
+
 ### Documentation
 
 - The guides start with the install script, and need no copy of the repository. Work on Auris itself has [a page of its own](/docs/contributing/setup.md).
@@ -99,29 +123,22 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 - Auris is now under the [Mozilla Public License 2.0](https://github.com/knoxpo/auris-micro-os/blob/main/LICENSE), and no longer under MIT or Apache-2.0. Your own programs stay yours. Whoever changes files of Auris and gives or sells the result shares those files. The examples, and what `auris new` writes, stay under MIT or Apache-2.0. [What this means for you](https://github.com/knoxpo/auris-micro-os/blob/main/LICENSING.md)
 
+### Known limits
+
+- This is the first version that is released. What is listed at [0.1.0-preview.1](/docs/changelog.md), which never came out, is part of it too.
+- Your own project cannot use Bluetooth yet. The `auris` package has none.
+- There is no Wi-Fi, and no update by radio.
+- Only one board has been used: an ESP32 DevKit V1 with chip revision 3.1, connected to a Mac.
+- On Linux and Windows, the command was tested on GitHub's computers, without a board. Nobody has tried `auris` with a real board there.
+- The kernel has not finished its 24-hour test.
+- There is nothing for Intel Macs, because Espressif has no ESP32 compiler for them, and nothing yet for Windows on ARM.
+- The programs are not signed by Apple or Microsoft, so macOS or Windows may warn about a file that you downloaded with a browser.
+
 ## 0.1.0-preview.1
 
-Not released yet, unless it is on the [releases page](https://github.com/knoxpo/auris-micro-os/releases). The commands below work once it is there.
+Never released.
 
 The first preview of Auris Micro OS, a small real-time operating system in Rust for the ESP32. Names, commands and file formats may change in the next version, without a way to convert a project. The [roadmap](https://github.com/knoxpo/auris-micro-os/blob/main/docs/roadmap.md) says how each part was tested.
-
-### Install
-
-macOS on Apple silicon, and Linux on x64 and arm64:
-
-```bash
-curl -fsSL https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.1/install.sh | sh
-```
-
-Windows on x64, in PowerShell:
-
-```powershell
-irm https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.1/install.ps1 | iex
-```
-
-With npm: `npm install -g @auris-os/auris@preview`. The part `@preview` is needed.
-
-Then `auris setup` gets the compiler for the ESP32, and `auris new` creates a project. [More about installing](https://github.com/knoxpo/auris-micro-os/blob/main/docs/install.md)
 
 ### Kernel
 

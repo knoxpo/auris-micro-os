@@ -4,7 +4,7 @@
 
 ```toml
 [dependencies]
-auris = { git = "https://github.com/knoxpo/auris-micro-os", tag = "v0.1.0-preview.1", features = ["esp32"] }
+auris = { git = "https://github.com/knoxpo/auris-micro-os", tag = "v0.1.0-preview.2", features = ["esp32"] }
 ```
 
 [`auris new`](/docs/cli/new.md) writes this line. Programs do not depend on how the port to a chip is made, so a new port will not change them.

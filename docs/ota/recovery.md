@@ -31,7 +31,7 @@ Only if the bootloader has read every slot, and none holds a whole program for t
 It prints this, and restarts after 9 seconds without a request:
 
 ```text
-Auris bootloader 0.1.0-preview.1, number 1
+Auris bootloader 0.1.0-preview.2, number 1
 no program can start, waiting for `auris ota recover`
 ```
 

@@ -102,13 +102,13 @@ You need no copy of the repository. One line installs the `auris` command, and t
 On a Mac with Apple silicon, and on Linux:
 
 ```bash
-curl -fsSL https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.1/install.sh | sh
+curl -fsSL https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.2/install.sh | sh
 ```
 
 On Windows x64, in PowerShell:
 
 ```powershell
-irm https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.1/install.ps1 | iex
+irm https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.2/install.ps1 | iex
 ```
 
 Or with npm, on the same systems:
@@ -401,7 +401,7 @@ Source: https://auris.knoxpo.com/docs/sdk/package
 
 ```toml
 [dependencies]
-auris = { git = "https://github.com/knoxpo/auris-micro-os", tag = "v0.1.0-preview.1", features = ["esp32"] }
+auris = { git = "https://github.com/knoxpo/auris-micro-os", tag = "v0.1.0-preview.2", features = ["esp32"] }
 ```
 
 [`auris new`](https://auris.knoxpo.com/docs/cli/new.md) writes this line. Programs do not depend on how the port to a chip is made, so a new port will not change them.
@@ -4965,7 +4965,7 @@ They need the feature `async` of the `auris` package, and no other package:
 
 ```toml
 [dependencies]
-auris = { git = "https://github.com/knoxpo/auris-micro-os", tag = "v0.1.0-preview.1", features = ["esp32", "async"] }
+auris = { git = "https://github.com/knoxpo/auris-micro-os", tag = "v0.1.0-preview.2", features = ["esp32", "async"] }
 ```
 
 ```rust
@@ -7085,7 +7085,7 @@ An LED with a brightness. The pin switches so fast that the eye sees only how lo
 This package is not part of a new project, so add it. The tag is the version of Auris that your project uses, as `auris --version` shows it:
 
 ```bash
-auris add auris-pwm-led --git https://github.com/knoxpo/auris-micro-os --tag v0.1.0-preview.1
+auris add auris-pwm-led --git https://github.com/knoxpo/auris-micro-os --tag v0.1.0-preview.2
 ```
 
 Check that it is there:
@@ -7820,7 +7820,7 @@ The sensor from ROHM says how bright it is, in lux. It is simple, and has few se
 This package is not part of a new project, so add it. The tag is the version of Auris that your project uses, as `auris --version` shows it:
 
 ```bash
-auris add auris-bh1750 --git https://github.com/knoxpo/auris-micro-os --tag v0.1.0-preview.1
+auris add auris-bh1750 --git https://github.com/knoxpo/auris-micro-os --tag v0.1.0-preview.2
 ```
 
 Check that it is there:
@@ -8042,7 +8042,7 @@ The sensor from Vishay says how bright it is, in lux, up to about 100,000 lx. Ga
 This package is not part of a new project, so add it. The tag is the version of Auris that your project uses, as `auris --version` shows it:
 
 ```bash
-auris add auris-veml7700 --git https://github.com/knoxpo/auris-micro-os --tag v0.1.0-preview.1
+auris add auris-veml7700 --git https://github.com/knoxpo/auris-micro-os --tag v0.1.0-preview.2
 ```
 
 Check that it is there:
@@ -8275,13 +8275,13 @@ Temperature and humidity from the sensors SHT30, SHT31 and SHT35 of Sensirion. T
 This package is not part of a new project, so add it. The tag is the version of Auris that your project uses, as `auris --version` shows it:
 
 ```bash
-auris add auris-sht3x --git https://github.com/knoxpo/auris-micro-os --tag v0.1.0-preview.1
+auris add auris-sht3x --git https://github.com/knoxpo/auris-micro-os --tag v0.1.0-preview.2
 ```
 
 The package compiles C with a build script, which runs on your computer. So `auris add` asks, and its first answer is no. In a script, where nobody can answer, `--allow-build-scripts` says yes:
 
 ```bash
-auris add auris-sht3x --git https://github.com/knoxpo/auris-micro-os --tag v0.1.0-preview.1 --allow-build-scripts
+auris add auris-sht3x --git https://github.com/knoxpo/auris-micro-os --tag v0.1.0-preview.2 --allow-build-scripts
 ```
 
 Check that it is there:
@@ -15129,7 +15129,7 @@ ok       C linker
 ok       project settings  profile micro, target esp32-wroom-32
 ok       plain Cargo       uses the same compiler
 ok       Auris source
-ok       Auris release     git+https://github.com/knoxpo/auris-micro-os?tag=v0.1.0-preview.1
+ok       Auris release     git+https://github.com/knoxpo/auris-micro-os?tag=v0.1.0-preview.2
 USB adapters: /dev/cu.usbserial-0001. No board was contacted. To check one, which restarts it, add --port
 No problems found
 ```
@@ -16253,7 +16253,7 @@ Only if the bootloader has read every slot, and none holds a whole program for t
 It prints this, and restarts after 9 seconds without a request:
 
 ```text
-Auris bootloader 0.1.0-preview.1, number 1
+Auris bootloader 0.1.0-preview.2, number 1
 no program can start, waiting for `auris ota recover`
 ```
 
@@ -16321,7 +16321,7 @@ auris flash --signed-start on
 The bootloader then says so at every start:
 
 ```text
-Auris bootloader 0.1.0-preview.1, number 1
+Auris bootloader 0.1.0-preview.2, number 1
 signed start is on, key 0c5f85ec
 slot A, version 0.1.0, Fallback
 ```
@@ -16873,6 +16873,30 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.1.0-preview.2
+
+Not released yet, unless it is on the [releases page](https://github.com/knoxpo/auris-micro-os/releases). The commands below work once it is there.
+
+### Install
+
+macOS on Apple silicon, and Linux on x64 and arm64:
+
+```bash
+curl -fsSL https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.2/install.sh | sh
+```
+
+Windows on x64, in PowerShell:
+
+```powershell
+irm https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.2/install.ps1 | iex
+```
+
+With npm: `npm install -g @auris-os/auris@preview`. The part `@preview` is needed.
+
+Then `auris setup` gets the compiler for the ESP32, and `auris new` creates a project. [More about installing](https://github.com/knoxpo/auris-micro-os/blob/main/docs/install.md)
+
 ### Documentation
 
 - The guides start with the install script, and need no copy of the repository. Work on Auris itself has [a page of its own](https://auris.knoxpo.com/docs/contributing/setup.md).
@@ -16966,29 +16990,22 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 - Auris is now under the [Mozilla Public License 2.0](https://github.com/knoxpo/auris-micro-os/blob/main/LICENSE), and no longer under MIT or Apache-2.0. Your own programs stay yours. Whoever changes files of Auris and gives or sells the result shares those files. The examples, and what `auris new` writes, stay under MIT or Apache-2.0. [What this means for you](https://github.com/knoxpo/auris-micro-os/blob/main/LICENSING.md)
 
+### Known limits
+
+- This is the first version that is released. What is listed at [0.1.0-preview.1](https://auris.knoxpo.com/docs/changelog.md), which never came out, is part of it too.
+- Your own project cannot use Bluetooth yet. The `auris` package has none.
+- There is no Wi-Fi, and no update by radio.
+- Only one board has been used: an ESP32 DevKit V1 with chip revision 3.1, connected to a Mac.
+- On Linux and Windows, the command was tested on GitHub's computers, without a board. Nobody has tried `auris` with a real board there.
+- The kernel has not finished its 24-hour test.
+- There is nothing for Intel Macs, because Espressif has no ESP32 compiler for them, and nothing yet for Windows on ARM.
+- The programs are not signed by Apple or Microsoft, so macOS or Windows may warn about a file that you downloaded with a browser.
+
 ## 0.1.0-preview.1
 
-Not released yet, unless it is on the [releases page](https://github.com/knoxpo/auris-micro-os/releases). The commands below work once it is there.
+Never released.
 
 The first preview of Auris Micro OS, a small real-time operating system in Rust for the ESP32. Names, commands and file formats may change in the next version, without a way to convert a project. The [roadmap](https://github.com/knoxpo/auris-micro-os/blob/main/docs/roadmap.md) says how each part was tested.
-
-### Install
-
-macOS on Apple silicon, and Linux on x64 and arm64:
-
-```bash
-curl -fsSL https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.1/install.sh | sh
-```
-
-Windows on x64, in PowerShell:
-
-```powershell
-irm https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.1/install.ps1 | iex
-```
-
-With npm: `npm install -g @auris-os/auris@preview`. The part `@preview` is needed.
-
-Then `auris setup` gets the compiler for the ESP32, and `auris new` creates a project. [More about installing](https://github.com/knoxpo/auris-micro-os/blob/main/docs/install.md)
 
 ### Kernel
 

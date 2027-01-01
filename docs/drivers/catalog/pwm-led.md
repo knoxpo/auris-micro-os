@@ -15,7 +15,7 @@ An LED with a brightness. The pin switches so fast that the eye sees only how lo
 This package is not part of a new project, so add it. The tag is the version of Auris that your project uses, as `auris --version` shows it:
 
 ```bash
-auris add auris-pwm-led --git https://github.com/knoxpo/auris-micro-os --tag v0.1.0-preview.1
+auris add auris-pwm-led --git https://github.com/knoxpo/auris-micro-os --tag v0.1.0-preview.2
 ```
 
 Check that it is there:
