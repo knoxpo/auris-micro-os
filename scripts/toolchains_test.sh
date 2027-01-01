@@ -29,6 +29,13 @@ ln -s "$espflash" "$work/bin/espflash"
 
 # On a Mac, -c shares the space with the original.
 clone() { cp -Rc "$1" "$2" 2>/dev/null || cp -R "$1" "$2"; }
+# The pinned compiler as its makers ship it: without the two files that `auris setup` adds. One of them has
+# the version of GCC in it.
+# Usage: plain <folder>
+plain() {
+  clone "$compiler" "$1"
+  rm -f "$1/auris-tool.toml" "$1"/lib/rustlib/*/bin/xtensa-esp32-elf-gcc
+}
 # Only rustup, Cargo and the system, and no variable of this computer.
 clean() {
   env -i ${AURIS_TEST_VERSIONS:+AURIS_TEST_VERSIONS="$AURIS_TEST_VERSIONS"} HOME="$home" TMPDIR="${TMPDIR:-/tmp}" CARGO_NET_OFFLINE=true \
@@ -47,7 +54,7 @@ state() {
 # Usage: other <folder> <version> <GCC version>
 other() {
   local folder=$1 gcc=$1/xtensa-esp-elf/esp-$3 program=xtensa-esp-elf/bin/xtensa-esp32-elf-gcc
-  clone "$compiler" "$folder"
+  plain "$folder"
   if [ "$3" != "$XTENSA_GCC_VERSION" ]; then mv "$folder/xtensa-esp-elf/esp-$XTENSA_GCC_VERSION" "$gcc"; fi
   call_itself "$gcc/$program" "$XTENSA_GCC_VERSION" "$3"
   mv "$folder/bin/rustc" "$folder/bin/rustc-real"
@@ -105,8 +112,8 @@ mkdir -p "$to"
 cp -R "${0%/*}/part/." "$to"
 END
 cp "$work/pack/rust-nightly/install.sh" "$work/pack/rust-src-nightly"
-clone "$compiler" "$work/pack/rust-nightly/part"
-rm -rf "$work"/pack/rust-nightly/part/{xtensa-esp-elf,xtensa-esp32-elf-clang,auris-tool.toml}
+plain "$work/pack/rust-nightly/part"
+rm -rf "$work"/pack/rust-nightly/part/{xtensa-esp-elf,xtensa-esp32-elf-clang}
 mkdir -p "$work/pack/rust-src-nightly/part/lib/rustlib"
 mv "$work/pack/rust-nightly/part/lib/rustlib/src" "$work/pack/rust-src-nightly/part/lib/rustlib"
 tar -cf "$archives/rust" -C "$work/pack" rust-nightly
