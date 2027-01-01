@@ -6,6 +6,11 @@ NO OUTSIDE EXPERT HAS REVIEWED THE PAIRING OR THE SEALING. How to repeat it: doc
 A RESTART OF THE IPHONE, then scripts/iphone_test.sh light: passed, with the program of commit 05b7838d
 It came back as the owner with its stored key, without the button and without the label code
 
+FLIGHT MODE OF THE IPHONE, scripts/iphone_test.sh flight: passed in the second run, with the program of commit e6b593c2
+A person turned flight mode on, and Bluetooth off in the settings. The connection ended. After both were changed back, the iPhone came back as the
+owner with its stored key, 2 seconds after iOS had said that Bluetooth was on again. The light had gone off before, because the lease of 10 seconds
+was over. In the first run the connection did not end within 3 minutes. Whether flight mode was on then, with Bluetooth still on, is not known
+
 FLIGHT MODE OF THE ANDROID PHONE, scripts/android_phone.sh absent: passed, with the program of commit e6b593c2. The phone was a user
 The connection ended with the light on, and the light went off. Then the phone came back with its key, as a user, 2 seconds after Android had
 said that Bluetooth was on again. The times are whole seconds
@@ -14,7 +19,7 @@ A RESTART OF THE ANDROID PHONE, in the same run: passed
 Its owner unlocked it. Then it came back with its key, as a user. That key was on the Mac, so this shows that the radio of the phone and its
 Bluetooth keys survive the restart. An app that stores the key on the phone is not tested by this
 
-A FAULT FOUND, AND REPAIRED. The board still knew the Android phone from the day before, but the phone had forgotten the board. All three tries
+A FAULT FOUND, AND REPAIRED. The board still knew the Android phone from an earlier run, but the phone had forgotten the board. All three tries
 to pair failed with "DHKey check failed". A phone shows a changing address and calculates with that one. The controller of the ESP32 reported it
 in the longer event, and left the place for the shown address empty. So the host calculated with the fixed address, which it knew. The simulated
 radio had never sent that form. Commit e6b593c2 repairs it, and its test fails without the repair. On the board, the same phone paired then
@@ -22,7 +27,7 @@ radio had never sent that form. Commit e6b593c2 repairs it, and its test fails w
 THE OWNER REMOVES THE OTHERS, scripts/iphone_test.sh others: passed
 That phone had lost its key of Auris Connect too. So it was refused with NotAllowed, as planned, until the iPhone as the owner had removed it
 
-NOT TRIED: flight mode of the iPhone, two phones at once, other phones
+NOT TRIED: two phones at once, other phones
 
 --- the iPhone after its restart
 02:37:21      bridge: if the system shows a window about pairing, please answer it within 30 seconds
@@ -141,3 +146,29 @@ phone test done, FAILED
 03:00:51   device | CameBack(User)
 03:00:51 ok   the light is off, and only that came as a change
 03:00:54 phone test done over the radio, all passed
+
+--- flight mode of the iPhone
+03:09:55      app: it is in front
+03:09:55      bridge: if the system shows a window about pairing, please answer it within 30 seconds
+03:09:55 ok   connected, and Bluetooth is encrypted. That does not say who the phone is
+03:09:56 ok   read the versions: Auris Connect 1.0, and messages of the product 1.1. This is not sealed yet
+03:09:56 ok   a request without a proof: refused with NotProved
+03:09:56   device | CameBack(Owner)
+03:09:56 >>> PLEASE TURN ON FLIGHT MODE within 180 seconds. Bluetooth has to be off too. Come back to this app
+03:10:06   device | the light is off, because the lease has ended: Time
+03:10:07      app: it is in front
+03:10:41   device | the connection has ended: Disconnected(Reason(19))
+03:10:41 >>> PLEASE TURN FLIGHT MODE OFF now, and come back to this app
+03:10:41 ok   break 1 of 1: Flight, 46.8 s
+03:10:44      app: it is in front
+03:10:48      app: it is in front
+03:10:55      app: it is in front
+03:11:02      bridge: Bluetooth is on again
+03:11:04      bridge: if the system shows a window about pairing, please answer it within 30 seconds
+03:11:04 ok   connected, and Bluetooth is encrypted. That does not say who the phone is
+03:11:04 ok   a request without a proof: refused with NotProved
+03:11:04   device | CameBack(Owner)
+03:11:04   device | the connection has ended: Disconnected(Reason(19))
+03:11:05 ok   1 breaks: 0 with a command on its way, 0 by the device after an old message, 0 in a sync, 0 in a proof, 0 with nothing on its way, 0 by a restart of the device, 0 out of reach, 1 by flight mode
+03:11:06      app: it is in front
+03:11:06 phone test done over the radio, all passed
