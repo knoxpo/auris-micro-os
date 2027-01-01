@@ -9,7 +9,7 @@ A small test app on an Android phone talks over Bluetooth with a real ESP32 that
 - A Mac. Nobody has tried it on Linux.
 - From the Android SDK: `platform-tools`, `build-tools` and a platform, in the folder that `ANDROID_HOME` names. And a JDK of version 17 or newer, in `JAVA_HOME`.
 - A phone with Android 12 or newer on the USB cable, with USB debugging turned on. The phone asks whether it may trust this computer. **Turn USB debugging off again after the tests,** because a trusted computer can control the phone.
-- An ESP32 on the USB cable, for tests only. **Every test erases its program and its phones.**
+- An ESP32 on the USB cable, for tests only. **Every test erases its program and its phones,** except `user`.
 - No other device with Auris Connect that is switched on nearby.
 
 ## The steps
@@ -23,9 +23,17 @@ scripts/android_phone.sh codes
 scripts/android_phone.sh breaks 200
 ```
 
+With an owner on the board, for example after `scripts/iphone_test.sh pair`, the Android phone can join as a user:
+
+```sh
+scripts/android_phone.sh user
+```
+
+It may use the light, but must not give the device a name or remove other phones. At the end it tries the right code 63 seconds after the button, which has to be refused. The owner stays.
+
 [The page about the iPhone](iphone-as-phone.md#what-each-test-shows) says what each test shows. Here `breaks` also pairs first, and restarts the board after every eighth break.
 
-On 1 January 2027 all of them passed with one phone. [The numbers](../benchmarks/connect-android-4fd6dc92.txt).
+On 1 January 2027 all of them passed with one phone. [The numbers](../benchmarks/connect-android-4fd6dc92.txt), and [those of `user`](../benchmarks/connect-two-phones-27d552e8.txt).
 
 ## What an app for Android has to do
 

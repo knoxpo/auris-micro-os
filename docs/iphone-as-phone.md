@@ -40,7 +40,10 @@ A small test app on an iPhone talks over Bluetooth with a real ESP32 that runs t
 
    ```sh
    scripts/iphone_test.sh codes
+   scripts/iphone_test.sh late
    ```
+
+   `late` needs nobody, and no phone is removed.
 
 Each ends with `phone test done over the radio, all passed` or `phone test done, FAILED`. A line that starts with `FAIL` has the reason. If other programs use the same board, set `AURIS_AGENT` to your name.
 
@@ -50,6 +53,7 @@ Each ends with `phone test done over the radio, all passed` or `phone test done,
 |---|---|
 | `pair` | The [seven parts](mac-as-phone.md#what-each-part-shows) of the test with a Mac, from a factory reset on. The iPhone keeps its key in the key store of iOS |
 | `codes` | Three wrong codes for each press of the button, ten in a row. Then the board refuses the right code too, for a minute. The board starts again in the middle of that, and the whole minute has to begin anew. After it, the right code works |
+| `late` | The right code 63 seconds after the button. The board has to refuse it, although it knows the phone |
 | `light` | The app starts new and comes back with its stored key. The light needs a lease. It goes off when the lease ends by itself, and when the phone leaves |
 | `breaks` | The connection breaks again and again: by the phone, by the board, and by a restart of the board. In six of eight, something is being sent or changed. After each, the phone comes back, a request before its proof is refused, and the state is compared |
 | `steady` | The same without a reset of the board. So a small loss of memory at each break would add up, and show |
@@ -58,6 +62,8 @@ Each ends with `phone test done over the radio, all passed` or `phone test done,
 After each connection the board prints how much memory the radio uses.
 
 **What they do not show:** two phones at once, [Android](android-as-phone.md), an app in the background, and somebody who changes messages on the way.
+
+**Deleting the app does not take its access away.** iOS keeps the key of a deleted app, and after installing it again the iPhone was still the owner. That was seen [on 1 January 2027](../benchmarks/connect-two-phones-27d552e8.txt).
 
 ## If it fails
 
