@@ -1,4 +1,4 @@
-//! `auris setup` with stand-ins for rustup, espup and curl, so that nothing is installed. The
+//! `auris setup` with stand-ins for rustup, curl and the archives, so that nothing is installed. The
 //! downloads themselves are tested in src/setup.rs.
 #![cfg(unix)]
 
@@ -11,14 +11,13 @@ use std::{
     process::{Command, Output},
 };
 
-use common::{DOWN, ENTER, ESC, Terminal, auris};
+use common::{DOWN, ENTER, ESC, Terminal, archives, auris};
 use serde_json::Value;
 
 /// Knows a toolchain when its file is there.
 const RUSTUP: &str = r#"case "$*" in
   --version) echo 'rustup 1.29.4 (2026-11-02)' ;;
-  "run /"*" rustc --version") /bin/cat "$2/version" ;;
-  "run /"*" rustc --print=sysroot") echo "$2" ;;
+  "run /"*" rustc --"*) exec "$2/bin/rustc" "$4" ;;
   "toolchain link "*) /bin/mkdir -p "$RUSTUP_HOME/toolchains"; /bin/ln -s "$4" "$RUSTUP_HOME/toolchains/$3" ;;
   "toolchain install 1.100.1 --no-self-update --profile minimal") echo 'rustc 1.100.1 (0)' >"$HERE/rust" ;;
   "run 1.100.1 rustc --version") read -r line <"$HERE/rust" && echo "$line" ;;
@@ -26,38 +25,20 @@ const RUSTUP: &str = r#"case "$*" in
   "run esp rustc --print=sysroot") echo "$HERE/sysroot" ;;
   *) echo "unexpected: $*" >&2; exit 1 ;;
 esac"#;
-const ESPUP: &str = r#"if [ "$1" = --version ]; then echo 'espup 0.19.0'; exit; fi
-echo "$*" >>"$HERE/espup.log"
-echo 'text on the normal output'
-[ ! -e "$HERE/broken" ] || exit 1
-new=$RUSTUP_HOME/toolchains/auris
-/bin/mkdir -p "$new/bin" "$new/xtensa-esp-elf"
-echo 'rustc 1.100.0-nightly (0) (1.100.0.0)' >"$new/version"
-: >"$new/bin/rustc"
-/bin/cp -R "$HERE/gcc" "$new/xtensa-esp-elf/esp-16.1.0_20260609""#;
-const CURL: &str = r#"echo "$*" >>"$HERE/curl.log"
-while [ "$1" != --output ]; do shift; done
-echo 'another file' >"$2""#;
-const LINKER: &str = "gcc/xtensa-esp-elf/bin/xtensa-esp32-elf-gcc";
-
 struct Test {
     folder: PathBuf,
 }
 
 impl Test {
-    /// With a rustup that has no toolchain, and with espup and espflash.
+    /// With a rustup that has no toolchain, and with espflash.
     fn new(name: &str) -> Self {
         let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("setup-{name}"));
         let _ = fs::remove_dir_all(&folder);
         let test = Self { folder };
         test.program("bin/rustup", RUSTUP);
-        test.program("bin/curl", CURL);
+        archives::prepare(&test.folder, "1.100.0.0");
         test.program("bin/espflash", "echo 'espflash 4.7.0'");
-        for name in ["cc", "tar", "unzip"] {
-            test.program(&format!("bin/{name}"), "");
-        }
-        test.program("home/tools/espup-0.19.0/espup", ESPUP);
-        test.program(LINKER, common::GCC);
+        test.program("bin/cc", "");
         test
     }
 
@@ -74,6 +55,7 @@ impl Test {
         command.env("PATH", self.folder.join("bin"));
         command.env("AURIS_HOME", self.folder.join("home"));
         command.env("RUSTUP_HOME", self.folder.join("rustup"));
+        command.env("AURIS_TEST_VERSIONS", self.folder.join("versions.env"));
         command.arg("setup").args(args);
         command
     }
@@ -100,8 +82,7 @@ fn assert_ends(output: &Output, code: i32, stdout: &str, stderr: &str) {
 fn nothing_happens_without_a_yes() {
     let test = Test::new("plan");
     fs::remove_file(test.folder.join("bin/rustup")).unwrap();
-    fs::remove_dir_all(test.folder.join("home")).unwrap();
-    let size = "About 402 MB to download";
+    let size = &format!("About {} MB to download", 11 + 91 + archives::SIZE);
     assert_ends(&test.run(&[]), 2, size, "Add --yes to install this");
     assert_ends(&test.run(&["--no-input"]), 2, size, "Add --yes");
     let output = test.run(&["--dry-run", "--yes"]);
@@ -110,10 +91,12 @@ fn nothing_happens_without_a_yes() {
     for part in [
         "rustup 1.29.4              will be installed, 11 MB\n    from https://static.rust-lang.org/",
         "Rust 1.100.1",
-        "espup 0.19.0",
-        "ESP32 compiler 1.100.0.0   will be installed, 289 MB",
+        &format!(
+            "ESP32 compiler 1.100.0.0   will be installed, {} MB",
+            archives::SIZE
+        ),
         "espflash 4.7.0             already there",
-        "espup downloads the compiler. It trusts the address (HTTPS) and compares no checksum",
+        "\nEach file that `auris` downloads is compared with a checksum in this command",
     ] {
         assert!(text.contains(part), "{part:?} is not in {text}");
     }
@@ -142,11 +125,19 @@ fn it_installs_what_is_missing_and_then_nothing() {
         text.contains("ok       ESP32 compiler    1.100.0.0, from the Auris release\n"),
         "{text}"
     );
-    assert!(test.has("espup.log"));
+    let log = || fs::read_to_string(test.folder.join("curl.log")).unwrap();
+    let first = log();
+    for file in [
+        "/v1.100.0.0/rust-1.100.0.0-",
+        "/rust-src-",
+        "/esp-16.1.0_20260609/",
+    ] {
+        assert!(first.contains(file), "{file} is not in {first}");
+    }
     for args in [&["--yes"][..], &[]] {
         assert_ends(&test.run(args), 0, "Everything is there already", "");
     }
-    assert!(!test.has("curl.log"), "espup was there already");
+    assert_eq!(log(), first);
 
     // tests/tools.rs has what happens to a toolchain that is there.
     fs::remove_dir_all(test.folder.join("home/toolchains")).unwrap();
@@ -165,18 +156,12 @@ fn a_problem_stops_it() {
         &output,
         1,
         "",
-        "espup failed. Its message is above. If that is about a rate limit",
-    );
-    assert_ends(
-        &output,
-        1,
-        "",
-        "set GITHUB_TOKEN. Run `auris setup` again to go on",
+        "the script in the archive failed. Its message is above. Run `auris setup` again to go on",
     );
     fs::remove_file(test.folder.join("broken")).unwrap();
 
     // Not the file that the checksum belongs to.
-    fs::remove_dir_all(test.folder.join("home")).unwrap();
+    fs::write(test.folder.join("junk"), "").unwrap();
     assert_ends(
         &test.run(&["--yes"]),
         1,
@@ -186,7 +171,7 @@ fn a_problem_stops_it() {
     let log = fs::read_to_string(test.folder.join("curl.log")).unwrap();
     assert!(log.contains("--proto =https "), "{log}");
     assert_eq!(
-        fs::read_dir(test.folder.join("home/tools"))
+        fs::read_dir(test.folder.join("home/toolchains"))
             .unwrap()
             .count(),
         0
@@ -212,7 +197,7 @@ fn it_does_not_ask_when_its_plan_goes_to_a_file() {
     assert!(setup.screen.text().contains("Add --yes to install this"));
     let plan = fs::read_to_string(test.folder.join("plan")).unwrap();
     assert!(plan.contains("will be installed"), "{plan}");
-    assert!(!test.has("espup.log"));
+    assert!(!test.has("curl.log"));
 }
 
 #[test]
@@ -225,7 +210,7 @@ fn it_asks_once_in_a_terminal() {
     ] {
         let mut setup = Terminal::start(test.command(&[]), 40, 100);
         setup.wait_for("Install this?");
-        assert!(!test.has("espup.log"));
+        assert!(!test.has("curl.log"));
         for key in keys {
             setup.press(key);
         }
@@ -236,16 +221,6 @@ fn it_asks_once_in_a_terminal() {
             setup.screen.text()
         );
     }
-}
-
-#[test]
-fn espup_in_path_is_fine_too() {
-    let test = Test::new("no-home");
-    fs::remove_dir_all(test.folder.join("home")).unwrap();
-    test.program("bin/espup", ESPUP);
-    let output = test.run(&["--yes"]);
-    assert_ends(&output, 0, "Everything is installed", "");
-    assert!(!test.has("home/tools"));
 }
 
 #[test]

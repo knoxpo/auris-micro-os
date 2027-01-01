@@ -1,7 +1,8 @@
 #!/bin/bash
 # Several versions of the ESP32 compiler side by side, with the real rustup and the real compiler, and all of
 # it in home folders of its own. It copies the pinned compiler of this computer, which takes almost no space on
-# a Mac, and downloads nothing: a stand-in for espup brings the copy. The other version is a copy too, which
+# a Mac, and downloads nothing: a stand-in for curl brings archives of it, with checksums of their own. The
+# other version is a copy too, which
 # only calls itself something else. Takes a few minutes. Never touches a board.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -9,7 +10,7 @@ cd "$(dirname "$0")/.."
 fail() { echo "FAILED: $*" >&2; exit 1; }
 check_esp || exit 1
 repo=$PWD
-unset AURIS_ESP32_COMPILER AURIS_ESPFLASH RUSTUP_TOOLCHAIN CARGO_TARGET_DIR RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
+unset AURIS_TEST_VERSIONS AURIS_ESP32_COMPILER AURIS_ESPFLASH RUSTUP_TOOLCHAIN CARGO_TARGET_DIR RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
 toolchains=${RUSTUP_HOME:-$HOME/.rustup}/toolchains
 compiler=$(cd "$toolchains/$ESP" && pwd -P)
 rustup_folder=$(dirname "$(command -v rustup)")
@@ -30,7 +31,7 @@ ln -s "$espflash" "$work/bin/espflash"
 clone() { cp -Rc "$1" "$2" 2>/dev/null || cp -R "$1" "$2"; }
 # Only rustup, Cargo and the system, and no variable of this computer.
 clean() {
-  env -i HOME="$home" TMPDIR="${TMPDIR:-/tmp}" CARGO_NET_OFFLINE=true \
+  env -i ${AURIS_TEST_VERSIONS:+AURIS_TEST_VERSIONS="$AURIS_TEST_VERSIONS"} HOME="$home" TMPDIR="${TMPDIR:-/tmp}" CARGO_NET_OFFLINE=true \
     PATH="$rustup_folder:/usr/bin:/bin:/usr/sbin:/sbin" ${CARGO_BUILD_JOBS:+CARGO_BUILD_JOBS="$CARGO_BUILD_JOBS"} "$@"
 }
 in_project() { (cd "$work/$1" && clean env PATH="$work/bin:$rustup_folder:/usr/bin:/bin:/usr/sbin:/sbin" "$auris" "${@:2}"); }
@@ -94,16 +95,46 @@ echo "export PATH=$esp/xtensa-esp-elf/esp-15.2.0_1/xtensa-esp-elf/bin:\$PATH" >"
 forget old
 if in_project old build >"$work/old.log" 2>&1; then fail "it took a wrong compiler"; fi
 says old "(1.99.0.0). Run \`auris setup\`"
-cat >"$work/bin/espup" <<END
-#!/bin/bash
-[ "\$*" != --version ] || { echo "espup $ESPUP_VERSION"; exit; }
-[ "\$RUSTUP_AUTO_INSTALL" = 0 ] && [ "\$RUSTUP_HOME" != "$home/.rustup" ] || exit 1
-[[ "\$*" == *" --name auris --toolchain-version $XTENSA_VERSION --crosstool-toolchain-version $XTENSA_GCC_VERSION "* ]] || exit 1
-mkdir -p "\$RUSTUP_HOME/toolchains"
-cp -Rc "$compiler" "\$RUSTUP_HOME/toolchains/auris" 2>/dev/null || cp -R "$compiler" "\$RUSTUP_HOME/toolchains/auris"
+# Three archives as the real ones are, but not compressed.
+archives=$work/archives
+mkdir -p "$archives" "$work/pack/rust-nightly" "$work/pack/rust-src-nightly"
+cat >"$work/pack/rust-nightly/install.sh" <<'END'
+for word; do case $word in --prefix=*) to=${word#--prefix=} ;; esac; done
+[ "$to" = new ] || exit 1
+mkdir -p "$to"
+cp -R "${0%/*}/part/." "$to"
 END
-chmod +x "$work/bin/espup"
+cp "$work/pack/rust-nightly/install.sh" "$work/pack/rust-src-nightly"
+clone "$compiler" "$work/pack/rust-nightly/part"
+rm -rf "$work"/pack/rust-nightly/part/{xtensa-esp-elf,xtensa-esp32-elf-clang,auris-tool.toml}
+mkdir -p "$work/pack/rust-src-nightly/part/lib/rustlib"
+mv "$work/pack/rust-nightly/part/lib/rustlib/src" "$work/pack/rust-src-nightly/part/lib/rustlib"
+tar -cf "$archives/rust" -C "$work/pack" rust-nightly
+tar -cf "$archives/source" -C "$work/pack" rust-src-nightly
+tar -cf "$archives/gcc" -C "$compiler/xtensa-esp-elf/esp-$XTENSA_GCC_VERSION" xtensa-esp-elf
+rm -r "${work:?}/pack"
+digest() { shasum -a 256 "$archives/$1" | cut -d' ' -f1; }
+sed -E -e "s/^(XTENSA_SHA256_.*)=.*/\1=$(digest rust)/" -e "s/^(XTENSA_SRC_SHA256)=.*/\1=$(digest source)/" \
+  -e "s/^(XTENSA_GCC_SHA256_.*)=.*/\1=$(digest gcc)/" scripts/versions.env >"$work/versions.env"
+cat >"$work/bin/curl" <<END
+#!/bin/bash
+while [ "\$1" != --output ]; do shift; done
+case \${3##*/} in
+  rust-src-$XTENSA_VERSION.*) from=source ;;
+  rust-$XTENSA_VERSION-*) from=rust ;;
+  xtensa-esp-elf-$XTENSA_GCC_VERSION-*) from=gcc ;;
+  *) echo "no archive for \$3" >&2; exit 22 ;;
+esac
+cp "$archives/\$from" "\$2"
+END
+chmod +x "$work/bin/curl"
+# A wrong file is refused before anything is unpacked.
+if AURIS_TEST_VERSIONS='' in_project old setup --yes >"$work/old.log" 2>&1; then fail "it took archives with other checksums"; fi
+says old "is not the expected file, so it was deleted"
+[ -z "$(ls "$home/.auris/toolchains")" ] || fail "something of a wrong file is left"
+export AURIS_TEST_VERSIONS=$work/versions.env
 in_project old setup --yes >"$work/setup.log" 2>&1 || { cat "$work/setup.log"; fail "setup"; }
+rm -r "${archives:?}"
 name=auris-esp32-$XTENSA_VERSION-gcc-$XTENSA_GCC_VERSION
 own=$home/.auris/toolchains/${name#auris-}
 [ "$(cd "$home/.rustup/toolchains/$name" && pwd -P)" = "$own" ] || fail "the name does not lead to $own"

@@ -52,12 +52,15 @@ This installs Espressif's emulator for [`auris test --emulator`](test.md#in-the-
 
 ## What to know
 
-- The ESP32 compiler is the largest part: 289 MB to download, and 1.4 GB on the disk.
-- Espressif's installer `espup` downloads that compiler. It trusts the address and compares no checksum. The files that `auris` downloads itself are compared with checksums.
+- The ESP32 compiler is the largest part: 237 MB to download on a Mac, 272 or 282 MB on Linux and 422 MB on Windows, and about 1.2 GB on the disk.
+- `auris` downloads that compiler itself, from the releases of Espressif, as three archives: Rust, the source of its standard library, and GCC. On Windows, the first has the second in it. Each one is compared with a checksum in `auris` before anything in it is used.
+- For a version that this release of Auris does not know, there is no checksum. `auris setup` says so before it asks, and then trusts the address.
+- If the connection breaks during a download, `auris setup` goes on where that was. After it has given up or was stopped, the next one downloads the whole compiler again.
+- Espressif's Clang is not installed. Auris does not use it. If a package of yours needs `libclang`, install that yourself.
 - If you have a toolchain named `esp` with the right version, it is used, and nothing is downloaded. Auris only gives it a second name in rustup.
 - If a toolchain that Auris did not make has the name that Auris needs, `auris setup` stops and leaves it alone.
-- `espup` gets a temporary home folder, so your `~/.espup` stays as it is.
-- On Windows, `espup` changes `PATH` and two more settings of your account. `auris setup` takes that back, and leaves other changes as they are. If it is stopped in between, the next `auris setup` does it. None of this was tried on Windows yet.
+- It changes no settings of your account, and no settings of a shell.
+- On Linux, it needs `curl`, `unzip`, `tar`, `xz` and `bash`, and names those that are missing.
 - If something can only be installed by hand, such as a C linker, the command names it and stops.
 
 ## Computers
