@@ -176,7 +176,7 @@ export default function Cli() {
           'tools, for several versions side by side, tried with copies of one compiler',
         ]}
         planned={[
-          'A release. The installer is written, but the first preview is not out yet',
+          'A normal release. So far, there are only previews',
           'A board on Linux or Windows',
           'Updates by radio',
         ]}

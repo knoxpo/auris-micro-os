@@ -213,7 +213,7 @@ assert "does not show the run yet" in text and "a second one" in text, text
 state(hidden=False, runs=[])
 text = step("publish")
 assert "The run: https://example.com/runs/1" in text, text
-assert "approve the last job: https://example.com/runs/1" in text, text
+assert "approve the last job: https://example.com/runs/1" in text and "Publish the draft" not in text, text
 assert git("rev-parse", f"v{FIRST}", cwd=bare) == tagged
 # While it runs, and when it is done, there is nothing to ask.
 asked = state()["asked"]
@@ -227,7 +227,7 @@ draft = dict(isDraft=True, isPrerelease=True, publishedAt=None, url="https://exa
 runs[0].update(conclusion="success")
 state(runs=runs, releases={f"v{FIRST}": draft})
 text = step("publish", answer="")
-assert "waits as a draft" in text and "Correct this now" not in text, text
+assert "waits as a draft" in text and "Publish the draft" in text and "Correct this now" not in text, text
 state(releases={f"v{FIRST}": {**draft, "isPrerelease": False}})
 text = step("publish", answer="")
 assert "does not have the mark *Set as a pre-release*" in text and "https://example.com/draft, *Edit*, tick" in text, text

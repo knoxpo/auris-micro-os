@@ -1,7 +1,7 @@
 # Installing the `auris` command
 
-The [releases page](https://github.com/knoxpo/auris-micro-os/releases) shows what is out. If it is empty,
-nothing on this page can be installed yet: [build the command yourself](../apps/docs/content/docs/contributing/setup.md#build-the-command).
+The [releases page](https://github.com/knoxpo/auris-micro-os/releases) shows what is out. So far,
+there are only previews.
 
 ## Preview or normal release
 

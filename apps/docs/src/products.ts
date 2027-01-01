@@ -120,5 +120,5 @@ export const installPage = {
   url: '/install',
   title: 'Install Auris: the command for macOS, Linux and Windows',
   description:
-    'How to get the auris command with one line, on macOS, Linux and Windows. The first preview is not out yet.',
+    'How to get the auris command with one line, on macOS, Linux and Windows.',
 };
