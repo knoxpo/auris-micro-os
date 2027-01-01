@@ -14,6 +14,11 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 - A release also goes to crates.io and GitHub Packages. `cargo install auris-cli` builds the command from source, and needs `--version` for a preview. `auris build` still takes Auris only from its Git tag. See [releasing](docs/releasing.md#which-crates).
 
+### Documentation
+
+- The site has a [roadmap](https://auris.knoxpo.com/roadmap): what is done, what is being built and what comes next, as a circuit that Auris travels along.
+- The site has a page [about](https://auris.knoxpo.com/about) Auris: the vision, what the name means, how the plan follows from it, and how to take part.
+
 ## 0.1.0-preview.2
 
 Released 1 January 2027.

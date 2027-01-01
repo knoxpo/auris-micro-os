@@ -25,7 +25,7 @@ if PATH=$plain_path command -v xtensa-esp32-elf-gcc; then fail "the linker is st
 auris() {
   env -u LIBCLANG_PATH PATH="${fake:-}$plain_path" HOME="$work/home" \
     CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" \
-    "$repo/target/host/debug/auris" "$@"
+    "$repo/target/project-tools/debug/auris" "$@"
 }
 
 # Runs `auris build` and expects this exit code and text. Usage: refuses <code> <text> [option]
@@ -48,7 +48,9 @@ no_paths() {
   done
 }
 
-cargo build --locked -p auris-cli -p auris-pack --target-dir target/host
+# In a folder where nothing else builds. `check.sh` runs other Cargo commands at the same time, and they replace
+# the programs in target/host. `auris build` starts itself again by its path, which fails once its file is replaced.
+cargo build --locked -p auris-cli -p auris-pack --target-dir target/project-tools
 rm -rf "$work" "$result/flash.bin"
 mkdir -p "$work/home"
 cd "$work"
@@ -1075,7 +1077,7 @@ cp "$work/main.rs" src/main.rs
 # Signed start: on, kept without the option, off, and as before without the key.
 auris build >/dev/null
 command cp -f "$result/flash.bin" "$work/unsigned.bin"
-board_starts() { "$repo/target/host/debug/auris-pack" check micro "$work/board" >"$work/start"; }
+board_starts() { "$repo/target/project-tools/debug/auris-pack" check micro "$work/board" >"$work/start"; }
 if fake=$work/bin: auris flash --signed-start on --port "$work/port" 2>"$work/other"; then fail "it needs a key"; fi
 grep -qF "\`auris start-key\` makes one" "$work/other" || { cat "$work/other"; fail "no reason"; }
 auris start-key >"$work/key-text"
@@ -1139,7 +1141,7 @@ not_written 'release = "signed"' ota sign
 command cp -f auris.toml "$work/auris.toml"
 # A person can answer. The first answer is `signed`, and goes into the file.
 CARGO_NET_OFFLINE=true env -u CI -u AURIS_NO_INPUT -u LIBCLANG_PATH PATH="$plain_path" TERM=xterm-256color \
-  /usr/bin/python3 -I - "$repo/target/host/debug/auris" >"$work/text" <<'END'
+  /usr/bin/python3 -I - "$repo/target/project-tools/debug/auris" >"$work/text" <<'END'
 import os, pty, select, sys, time
 process, fd = pty.fork()
 if process == 0:
@@ -1380,7 +1382,7 @@ for size in lite:1MB:lite-1m:0x80000:0x10000:444:EL1M lite:512KB:lite-512k:0x400
     "$CARGO_TARGET_DIR/$built/device" 0.1.0 "$result/compare"
   cmp "$result/flash.bin" "$result/compare/all.img"
   no_paths "$result/flash.bin"
-  "$repo/target/host/debug/auris-pack" check "$layout" <(cat "$result/flash.bin" "$result/flash.bin") >"$work/start"
+  "$repo/target/project-tools/debug/auris-pack" check "$layout" <(cat "$result/flash.bin" "$result/flash.bin") >"$work/start"
   grep -qx "bootloader number [1-9][0-9]*" "$work/start" || { cat "$work/start"; fail "the bootloader has no number"; }
   grep -qF "slot A" "$work/start" || { cat "$work/start"; fail "the bootloader does not start it"; }
   cp "$work/board" "$work/before"

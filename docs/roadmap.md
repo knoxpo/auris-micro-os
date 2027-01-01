@@ -7,17 +7,19 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 
 ## Where we are now
 
-*Updated 30 December 2026.*
+*Updated 1 January 2027.*
 
 | Phase | Items done | State |
 |---|---|---|
 | M0 Facts | 6 of 6 | Done |
 | M1 Kernel | 8 of 8 | Works on the ESP32 with only our own code. Three points to leave the phase: K-02 is partly done |
 | M2 Radio contract | 6 of 6 | Done, and in `main`. An iPhone paired with the ESP32, and stayed connected for an hour. The `auris` package has no Bluetooth yet |
-| M3 Boards and SDK | 6 of 11 | The `auris` package and `hello`. Every build reports its size, memory and contents. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
+| M3 Boards and SDK | 7 of 11 | The `auris` package and `hello`. Every build reports its size, memory and contents. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
 | M4 Auris OTA core | 9 of 13 | The flash driver, the supervisor, the update, the settings store, diagnostics, the tests of power cuts, and recovery with U-04 are done. The signature check, and O0 to O2 with O5 are partly done. All of it is in `main`. Signed updates over the cable work on the ESP32, also after 13 real power cuts. Signed start works on the ESP32, and secure boot needs a second board |
 | M5 Packages and power | 10 of 19 | `auris build` checks what a package says about itself, and drivers can be in C, which works on the ESP32. A shell on the device works on the ESP32, also in a release, where each command is signed. Pins, settings and files are still missing there. The power service is partly done. UART, SPI, PWM, pulse capture and 1-Wire are done. They pass their tests on the ESP32, alone and all at once, with I2C beside them, but no real device was ever connected. Deep sleep, light sleep, schedules and the time of day work on the ESP32. A press of the BOOT button woke it from light sleep, tried once. Nobody has measured the current there |
 | M6 to M10 | none | Not started |
+| AR Application runtime | none | Not started. It comes after M7 and before v0.1 |
+| MP Micro Plus and Edge, AE Application ecosystem | none | Not started. After v0.1 |
 | Nano and Lite | 5 of 6 | Both run on the ESP32, with settings in both, and signed updates over the cable in Lite. The decision about a preview is open |
 
 **Next: M4**, updates over serial. The 24-hour run of K-02 and the real parts of H-01 come later.
@@ -415,7 +417,7 @@ the same work as an item from the PRD, the two are joined then.
 - [ ] Permissions
 - [ ] Reconnect
 - [ ] Protocol document
-- [ ] Second core, steps 1 and 2
+- [ ] Second core, step 1: start and stop. Step 2 belongs to [Micro Plus](#mp-micro-plus-and-edge)
 - [ ] **C1 to C4** Native Bluetooth API, device identity and ownership, Auris Device Protocol with Rust and Dart code from one schema, and state sync with control leases
 - [ ] **C-01** 200 disconnects and reconnects with state restored, and unpaired requests refused
 
@@ -429,6 +431,26 @@ the same work as an item from the PRD, the two are joined then.
 - [ ] **U-01** 50 updates. Wrong target, version, epoch and signature are each refused before any erase
 - [ ] **U-02** 20 power cuts at each of the 11 points. The device always starts a valid image
 - [ ] **U-03** A 704 KiB image transfers in under 4 minutes
+
+### AR Application runtime
+
+Between M7 and M8, so it is a part of v0.1. Agreed on 1 January 2027, in the
+[proposal](../proposals/applications-and-profiles.md). An application is installed, replaced and removed
+without a new firmware. Applications inside the firmware stay possible.
+
+- [ ] **AR-01** Measure and decide: a separate program runs on the ESP32, from flash and from RAM
+- [ ] **AR-02** Interface between applications and the system, version 1
+- [ ] **AR-03** SDK for applications, with `auris app create` and `auris app build`
+- [ ] **AR-04** Package for an application, with its description and signature
+- [ ] **AR-05** Flash layout with a place for applications: Micro with 4 MB
+- [ ] **AR-06** Loader: start and stop one application
+- [ ] **AR-07** Application manager: install, replace, remove and start by itself
+- [ ] **AR-08** Checks before an application is installed and started
+- [ ] **AR-09** Permissions of an application, and one owner for each pin and bus
+- [ ] **AR-10** Several applications at once
+- [ ] **AR-11** Commands for applications, in `auris` and in the device shell
+- [ ] **AR-12** Gate A-01: a power cut at any point of install, replace and remove leaves a working device, and wrong packages are refused
+- [ ] **AR-13** Gate A-02: three applications run for 24 hours. One is replaced, and one that crashes does not stop the others
 
 ### M8 Release v0.1
 
@@ -469,6 +491,32 @@ After v0.1. It needs Wi-Fi from M9.
 
 These are O6 to O10.
 
+## MP Micro Plus and Edge
+
+After v0.1. Micro Plus and Edge need two cores, or one that is fast enough and has enough memory. The
+[rule](../proposals/applications-and-profiles.md#which-chip-gets-which-profile) was agreed on 1 January 2027.
+
+- [ ] Plan for Micro Plus and Edge, with the limits for speed and RAM
+- [ ] **MP-01** `auris new`, `auris build` and the start refuse a profile that the chip cannot have
+- [ ] Second core, step 2: threads with a fixed core
+- [ ] Threads that move between the cores
+- [ ] **MP-02** Micro Plus runs on the ESP32
+- [ ] **MP-03** Choose the core of an installed application
+
+## AE Application ecosystem
+
+After v0.1, and after Micro Plus.
+
+- [ ] **AE-01** Messages between applications, and services
+- [ ] **AE-02** Update one application over Bluetooth, with a trial and the way back
+- [ ] **AE-03** Applications on the ESP32-C6
+- [ ] **AE-04** Memory protection for applications on the ESP32-C6
+- [ ] **AE-05** Plan for a sandbox
+- [ ] **AE-06** Presets, with three reference applications
+- [ ] **AE-07** Applications in Lite
+- [ ] **AE-08** Find a fault in an installed application
+- [ ] Registry for applications, presets and board files
+
 ## Nano and Lite, beside Micro
 
 Not in the PRD for v0.1. Agreed on 27 December 2026, with the steps of the
@@ -491,5 +539,4 @@ Not in the PRD for v0.1. Agreed on 27 December 2026, with the steps of the
 
 ## After v0.1
 
-M9 and M10 above. Each of these gets a PRD of its own: a RISC-V board, a public registry, free thread movement,
-a mobile SDK, and the profiles Micro Plus and Edge.
+MP and AE above, and then M9 and M10. Each of these gets a PRD of its own: a RISC-V board and a mobile SDK.

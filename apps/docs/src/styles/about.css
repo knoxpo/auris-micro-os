@@ -1,0 +1,152 @@
+/* ---- the about page ---- */
+
+/* One contact for each letter, on one line from top to bottom. */
+.au-letters {
+  position: relative;
+  display: grid;
+  gap: 0.875rem;
+  margin-top: 1.25rem;
+}
+.au-letters::before {
+  content: "";
+  position: absolute;
+  inset-block: 1.5rem;
+  left: 1.5rem;
+  width: 2px;
+  margin-left: -1px;
+  background: #7475d6;
+}
+.au-letters li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  font: 600 clamp(1.5rem, 3vw, 2.125rem) / 1.1 var(--font-display);
+  letter-spacing: -0.02em;
+}
+.au-letters b {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border: 1.5px solid #7475d6;
+  border-radius: 0.625rem;
+  background: #26284a;
+  color: #b0b1ff;
+  font-size: 1.5rem;
+}
+.au-letters [data-small] {
+  padding-left: 4.25rem;
+  color: #9a9eb3;
+  font-size: 1.125rem;
+}
+
+/* A promise, what is there, and the phases that build it. */
+.au-plan {
+  display: grid;
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-panel);
+  background: var(--color-fd-border);
+}
+.au-plan > li {
+  display: grid;
+  gap: 1.25rem;
+  padding: 1.75rem;
+  background: var(--color-fd-card);
+}
+.au-plan h3,
+.au-take h3 {
+  font: 600 1.25rem / 1.25 var(--font-display);
+  letter-spacing: -0.01em;
+}
+.au-plan dl {
+  display: grid;
+  align-content: start;
+  gap: 0.75rem;
+}
+.au-plan dl > div {
+  display: grid;
+  grid-template-columns: 3.5rem 1fr;
+  gap: 0.75rem;
+  line-height: 1.55;
+}
+.au-plan dt {
+  font-weight: 600;
+}
+.au-plan dd {
+  color: var(--color-fd-muted-foreground);
+}
+.au-plan ol {
+  display: grid;
+  align-content: start;
+}
+/* Each phase has a contact, with a trace to the next one. */
+.au-plan ol li {
+  position: relative;
+  display: grid;
+  padding: 0 0 1rem 1.75rem;
+  line-height: 1.4;
+}
+.au-plan ol li:last-child {
+  padding-bottom: 0;
+}
+.au-plan ol li::before {
+  content: "";
+  position: absolute;
+  top: 0.25rem;
+  left: 0;
+  width: 0.875rem;
+  height: 0.875rem;
+  border: 2px solid var(--color-fd-primary);
+  border-radius: 50%;
+}
+.au-plan ol li[data-state="Done"]::before {
+  background: var(--color-fd-primary);
+}
+.au-plan ol li[data-state="Partly"]::before {
+  background: linear-gradient(90deg, var(--color-fd-primary) 50%, transparent 50%);
+}
+.au-plan ol li[data-state="Planned"]::before {
+  border-style: dashed;
+}
+.au-plan ol li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 1.25rem;
+  bottom: -0.125rem;
+  left: 0.375rem;
+  border-left: 2px solid var(--color-fd-primary);
+}
+.au-plan ol li:has(+ [data-state="Planned"])::after {
+  border-left-style: dashed;
+}
+.au-plan ol span {
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.875rem;
+}
+@media (min-width: 56rem) {
+  .au-plan > li {
+    grid-template-columns: 13rem minmax(0, 1fr) 15rem;
+    gap: 2.5rem;
+  }
+}
+
+.au-take > div {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 1rem;
+  scroll-margin-top: calc(var(--au-header) + 1rem);
+}
+.au-take h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+.au-take p {
+  color: var(--color-fd-muted-foreground);
+  line-height: 1.6;
+}

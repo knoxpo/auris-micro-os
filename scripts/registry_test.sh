@@ -20,7 +20,7 @@ work=${work%/}/auris-registry-$(cksum <<<"$repo" | cut -d' ' -f1)
 # The project gets the same folder every time, so that the next run is quick.
 export CARGO_TARGET_DIR=$repo/target/registry
 export AURIS_HOME=$work/auris-home
-auris=$repo/target/host/debug/auris
+auris=$repo/target/registry-tools/debug/auris
 # The clone of the first marketplace, and its address.
 packages=$AURIS_HOME/marketplaces/acme/auris-packages
 address=sparse+https://raw.githubusercontent.com/acme/auris-packages/main/index/
@@ -31,7 +31,8 @@ device=$work/device
 
 fail() { echo "FAILED: $*"; exit 1; }
 
-cargo build --locked -p auris-cli -p auris-pack --target-dir target/host
+# In a folder where nothing else builds. project_test.sh says why.
+cargo build --locked -p auris-cli -p auris-pack --target-dir target/registry-tools
 layout=micro
 flash_size=$(of_layout size)
 program=$CARGO_TARGET_DIR/xtensa-esp32-none-elf/release/device

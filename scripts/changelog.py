@@ -32,6 +32,12 @@ def is_preview(version):
     return "-" in version
 
 
+def has_mark(text, version):
+    """Whether GitHub gets the mark *Set as a pre-release* for a version. It never shows one with the
+    mark as the latest release, so previews go without it until there is a normal release."""
+    return is_preview(version) and not all(is_preview(heading) for heading, _ in parse(text)[1][1:])
+
+
 def order(version):
     """For sorting. A preview comes before its release."""
     numbers = [int(part) for part in re.findall("[0-9]+", version)]

@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { buttonEvents } from '../reference';
-import { Range, Result } from '../kit';
+import { buttonEvents } from '@/lib/reference';
+import { Range, Result } from '@/components/kit';
 
 const end = 1700;
 const at = (ms: number) => `${(ms / end) * 100}%`;

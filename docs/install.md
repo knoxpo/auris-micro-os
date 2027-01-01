@@ -6,8 +6,8 @@ there are only previews.
 ## Preview or normal release
 
 A version such as `0.1.0-preview.1` is a preview. It is for trying out: names, commands and formats
-may change in the next one. A preview comes only to those who ask for it, and the commands for a
-normal release never bring one. The [change log](../CHANGELOG.md) says what each version has.
+may change in the next one. Once there is a normal release, a preview comes only to those who ask for
+it. The [change log](../CHANGELOG.md) says what each version has.
 
 | | Preview | Normal release |
 |---|---|---|
@@ -16,8 +16,8 @@ normal release never bring one. The [change log](../CHANGELOG.md) says what each
 | npm | `npm install -g @auris-os/auris@preview` | `npm install -g @auris-os/auris` |
 
 The script on the page of a preview installs exactly that preview. For another one, put its version
-into the address. As long as there is no normal release, its address does not exist, and npm without
-`@preview` should get an empty package.
+into the address. As long as there is no normal release, its address brings the newest preview, and npm
+without `@preview` should get an empty package.
 
 ## Systems
 
@@ -37,7 +37,7 @@ compiler, which `auris setup` gets, still needs a system with glibc.
 
 ## With the install script
 
-The newest normal release, for macOS and Linux:
+The newest normal release, or the newest preview until there is one, for macOS and Linux:
 
 ```bash
 curl -fsSL https://github.com/knoxpo/auris-micro-os/releases/latest/download/install.sh | sh

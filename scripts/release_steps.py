@@ -354,8 +354,8 @@ def start_workflow(version):
 
 
 def wrong_mark(version, there):
-    """What to correct if a preview is not marked as one, or a normal release is. Or None."""
-    preview = changelog.is_preview(version)
+    """What to correct if the mark is not as `changelog.has_mark` wants it. Or None."""
+    preview = changelog.has_mark(release.log(), version)
     if there["isPrerelease"] != preview:
         return (f"{version} {'does not have' if preview else 'has'} the mark *Set as a pre-release*, so GitHub "
                 f"{'can offer it as the latest release' if preview else 'does not offer it as the latest release'}. "

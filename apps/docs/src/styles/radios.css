@@ -1,0 +1,404 @@
+/* How far each radio carries. */
+.au-reach > svg {
+  width: 100%;
+}
+.au-reach path {
+  fill: #171a26;
+  stroke: #343849;
+  stroke-width: 1.5;
+}
+.au-reach [data-in] path {
+  fill: #20223a;
+}
+.au-reach [data-on] path {
+  fill: #26284a;
+  stroke: #b0b1ff;
+  stroke-width: 2;
+}
+.au-reach svg text {
+  fill: #9a9eb3;
+  font: 500 11px var(--font-mono);
+}
+.au-reach [data-on] text {
+  fill: #fff;
+}
+.au-reach .chip {
+  fill: #b0b1ff;
+}
+.au-reach .core {
+  fill: #12141d;
+}
+.au-choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-top: 1.25rem;
+}
+.au-choices[data-count="2"] {
+  grid-template-columns: 1fr 1fr;
+}
+.au-choices button {
+  min-height: 3.25rem;
+  padding: 0.5rem;
+  border: 1px solid #343849;
+  border-radius: var(--auris-radius-control);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+}
+.au-choices button:hover {
+  border-color: #b0b1ff;
+}
+.au-choices button[aria-pressed="true"] {
+  border-color: #b0b1ff;
+  background: #26284a;
+}
+.au-reach-text {
+  display: grid;
+  gap: 0.25rem;
+  align-content: start;
+  min-height: 6.5rem;
+  margin-top: 1.25rem;
+}
+.au-reach-text p + p {
+  color: #b8bbcb;
+  font-size: 0.9375rem;
+}
+.au-reach-text a {
+  color: #b0b1ff;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (max-width: 40rem) {
+  .au-choices {
+    grid-template-columns: 1fr 1fr;
+  }
+  .au-reach-text {
+    min-height: 9.5rem;
+  }
+}
+
+/* Who tells whom what. */
+.au-flow {
+  display: grid;
+  gap: 2rem 3rem;
+}
+@media (min-width: 60rem) {
+  .au-flow {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    padding: 2rem;
+  }
+}
+.au-flow-parties {
+  display: grid;
+  grid-template-columns: repeat(var(--au-parties), 1fr);
+  justify-items: center;
+}
+.au-flow-parties span {
+  display: grid;
+  justify-items: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-align: center;
+}
+.au-flow-parties svg {
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0.625rem;
+  border: 1.5px solid #4a4e6b;
+  border-radius: 0.625rem;
+  background: #1b1e2b;
+  color: #b0b1ff;
+}
+/* One line down from the middle of each party. */
+.au-flow ol {
+  margin-top: 0.75rem;
+  background: repeating-linear-gradient(
+    90deg,
+    transparent 0 calc(50% / var(--au-parties) - 0.75px),
+    #343849 0 calc(50% / var(--au-parties) + 0.75px),
+    transparent 0 calc(100% / var(--au-parties))
+  );
+}
+.au-flow li button {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-height: 3.5rem;
+  border-radius: var(--auris-radius-control);
+}
+.au-flow li button:hover {
+  background: rgb(176 177 255 / 0.07);
+}
+.au-flow li button[aria-current] {
+  background: rgb(116 117 214 / 0.22);
+}
+.au-flow-title {
+  position: absolute;
+  bottom: 0.625rem;
+  left: 0.75rem;
+  color: #b8bbcb;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+[aria-current] .au-flow-title {
+  color: #fff;
+}
+/* The names stand to the left of the lines, or above each message on a phone. */
+@media (min-width: 48rem) {
+  .au-flow {
+    --au-names: 10.5rem;
+  }
+  .au-flow-parties {
+    padding-inline-start: var(--au-names);
+  }
+  .au-flow ol {
+    background-position: 100% 0;
+    background-size: calc(100% - var(--au-names)) 100%;
+    background-repeat: no-repeat;
+  }
+}
+@media not all and (min-width: 48rem) {
+  .au-flow li button {
+    min-height: 5.25rem;
+  }
+  .au-flow-title {
+    top: 0.5rem;
+    bottom: auto;
+  }
+}
+.au-flow-arrow {
+  position: absolute;
+  bottom: 0.875rem;
+  --au-lane: calc((100% - var(--au-names, 0px)) / var(--au-parties));
+  left: calc(var(--au-names, 0px) + (var(--au-from) + 0.5) * var(--au-lane));
+  width: calc(var(--au-span) * var(--au-lane));
+  padding: 0 0.625rem 0.25rem;
+  border-bottom: 2px solid #4a4e6b;
+  color: #9a9eb3;
+  font: 500 0.8125rem / 1.2 var(--font-mono);
+  text-align: center;
+}
+[data-done] .au-flow-arrow {
+  border-color: #7475d6;
+  color: #b8bbcb;
+}
+[aria-current] .au-flow-arrow {
+  border-color: #b0b1ff;
+  color: #fff;
+}
+.au-flow-arrow:is([data-to="right"], [data-to="both"])::after,
+.au-flow-arrow:is([data-to="left"], [data-to="both"])::before {
+  content: "";
+  position: absolute;
+  bottom: -0.3125rem;
+  width: 0.5rem;
+  height: 0.5rem;
+  border: solid currentColor;
+  border-width: 2px 2px 0 0;
+}
+.au-flow-arrow::after {
+  right: 1px;
+  rotate: 45deg;
+}
+.au-flow-arrow::before {
+  left: 1px;
+  rotate: -135deg;
+}
+.au-flow-text {
+  display: grid;
+  align-content: space-between;
+  gap: 1.5rem;
+  min-height: 22rem;
+}
+.au-flow-count {
+  color: #9a9eb3;
+  font: 500 0.8125rem var(--font-mono);
+}
+.au-flow-text h3 {
+  margin-block: 0.5rem 0.75rem;
+  font-size: 1.625rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.au-flow-text > div > p {
+  line-height: 1.6;
+}
+.au-flow-wrong {
+  margin-top: 1.25rem;
+  padding-inline-start: 1rem;
+  border-inline-start: 2px solid #f2be7d;
+  color: #b8bbcb;
+}
+.au-flow-wrong strong {
+  display: block;
+  color: #f2be7d;
+  font-size: 0.8125rem;
+}
+.au-flow-act {
+  display: flex;
+  gap: 0.5rem;
+}
+.au-dark .au-button:not([data-primary]) {
+  border-color: #4a4e6b;
+  background: #1b1e2b;
+  color: #f8f7f3;
+}
+.au-dark .au-button:not([data-primary]):hover {
+  border-color: #b0b1ff;
+}
+.au-dark .au-button:disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.au-flow-tabs {
+  display: grid;
+  gap: 1rem;
+}
+.au-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.au-tabs button {
+  min-height: 2.75rem;
+  padding-inline: 1.125rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-control);
+  background: var(--color-fd-card);
+  font-weight: 600;
+}
+.au-tabs button:hover {
+  border-color: var(--color-fd-primary);
+}
+.au-tabs button[aria-pressed="true"] {
+  border-color: var(--color-fd-primary);
+  background: var(--color-fd-primary);
+  color: var(--color-fd-primary-foreground);
+}
+.au-flow-about {
+  color: var(--color-fd-muted-foreground);
+}
+
+/* One state on two sides. */
+.au-tracking {
+  display: grid;
+  gap: 1.5rem;
+}
+.au-tracking-sides {
+  display: grid;
+  align-items: center;
+}
+.au-tracking-sides > div {
+  padding: 1rem 1.25rem 1.25rem;
+  border: 1.5px solid #343849;
+  border-radius: var(--auris-radius-control);
+  background: #1b1e2b;
+}
+.au-tracking-sides > div[data-old] {
+  border-color: #f2be7d;
+}
+.au-tracking-sides .au-dark-title {
+  margin-bottom: 0.5rem;
+}
+.au-tracking-sides strong {
+  color: #b8bbcb;
+  font: 700 clamp(1.75rem, 4vw, 2.5rem) / 1.1 var(--font-display);
+  letter-spacing: -0.03em;
+}
+.au-tracking-sides strong[data-on] {
+  color: #88d1aa;
+}
+.au-tracking-sides strong + p {
+  margin-block: 0.375rem 1.25rem;
+  color: #b8bbcb;
+  font-size: 0.9375rem;
+}
+.au-tracking-line {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  justify-self: center;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  color: #f2be7d;
+  font: 500 0.8125rem var(--font-mono);
+}
+.au-tracking-line i {
+  min-width: 1.5rem;
+  border-top: 2px dashed currentColor;
+}
+.au-tracking[data-near] .au-tracking-line {
+  color: #88d1aa;
+}
+.au-tracking[data-near] .au-tracking-line i {
+  border-top-style: solid;
+}
+.au-tracking-log {
+  display: grid;
+  align-items: start;
+  gap: 1rem 2rem;
+}
+.au-tracking-log ol {
+  min-height: 9.5rem;
+  color: #9a9eb3;
+  font: 500 0.8125rem / 1.8 var(--font-mono);
+}
+.au-tracking-log li:first-child {
+  color: #f8f7f3;
+}
+@media (min-width: 56rem) {
+  .au-tracking {
+    padding: 2rem;
+  }
+  .au-tracking-sides {
+    grid-template-columns: 1fr 12rem 1fr;
+  }
+  .au-tracking-line {
+    justify-self: stretch;
+  }
+  .au-tracking-log {
+    grid-template-columns: auto 1fr;
+  }
+}
+
+.au-flash-map {
+  display: flex;
+  gap: 0.375rem;
+}
+.au-flash-map > div {
+  flex: 1 1 0;
+  display: grid;
+  align-content: space-between;
+  min-width: 0;
+  min-height: 8rem;
+  padding: 1rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-control);
+  background: var(--color-fd-card);
+  line-height: 1.3;
+}
+.au-flash-map > div[data-slot] {
+  border-color: transparent;
+  background: var(--auris-action);
+  color: #fff;
+}
+.au-flash-map span {
+  font: 0.8125rem var(--font-mono);
+}
+@media (max-width: 56rem) {
+  .au-flash-map {
+    flex-direction: column;
+  }
+  .au-flash-map > div {
+    flex: none;
+    grid-template-columns: 1fr auto;
+    align-content: center;
+    min-height: 3.25rem;
+  }
+  .au-flash-map > div[data-slot] {
+    min-height: 6rem;
+  }
+}
