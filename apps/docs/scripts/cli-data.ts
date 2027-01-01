@@ -3,7 +3,7 @@ import { docsDir, root } from './paths';
 
 /**
  * Takes the help texts, completions and build report of the emulated command line from the real
- * `auris` command, and writes them to src/cli-data.json. Run it again when the command changes:
+ * `auris` command, and writes them to src/data/cli-data.json. Run it again when the command changes:
  *
  *     bun scripts/cli-data.ts <path to auris> <output of `auris build` in a new project> <commit>
  *
@@ -64,5 +64,5 @@ const data = {
   shells: complete('completion', '').filter(([name]) => !name.startsWith('--')),
   report: text.slice(text.indexOf('Budgets ')).trimEnd(),
 };
-await Bun.write(join(docsDir, 'src/cli-data.json'), `${JSON.stringify(data, null, 2)}\n`);
+await Bun.write(join(docsDir, 'src/data/cli-data.json'), `${JSON.stringify(data, null, 2)}\n`);
 console.log(`${commands.length} commands from ${data.version}, commit ${commit}.`);

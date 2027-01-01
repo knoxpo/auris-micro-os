@@ -1,7 +1,7 @@
 import meta from '../content/docs/meta.json';
-import { release } from '../src/install';
-import { markdownPath } from '../src/model';
-import { comparePage, installPage, products, repository, site } from '../src/products';
+import { release } from '@/data/install';
+import { markdownPath } from '@/lib/model';
+import { aboutPage, comparePage, installPage, products, repository, site } from '@/data/products';
 
 /** A page as the files for AI agents need it. */
 export interface AgentPage {
@@ -38,7 +38,7 @@ export function llmsList(pages: AgentPage[]) {
       ({ title, description }) =>
         `## ${title}\n\n${description}.\n\n${pages.filter((page) => page.module === title).map(line).join('\n')}`,
     );
-  const own = [...products, comparePage, installPage]
+  const own = [...products, comparePage, installPage, aboutPage]
     .map(({ url, title, description }) => `- [${title}](${site}${url}): ${description}`)
     .join('\n');
   const rest = pages.filter(({ module }) => !module || optional.includes(module)).map(line).join('\n');

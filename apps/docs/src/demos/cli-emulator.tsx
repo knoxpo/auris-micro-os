@@ -19,7 +19,7 @@ import {
   run,
   type Shell,
   suggestions,
-} from '../emulator';
+} from '@/lib/emulator';
 
 /** A program with the `auris` package confirms itself after this time, and the watchdog stops. */
 const TRIAL = 5;

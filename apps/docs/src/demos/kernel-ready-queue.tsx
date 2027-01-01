@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Action, Badge, Panel, Result } from '../kit';
+import { Action, Badge, Panel, Result } from '@/components/kit';
 
 /*
  * The rules of `crates/kernel/src/sched.rs`: every thread that can run is in the list of its

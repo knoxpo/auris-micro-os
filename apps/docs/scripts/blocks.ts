@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Block, BlockGroup } from '../src/model';
+import type { Block, BlockGroup } from '@/lib/model';
 import { docsDir } from './paths';
 
 /**

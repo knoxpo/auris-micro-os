@@ -1,0 +1,54 @@
+/* ---- the install page ---- */
+.au-install .au-choices {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 0;
+}
+.au-install .au-choices button {
+  min-height: 2.75rem;
+}
+.au-install .au-command {
+  width: 100%;
+  margin-block: 1.25rem 1rem;
+  background: #1b1e2a;
+}
+.au-install .au-command svg {
+  margin-inline-start: auto;
+}
+/* The longest line fits, so nothing moves when another system is chosen. */
+.au-install [role="status"] {
+  min-height: 8.25rem;
+}
+.au-soon {
+  padding: 0.1875rem 0.5rem;
+  border-radius: 0.375rem;
+  background: #26284a;
+  color: #c6c7ff;
+}
+.au-section > header code {
+  font-size: 0.9375em;
+}
+.au-downloads td:last-child {
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+}
+.au-downloads a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--color-fd-primary);
+}
+.au-downloads a svg {
+  width: 1rem;
+}
+.au-facts dt {
+  font-size: 1.25rem;
+  letter-spacing: -0.02em;
+}
+@media (max-width: 40rem) {
+  .au-install .au-choices {
+    grid-template-columns: 1fr 1fr;
+  }
+  .au-install [role="status"] {
+    min-height: 13rem;
+  }
+}

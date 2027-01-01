@@ -1,24 +1,24 @@
 import { expect, test } from 'bun:test';
 import { Glob } from 'bun';
-import { ais, questionAbout } from './ask';
+import { ais, questionAbout } from '@/lib/ask';
 import meta from '../content/docs/meta.json';
-import cli from './cli-data.json';
-import { program } from './emulator';
-import { play } from './inheritance';
-import { buttonEvents, overrun, rounds, usedBy } from './reference';
-import * as flows from './flows';
-import { parts as boardParts, ways } from './boards';
-import { beginLink, comeBack, fromDevice, fromPhone, leave } from './link';
-import { groups, systems } from './compare';
-import { drawing } from './logo';
-import { downloads, release, ways as installs } from './install';
-import { comparePage, domains, installPage, moved, parts, products } from './products';
-import { after, begin, press, running, step } from './scheduler';
-import { afterCut, phases } from './update';
-import { compared, programSize, variants } from './variants';
+import cli from '@/data/cli-data.json';
+import { program } from '@/lib/emulator';
+import { play } from '@/lib/inheritance';
+import { buttonEvents, overrun, rounds, usedBy } from '@/lib/reference';
+import * as flows from '@/data/flows';
+import { parts as boardParts, ways } from '@/components/boards';
+import { beginLink, comeBack, fromDevice, fromPhone, leave } from '@/lib/link';
+import { groups, systems } from '@/data/compare';
+import { drawing } from '@/components/logo';
+import { downloads, release, ways as installs } from '@/data/install';
+import { aboutPage, comparePage, domains, installPage, moved, parts, products, roadmapPage } from '@/data/products';
+import { after, begin, press, running, step } from '@/lib/scheduler';
+import { afterCut, phases } from '@/lib/update';
+import { compared, programSize, variants } from '@/data/variants';
 
 test('every link of the home and product pages leads somewhere', async () => {
-  const known = new Set<string>(['/', '/docs/changelog', comparePage.url, installPage.url, ...products.map(({ url }) => url)]);
+  const known = new Set<string>(['/', '/docs/changelog', comparePage.url, installPage.url, roadmapPage.url, aboutPage.url, ...products.map(({ url }) => url)]);
   // Every address is in the list as text, however deep its folder is.
   for (const [, page] of JSON.stringify(meta.modules).matchAll(/[[,]"([a-z][a-z0-9/-]*)"(?=[,\]])/g))
     known.add(`/docs/${page}`.replace(/\/index$/, ''));
@@ -187,7 +187,7 @@ test('names on the pages lead to headings that exist', async () => {
     }
   expect(links).toBeGreaterThan(200);
   // So do the links of the pictures and the product pages.
-  for (const file of ['demos/hello-parts.tsx', 'products/micro-os.tsx'])
+  for (const file of ['demos/hello-parts.tsx', 'pages/products/micro-os.tsx'])
     for (const [, url, id] of (await Bun.file(`${import.meta.dir}/${file}`).text()).matchAll(/"?'?(\/docs\/[\w/-]+)#([\w-]+)/g))
       expect(all.get(url)).toContain(`id="${id}"`);
 });

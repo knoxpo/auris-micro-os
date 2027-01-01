@@ -1,0 +1,772 @@
+/* ---- roadmap: Auris travels along a circuit, and gets its gear ---- */
+:is(.au-journey, .au-journey-hero) {
+  --au-on: #21694f;
+  --au-warn: #895418;
+}
+.dark :is(.au-journey, .au-journey-hero) {
+  --au-on: #88d1aa;
+  --au-warn: #f2be7d;
+}
+.au-growing {
+  --au-body: var(--auris-brand);
+  --au-gear: var(--color-fd-primary);
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+.au-growing :is(path, rect, circle, ellipse) {
+  vector-effect: non-scaling-stroke;
+}
+.au-growing g:not([data-planned]) > :is(path, rect, circle):not([class]) {
+  fill: none;
+  stroke: var(--au-gear);
+  stroke-width: 2;
+}
+.au-growing .wire {
+  fill: none;
+  stroke: var(--au-body);
+  stroke-width: 1.5;
+}
+.au-growing :is(.body, .core, .solid) {
+  fill: var(--au-body);
+}
+.au-growing g > path.glass {
+  stroke: none;
+  fill: var(--color-fd-background);
+}
+.au-growing .limb {
+  fill: none;
+  stroke: var(--au-body);
+  stroke-width: 11;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: none;
+}
+.au-growing .limb.thin {
+  stroke-width: 4;
+}
+.au-growing .pack {
+  fill: color-mix(in oklab, var(--au-gear) 22%, var(--color-fd-background));
+  stroke: var(--au-gear);
+  stroke-width: 2;
+}
+.au-growing text {
+  fill: var(--color-fd-foreground);
+  font: 700 9px var(--font-mono);
+  text-anchor: middle;
+}
+.au-growing .cell {
+  fill: var(--au-on);
+  stroke: var(--color-fd-background);
+  stroke-width: 1;
+}
+.au-growing .shield {
+  fill: var(--color-fd-background);
+  stroke: var(--au-gear);
+  stroke-width: 2.5;
+}
+.au-growing .tick {
+  fill: none;
+  stroke: var(--au-on);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.au-growing .nano {
+  fill: var(--auris-nano-mark);
+}
+.au-growing .lite {
+  fill: var(--auris-lite-mark);
+}
+/* What is only planned is a drawing, never a part. */
+.au-growing [data-planned] > :is(path, rect, circle) {
+  fill: none;
+  stroke: var(--au-gear);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
+.au-growing [data-planned] > .small {
+  stroke-dasharray: 2.5 1.5;
+}
+.au-growing [data-planned] > .ground {
+  fill: var(--color-fd-background);
+}
+.au-growing .core {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: au-blink-eye 4s infinite;
+}
+@keyframes au-blink-eye {
+  0%,
+  92%,
+  100% {
+    transform: none;
+  }
+  96% {
+    transform: scaleY(0.12);
+  }
+}
+.au-growing .whole {
+  animation: au-float 3.6s ease-in-out infinite alternate;
+}
+@keyframes au-float {
+  to {
+    transform: translateY(-4px);
+  }
+}
+
+/* Auris never stands still for long. One round has five acts: it marches, flexes, charges its belt,
+   looks around and jumps. Each part has its own keyframes, and the easing goes too far and snaps back. */
+.au-growing :is(.arm, .aerial, .cell),
+.au-journey-today .au-growing :is(.whole, .leg, .core, .guard, .buddy) {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: 14s cubic-bezier(0.34, 1.7, 0.5, 1) infinite;
+}
+.au-growing .arm {
+  transform-origin: 92% 60%;
+  animation-name: au-arm;
+}
+.au-growing .aerial {
+  animation-name: au-aerial;
+}
+.au-growing .cell {
+  animation-name: au-charge;
+  animation-timing-function: step-end;
+}
+.au-growing .cell:nth-child(2) {
+  animation-delay: 250ms;
+}
+.au-growing .cell:nth-child(3) {
+  animation-delay: 500ms;
+}
+.au-growing .cell:nth-child(4) {
+  animation-delay: 750ms;
+}
+.au-journey-today .au-growing .whole {
+  animation-name: au-body;
+}
+.au-journey-today .au-growing .leg {
+  transform-origin: 50% 0;
+  animation-name: au-leg-left;
+}
+.au-journey-today .au-growing .leg + .leg {
+  animation-name: au-leg-right;
+}
+.au-journey-today .au-growing .core {
+  transform-origin: center;
+  animation-name: au-look;
+}
+.au-journey-today .au-growing .guard {
+  transform-origin: center;
+  animation-name: au-guard;
+}
+.au-journey-today .au-growing .buddy {
+  animation-name: au-buddy;
+}
+.au-journey-today .au-growing .buddy + .buddy {
+  animation-delay: 180ms;
+}
+/* src/pages/roadmap/watch-mouse.ts turns these to the mouse while it moves. */
+.au-growing :is(.eye, .watcher) {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.au-growing .watcher {
+  transform-origin: 50% 100%;
+}
+@keyframes au-body {
+  0%, 22%, 24%, 42%, 84%, 97%, 100% { transform: none; }
+  2% { transform: translate(-6px, -7px) rotate(-5deg); }
+  5% { transform: translate(-9px, 0) rotate(-2deg); }
+  7.5% { transform: translate(-3px, -7px) rotate(4deg); }
+  10.5% { transform: translate(1px, 0) rotate(1deg); }
+  13% { transform: translate(6px, -7px) rotate(5deg); }
+  16% { transform: translate(9px, 0) rotate(2deg); }
+  18.5% { transform: translate(4px, -7px) rotate(-4deg); }
+  26%, 34% { transform: scale(1.05, 0.94); }
+  30%, 38% { transform: scale(0.97, 1.05); }
+  87% { transform: scale(1.1, 0.86); }
+  90% { transform: translateY(-24px) scale(0.95, 1.06); }
+  93% { transform: scale(1.12, 0.85); }
+}
+@keyframes au-leg-left {
+  0%, 5%, 10.5%, 16%, 88%, 92%, 100% { transform: none; }
+  7.5%, 13% { transform: scaleY(0.55); }
+  90% { transform: scaleY(0.7); }
+}
+@keyframes au-leg-right {
+  0%, 5%, 16%, 22%, 88%, 92%, 100% { transform: none; }
+  2%, 18.5% { transform: scaleY(0.55); }
+  90% { transform: scaleY(0.7); }
+}
+@keyframes au-arm {
+  0%, 5%, 10.5%, 16%, 22%, 42%, 84%, 97%, 100% { transform: none; }
+  2%, 7.5%, 13%, 18.5% { transform: rotate(-9deg); }
+  26%, 34% { transform: rotate(-32deg); }
+  30%, 38% { transform: rotate(8deg) scale(1.14); }
+  87% { transform: rotate(-28deg); }
+  90% { transform: rotate(16deg); }
+  93% { transform: rotate(-14deg); }
+}
+@keyframes au-aerial {
+  0%, 22%, 64%, 80%, 86%, 97%, 100% { transform: none; }
+  2%, 13% { transform: rotate(9deg); }
+  7.5%, 18.5% { transform: rotate(-9deg); }
+  66%, 72% { transform: rotate(16deg); }
+  69%, 75% { transform: rotate(-16deg); }
+  90% { transform: scaleY(0.75); }
+  93% { transform: scaleY(1.2); }
+}
+@keyframes au-charge {
+  0%, 56%, 100% { opacity: 1; }
+  46% { opacity: 0.15; }
+}
+@keyframes au-look {
+  0%, 11%, 13%, 44%, 62%, 65%, 79%, 88.5%, 91.5%, 100% { transform: none; }
+  12%, 90% { transform: scaleY(0.12); }
+  46%, 60% { transform: scaleY(0.35); }
+  67%, 70% { transform: translate(20px, 0); }
+  71.5%, 74% { transform: translate(20px, -24px); }
+  75.5%, 77% { transform: translate(0, -24px); }
+}
+@keyframes au-guard {
+  0%, 28%, 42%, 91%, 97%, 100% { transform: none; }
+  30%, 38% { transform: rotate(-9deg) scale(1.08); }
+  34% { transform: rotate(5deg); }
+  93% { transform: translateY(5px) rotate(8deg); }
+}
+@keyframes au-buddy {
+  0%, 5%, 10.5%, 16%, 22%, 92%, 97%, 100% { transform: none; }
+  2.5%, 8%, 13.5%, 19% { transform: translateY(-5px); }
+  94% { transform: translateY(-13px); }
+}
+
+/* The opening fills the window. At its end is the switch, and the circuit starts there. */
+.au-journey-hero {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  min-height: 100svh;
+  border-bottom: 0;
+}
+.au-journey-hero > .au-wide {
+  padding-block: calc(var(--au-header) + 1.5rem) 1.5rem;
+}
+.au-journey-hero > .au-traces {
+  mask-image: linear-gradient(100deg, transparent 20%, #000 75%), linear-gradient(#000 60%, transparent);
+  mask-composite: intersect;
+}
+.au-journey-start {
+  position: relative;
+}
+.au-journey-start > .au-wide {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+}
+.au-journey-start p {
+  margin-bottom: 0.75rem;
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.9375rem;
+}
+/* Auris waits with its middle at the end of this. */
+.au-journey-lead {
+  --lit: 1;
+  position: relative;
+  width: 100%;
+  height: 8.5rem;
+}
+.au-journey-phase {
+  display: grid;
+  justify-items: center;
+  gap: 0.5rem;
+  text-align: center;
+}
+.au-journey-phase h2 {
+  font: 700 1.5rem / 1.2 var(--font-display);
+}
+.au-journey-phase p {
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.9375rem;
+}
+.au-journey-phase strong {
+  margin-right: 0.75rem;
+  color: var(--color-fd-primary);
+  font-weight: 600;
+}
+.au-journey-phase div {
+  display: flex;
+  align-items: center;
+  height: 1.5rem;
+}
+/* One contact for each phase, with a trace to the next one. */
+.au-journey-phase i {
+  position: relative;
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 2px solid var(--color-fd-primary);
+  border-radius: 0.1875rem;
+  background: var(--color-fd-primary);
+}
+.au-journey-phase i[data-state="Partly"] {
+  background: linear-gradient(to top, var(--color-fd-primary) 50%, var(--color-fd-background) 50%);
+}
+.au-journey-phase i[data-state="Planned"] {
+  border-color: var(--color-fd-muted-foreground);
+  border-style: dashed;
+  background: var(--color-fd-background);
+}
+.au-journey-phase i + i {
+  margin-left: 0.875rem;
+}
+.au-journey-phase i + i::before {
+  position: absolute;
+  top: calc(50% - 1px);
+  right: calc(100% + 2px);
+  width: 0.875rem;
+  height: 2px;
+  background: var(--color-fd-primary);
+  content: "";
+}
+.au-journey-phase i[data-state="Planned"]::before {
+  background: var(--color-fd-border);
+}
+.au-journey-phase i[data-now] {
+  outline: 2px solid var(--color-fd-primary);
+  outline-offset: 3px;
+  animation: au-now 1.6s ease-in-out infinite;
+}
+@keyframes au-now {
+  50% {
+    outline-color: transparent;
+  }
+}
+.au-journey-today {
+  display: grid;
+  justify-items: center;
+  gap: 1rem;
+  min-width: 0;
+}
+.au-journey-today .au-growing {
+  max-width: min(22rem, 38svh);
+  /* The room below its feet is for the fleet, which comes last. */
+  margin-bottom: -2.75rem;
+}
+.au-journey-today dl {
+  display: flex;
+  gap: 2.5rem;
+}
+.au-journey-today dl > div {
+  display: grid;
+  justify-items: center;
+}
+.au-journey-today dt {
+  order: 1;
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.875rem;
+}
+.au-journey-today dd {
+  font: 700 2rem / 1.2 var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A card that waits beside its place makes the page no wider. */
+.au-sections:has(> .au-journey) {
+  overflow-x: clip;
+  padding-top: 0;
+}
+.au-journey {
+  --au-bus: 16rem;
+  position: relative;
+  /* Another order must not move the page. */
+  overflow-anchor: none;
+}
+.au-journey-order {
+  display: flex;
+  gap: 0.25rem;
+  width: fit-content;
+  padding: 0.25rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-panel);
+  background: var(--color-fd-card);
+}
+.au-journey-order button {
+  min-height: 2.25rem;
+  padding-inline: 0.75rem;
+  border-radius: var(--auris-radius-control);
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.au-journey-order button:hover {
+  color: var(--color-fd-foreground);
+}
+.au-journey-order button[aria-pressed="true"] {
+  background: var(--color-fd-primary);
+  color: var(--color-fd-primary-foreground);
+}
+.au-journey summary:focus-visible {
+  outline: 2px solid var(--color-fd-ring);
+  outline-offset: 2px;
+}
+.au-journey-rail {
+  position: absolute;
+  z-index: 2;
+  inset: -7.5rem 0 0;
+  width: var(--au-bus);
+  margin-inline: auto;
+  pointer-events: none;
+}
+.au-journey-rail > div {
+  position: sticky;
+  top: calc(50svh - 7.5rem);
+  padding: 0.5rem;
+}
+.au-journey-rail p {
+  display: none;
+}
+.au-journey > ol > li {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--au-bus) minmax(0, 1fr);
+  padding-block: 2rem;
+}
+.au-journey > ol > li:first-of-type {
+  padding-top: 4rem;
+}
+
+/* Five copper paths side by side. Light runs in them as far as the reader is. */
+.au-journey-trace {
+  --au-paths: repeating-linear-gradient(90deg, #000 0 2px, transparent 2px 9px);
+  position: absolute;
+  inset: 0;
+  width: 38px;
+  margin-inline: auto;
+  background: var(--color-fd-border);
+  mask: var(--au-paths);
+}
+[data-state="Planned"] > .au-journey-trace {
+  mask: var(--au-paths), repeating-linear-gradient(#000 0 7px, transparent 7px 14px);
+  mask-composite: intersect;
+}
+[data-state="Done"] > .au-journey-trace::after {
+  position: absolute;
+  inset: 0;
+  background:
+    repeating-linear-gradient(transparent 0 110px, color-mix(in oklab, var(--color-fd-foreground) 75%, transparent) 150px, transparent 152px 160px) 0 0 / 100% 160px,
+    var(--color-fd-primary);
+  clip-path: inset(0 0 calc(100% - var(--lit, 0) * 100%));
+  animation: au-current 1.8s linear infinite;
+  content: "";
+}
+@keyframes au-current {
+  to {
+    background-position-y: 160px, 0;
+  }
+}
+/* It starts on the middle of the outer trace, which is 2px wide. */
+.au-journey-branch {
+  position: absolute;
+  top: 3.5rem;
+  left: calc(50% + 18px);
+  width: calc(var(--au-bus) / 2 - 18px);
+  height: 4rem;
+}
+li[data-side="left"] > .au-journey-branch {
+  right: calc(50% + 18px);
+  left: auto;
+  transform: scaleX(-1);
+}
+.au-journey-branch :is(path, rect) {
+  fill: none;
+  stroke: var(--color-fd-border);
+  stroke-width: 2;
+  transition: stroke 300ms;
+}
+.au-journey-branch rect {
+  fill: var(--color-fd-background);
+}
+li[data-state="Planned"] > .au-journey-branch path {
+  stroke-dasharray: 5 5;
+}
+/* The current leaves the bus when the light gets there, and reaches the contact after 450 ms. */
+.au-journey-branch .current {
+  stroke: var(--color-fd-primary);
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  opacity: 0;
+  transition: stroke-dashoffset 450ms ease-in, opacity 1ms 450ms;
+}
+li[data-state="Planned"] > .au-journey-branch .current {
+  display: none;
+}
+li[data-powered] > .au-journey-branch .current {
+  stroke-dashoffset: 0;
+  opacity: 1;
+  transition-delay: 0ms;
+}
+li[data-state="Done"][data-powered] > .au-journey-branch rect {
+  fill: var(--color-fd-primary);
+  stroke: var(--color-fd-primary);
+  transition: fill 200ms 400ms, stroke 200ms 400ms;
+}
+/* No current runs to what is only planned. Its drawing gets clearer. */
+li[data-state="Planned"][data-powered] > .au-journey-branch :is(path, rect) {
+  stroke: color-mix(in oklab, var(--color-fd-primary) 55%, var(--color-fd-border));
+}
+
+/* A card is a chip: a dark edge, a notch for its first contact, and contacts at both sides. */
+.au-journey-card {
+  position: relative;
+  grid-column: 3;
+  display: grid;
+  gap: 0.75rem;
+  align-content: start;
+  padding: 1.5rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-panel);
+  background: var(--color-fd-card);
+  transition: opacity 400ms, transform 700ms cubic-bezier(0.2, 0.8, 0.2, 1), border-color 400ms, box-shadow 400ms;
+}
+li[data-side="left"] > .au-journey-card {
+  grid-column: 1;
+}
+/* Without power a card is dim. It gets bright when the current is at its contact, or when it is used. */
+li:not([data-powered]) > .au-journey-card {
+  opacity: 0.5;
+  filter: grayscale(1);
+}
+li > .au-journey-card:is(:hover, :focus-within) {
+  opacity: 1;
+}
+li[data-powered] > .au-journey-card {
+  transition-delay: 400ms;
+}
+li[data-state="Done"][data-powered] > .au-journey-card {
+  border-color: var(--color-fd-primary);
+  box-shadow: 0 0 2.5rem color-mix(in oklab, var(--color-fd-primary) 18%, transparent);
+}
+li[data-state="Done"][data-powered] > .au-journey-card::before {
+  --au-contact: var(--color-fd-primary);
+}
+li[data-state="Planned"] > .au-journey-card {
+  border-style: dashed;
+}
+.au-journey-card::before {
+  position: absolute;
+  inset: 1.5rem -7px;
+  border-inline: 6px solid;
+  border-image: repeating-linear-gradient(var(--au-contact, var(--color-fd-border)) 0 6px, transparent 6px 16px) 0 6;
+  pointer-events: none;
+  content: "";
+}
+@media (prefers-reduced-motion: no-preference) {
+  li:not([data-seen]) > .au-journey-card {
+    opacity: 0;
+    transform: translateX(2.5rem) scale(0.97);
+  }
+  li[data-side="left"]:not([data-seen]) > .au-journey-card {
+    transform: translateX(-2.5rem) scale(0.97);
+  }
+}
+.au-journey-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  color: var(--color-fd-primary);
+  font: 600 0.875rem var(--font-mono);
+}
+.au-journey-top .au-chip {
+  font-family: var(--font-sans);
+}
+.au-journey-card h2 {
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+}
+.au-journey-card > p:not([class]) {
+  color: var(--color-fd-muted-foreground);
+  line-height: 1.6;
+}
+.au-journey-gear {
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+.au-journey-gear strong {
+  color: var(--color-fd-primary);
+  font-weight: 600;
+}
+.au-journey-gear strong::after {
+  content: ":";
+}
+.au-journey-bar {
+  display: flex;
+  overflow: hidden;
+  height: 0.375rem;
+  border-radius: 1rem;
+  background: var(--color-fd-secondary);
+}
+.au-journey-bar i {
+  background: var(--color-fd-primary);
+  transition: width 800ms 500ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+li:not([data-powered]) .au-journey-bar i {
+  width: 0 !important;
+  transition-delay: 0ms;
+}
+.au-journey-bar i + i {
+  opacity: 0.4;
+}
+.au-journey-card summary {
+  width: fit-content;
+  cursor: pointer;
+  border-radius: 0.25rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.au-journey-card summary:hover {
+  color: var(--color-fd-primary);
+}
+.au-journey-card details ul {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.875rem;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+.au-journey-card details li {
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 1fr);
+  gap: 0.625rem;
+  overflow-wrap: anywhere;
+}
+.au-journey-card details svg {
+  width: 1rem;
+  height: 1.3125rem;
+  color: var(--color-fd-muted-foreground);
+}
+.au-journey-card details li[data-state="Done"] svg {
+  color: var(--au-on);
+}
+.au-journey-card details li[data-state="Partly"] svg {
+  color: var(--au-warn);
+}
+.au-journey-card .faint {
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.8125rem;
+}
+/* Auris says this itself, so it is a bubble beside the traces, with its tip towards them. */
+.au-journey-here p {
+  position: relative;
+  grid-column: 3;
+  justify-self: start;
+  padding: 0.5rem 1rem;
+  border: 2px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-control);
+  background: var(--color-fd-background);
+  font: 600 0.9375rem var(--font-display);
+  transition: border-color 300ms, box-shadow 300ms;
+}
+.au-journey-here p::before {
+  position: absolute;
+  top: calc(50% - 0.375rem);
+  left: calc(-0.375rem - 1px);
+  width: 0.75rem;
+  height: 0.75rem;
+  border: solid;
+  border-color: inherit;
+  border-width: 0 0 2px 2px;
+  background: inherit;
+  transform: rotate(45deg);
+  content: "";
+}
+.au-journey-here[data-powered] p {
+  border-color: var(--color-fd-primary);
+  box-shadow: 0 0 2rem color-mix(in oklab, var(--color-fd-primary) 35%, transparent);
+}
+
+/* On a narrow screen the circuit is at the left edge, and Auris rides in a strip below the header. */
+@media (max-width: 60rem) {
+  .au-journey {
+    --au-bus: 2.5rem;
+  }
+  .au-journey-start > .au-wide {
+    justify-items: start;
+    text-align: start;
+  }
+  .au-journey-lead {
+    height: 4rem;
+  }
+  .au-journey-rail {
+    inset: 0 -1.25rem;
+    width: auto;
+    margin: 0;
+  }
+  .au-journey-rail > div {
+    top: var(--au-header);
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: 0 1.25rem;
+    border-block: 1px solid var(--color-fd-border);
+    background: var(--color-fd-background);
+  }
+  .au-journey-rail .au-growing {
+    width: 5rem;
+    height: 5rem;
+  }
+  .au-journey-rail p {
+    display: block;
+    font: 600 1rem var(--font-display);
+  }
+  .au-journey-rail span {
+    margin-right: 0.5rem;
+    color: var(--color-fd-primary);
+    font: 600 0.875rem var(--font-mono);
+  }
+  .au-journey > ol {
+    padding-top: 5rem;
+  }
+  .au-journey > ol > li {
+    grid-template-columns: var(--au-bus) minmax(0, 1fr);
+    padding-block: 1.25rem;
+  }
+  .au-journey > ol > li:first-of-type {
+    padding-top: 2rem;
+  }
+  .au-journey-trace {
+    width: 20px;
+    margin: 0;
+  }
+  /* Only the first part of a branch has room: from the outer trace to the edge of the card. */
+  .au-journey :is(.au-journey-branch, li[data-side="left"] > .au-journey-branch) {
+    right: auto;
+    left: 19px;
+    width: calc(var(--au-bus) - 19px);
+    transform: none;
+  }
+  .au-journey :is(.au-journey-card, li[data-side="left"] > .au-journey-card) {
+    grid-column: 2;
+    min-width: 0;
+    padding: 1.25rem;
+  }
+  li[data-side="left"]:not([data-seen]) > .au-journey-card {
+    transform: translateX(2.5rem) scale(0.97);
+  }
+  .au-journey-here p {
+    grid-column: 2;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .au-growing *,
+  .au-journey-phase i,
+  [data-state="Done"] > .au-journey-trace::after {
+    animation: none !important;
+  }
+  :is(.au-journey-card, .au-journey-here p, .au-journey-bar i, .au-journey-branch :is(path, rect)) {
+    transition: none !important;
+  }
+}

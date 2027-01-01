@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
-import { branchNote, type Page, type TocEntry, type Version } from '../src/model';
+import { branchNote, type Page, type TocEntry, type Version } from '@/lib/model';
 import { checkCoverage, expandIndex, expandItems, type Known, linkNames } from './api';
 import { describeBlocks, embedBlocks, extractBlocks, isFigure } from './blocks';
 import { highlightHtml } from './highlight';
