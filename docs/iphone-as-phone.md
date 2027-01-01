@@ -34,7 +34,11 @@ A small test app on an iPhone talks over Bluetooth with a real ESP32 that runs t
    scripts/iphone_test.sh breaks 200
    scripts/iphone_test.sh steady 200
    scripts/iphone_test.sh away 5
+   scripts/iphone_test.sh others
+   scripts/iphone_test.sh flight
    ```
+
+   `flight` needs the iPhone on a cable, because flight mode also ends the Wi-Fi to the Mac. **It has not run on an iPhone yet.** To see a restart of the iPhone, restart and unlock it, and run `light`.
 
 5. The test of wrong codes, if you want it. **It removes all phones of the board.** First remove `Lamp` in the Bluetooth settings of the iPhone. When a line that starts with `>>> PLEASE` asks for it, remove `Lamp` once more and open the app again, within 25 seconds. Accept the pairing both times. At the end, the iPhone is the owner again.
 
@@ -57,6 +61,8 @@ Each ends with `phone test done over the radio, all passed` or `phone test done,
 | `reset` | After a factory reset, the key from before. The board has to refuse it. With the label code, the iPhone is the owner again. Remove "Lamp" in the Bluetooth settings first |
 | `light` | The app starts new and comes back with its stored key. The light needs a lease. It goes off when the lease ends by itself, and when the phone leaves |
 | `breaks` | The connection breaks again and again: by the phone, by the board, and by a restart of the board. In six of eight, something is being sent or changed. After each, the phone comes back, a request before its proof is refused, and the state is compared |
+| `others` | The iPhone as the owner removes all other phones from the board, and is still the owner |
+| `flight` | The same as `away`, but you turn flight mode on, and then off. iOS can keep Bluetooth on in flight mode, and then it has to be turned off too |
 | `steady` | The same without a reset of the board. So a small loss of memory at each break would add up, and show |
 | `away` | The same, but each time you carry the iPhone away until the connection is lost. A line that starts with `>>> PLEASE` says when to go and when to come back. The iPhone shows it too |
 

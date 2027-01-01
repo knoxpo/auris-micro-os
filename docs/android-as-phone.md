@@ -33,9 +33,17 @@ scripts/android_phone.sh user
 
 It may use the light, but must not give the device a name or remove other phones. At the end it tries the right code 63 seconds after the button, which has to be refused. The owner stays.
 
+This one joins as a user too. Then it **turns flight mode on and off, and restarts the phone**. Unlock the phone when it is back, within 5 minutes:
+
+```sh
+scripts/android_phone.sh absent
+```
+
+`user` and `absent` begin as a phone that has lost all its keys. If the board still knows it from an earlier run, it refuses with `NotAllowed`. Then `scripts/iphone_test.sh others` removes it.
+
 [The page about the iPhone](iphone-as-phone.md#what-each-test-shows) says what each test shows. Here `breaks` also pairs first, and restarts the board after every eighth break.
 
-On 1 January 2027 all of them passed with one phone. [The numbers](../benchmarks/connect-android-4fd6dc92.txt), and [those of `user`](../benchmarks/connect-two-phones-27d552e8.txt).
+On 1 January 2027 all of them passed with one phone. [The numbers](../benchmarks/connect-android-4fd6dc92.txt), and [those of `user`](../benchmarks/connect-two-phones-27d552e8.txt). [`absent` passed](../benchmarks/connect-phones-away-e6b593c2.txt) on 2 January.
 
 ## What an app for Android has to do
 
