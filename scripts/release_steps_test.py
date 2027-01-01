@@ -126,14 +126,15 @@ def file_of(branch, name):
 
 # A repository that is prepared for its first preview, as main is.
 git("init", "-q", "--bare", str(bare), cwd=work)
-for name in ("scripts/release.py", "scripts/changelog.py", "scripts/release_steps.py", "scripts/install.sh",
+for name in ("scripts/release.py", "scripts/changelog.py", "scripts/registries.py", "scripts/release_steps.py", "scripts/install.sh",
              "scripts/install.ps1", "npm/auris/package.json", "npm/auris/README.md", "README.md", "docs/install.md"):
     (root / name).parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(here.parent / name, root / name)
 FIRST, SECOND = "0.1.0-preview.1", "0.1.0-preview.2"
 (root / "LICENSE").write_text("test")
 (root / "Cargo.lock").write_text("")
-(root / "Cargo.toml").write_text(f'[workspace.package]\nversion = "{FIRST}"\nlicense = "TEST"\n')
+(root / "Cargo.toml").write_text(f'[workspace.package]\nversion = "{FIRST}"\nlicense = "TEST"\n'
+                                 f'[workspace.dependencies]\nauris-a = {{ path = "a", version = "={FIRST}" }}\n')
 (root / "docs/install.md").write_text(f"get {changelog.REPOSITORY}/releases/download/v{FIRST}/install.sh\n")
 (root / "CHANGELOG.md").write_text(changelog.cut("# Changelog\n\n## Unreleased\n\n### Kernel\n\n- One.\n", FIRST))
 git("init", "-q")
@@ -195,6 +196,10 @@ git("push", "-q", "origin", "main")
 for answer in ("no\n", "\n", ""):
     text = step("publish", answer=answer, ends=1)
     assert "Nothing was changed" in text and f"Make the tag v{FIRST}" in text and "may have expired" in text, text
+    assert "no token for crates.io" in text, text
+state(secrets=[*state()["secrets"], dict(name="CARGO_REGISTRY_TOKEN", updatedAt="2020-01-01T00:00:00Z")])
+text = step("publish", answer="no\n", ends=1)
+assert "The crates.io token was stored on 2020-01-01, a week" in text and "no token for" not in text, text
 assert "- Late." in text and "Not released yet" not in text, text
 # It stops after the tag, and goes on from there.
 state(fails="workflow run")
@@ -213,7 +218,7 @@ assert "does not show the run yet" in text and "a second one" in text, text
 state(hidden=False, runs=[])
 text = step("publish")
 assert "The run: https://example.com/runs/1" in text, text
-assert "approve the last job: https://example.com/runs/1" in text and "Publish the draft" not in text, text
+assert "approve the job `publish`: https://example.com/runs/1" in text and "Publish the draft" not in text, text
 assert git("rev-parse", f"v{FIRST}", cwd=bare) == tagged
 # While it runs, and when it is done, there is nothing to ask.
 asked = state()["asked"]
@@ -288,6 +293,7 @@ prepared = file_of(f"release/{SECOND}", "CHANGELOG.md")
 assert changelog.problems(prepared) == [] and changelog.pending(prepared) == [SECOND]
 assert "Released 5 January 2027." in prepared and "- Two." in changelog.section(prepared, SECOND)
 assert f'version = "{SECOND}"' in file_of(f"release/{SECOND}", "Cargo.toml")
+assert 'path = "a", version = "=' + SECOND + '" }' in file_of(f"release/{SECOND}", "Cargo.toml")
 assert f"/download/v{SECOND}/" in file_of(f"release/{SECOND}", "docs/install.md")
 assert git("log", "-1", "--format=%B", f"release/{SECOND}", cwd=bare) == f"Prepare {SECOND}"
 merge(f"release/{SECOND}")

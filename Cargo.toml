@@ -13,55 +13,59 @@ version = "0.1.0-preview.2"
 edition = "2024"
 rust-version = "1.100"
 license = "MPL-2.0"
+repository = "https://github.com/knoxpo/auris-micro-os"
+# A crate for crates.io says so itself, with `publish = ["crates-io"]`. docs/releasing.md has the rules.
 publish = false
 
 # Exact pins, tested together on chip revision 3.0 or newer.
 [workspace.dependencies]
+# crates.io needs the versions. `scripts/release.py version` keeps them the same as the one above.
 # The one package that programs use.
-auris = { path = "crates/auris" }
+auris = { package = "auris-os", path = "crates/auris", version = "=0.1.0-preview.2" }
 # The operating system. Runs on any processor that has a port.
-auris-async = { path = "crates/async" }
-auris-bluetooth = { path = "crates/bluetooth" }
-auris-boot = { path = "crates/boot" }
-auris-clock = { path = "crates/clock" }
-auris-crash = { path = "crates/crash" }
-auris-device = { path = "crates/device" }
-auris-kernel = { path = "crates/kernel" }
-auris-link = { path = "crates/link" }
-auris-log = { path = "crates/log" }
-auris-macros = { path = "crates/macros" }
-auris-one-wire = { path = "crates/one-wire" }
-auris-ota = { path = "crates/ota" }
-auris-ota-link = { path = "crates/ota-link" }
-auris-power = { path = "crates/power" }
-auris-shell = { path = "crates/shell" }
-auris-signature = { path = "crates/signature" }
-auris-sleep = { path = "crates/sleep" }
-auris-storage = { path = "crates/storage" }
-auris-supervisor = { path = "crates/supervisor" }
+auris-async = { path = "crates/async", version = "=0.1.0-preview.2" }
+auris-bluetooth = { path = "crates/bluetooth", version = "=0.1.0-preview.2" }
+auris-boot = { path = "crates/boot", version = "=0.1.0-preview.2" }
+auris-clock = { path = "crates/clock", version = "=0.1.0-preview.2" }
+auris-crash = { path = "crates/crash", version = "=0.1.0-preview.2" }
+auris-device = { path = "crates/device", version = "0.1.0" }
+auris-kernel = { path = "crates/kernel", version = "=0.1.0-preview.2" }
+auris-link = { path = "crates/link", version = "=0.1.0-preview.2" }
+auris-log = { path = "crates/log", version = "=0.1.0-preview.2" }
+auris-macros = { path = "crates/macros", version = "=0.1.0-preview.2" }
+auris-one-wire = { path = "crates/one-wire", version = "=0.1.0-preview.2" }
+auris-ota = { path = "crates/ota", version = "=0.1.0-preview.2" }
+auris-ota-link = { path = "crates/ota-link", version = "=0.1.0-preview.2" }
+auris-power = { path = "crates/power", version = "=0.1.0-preview.2" }
+auris-shell = { path = "crates/shell", version = "=0.1.0-preview.2" }
+auris-signature = { path = "crates/signature", version = "=0.1.0-preview.2" }
+auris-sleep = { path = "crates/sleep", version = "=0.1.0-preview.2" }
+auris-storage = { path = "crates/storage", version = "=0.1.0-preview.2" }
+auris-supervisor = { path = "crates/supervisor", version = "=0.1.0-preview.2" }
 # Drivers of components. They know no chip, no pin and no kernel.
-auris-adc-voltage = { path = "drivers/adc-voltage" }
-auris-ds18b20 = { path = "drivers/ds18b20" }
-auris-gpio-button = { path = "drivers/gpio-button" }
-auris-gpio-led = { path = "drivers/gpio-led" }
-auris-pwm-led = { path = "drivers/pwm-led" }
-auris-vl53l0x = { path = "drivers/vl53l0x" }
-# Only for tests. No package that a program gets may depend on it, other than as a dev-dependency.
+auris-adc-voltage = { path = "drivers/adc-voltage", version = "=0.1.0-preview.2" }
+auris-ds18b20 = { path = "drivers/ds18b20", version = "=0.1.0-preview.2" }
+auris-gpio-button = { path = "drivers/gpio-button", version = "=0.1.0-preview.2" }
+auris-gpio-led = { path = "drivers/gpio-led", version = "=0.1.0-preview.2" }
+auris-pwm-led = { path = "drivers/pwm-led", version = "=0.1.0-preview.2" }
+auris-vl53l0x = { path = "drivers/vl53l0x", version = "=0.1.0-preview.2" }
+# Only for tests. No package that a program gets may depend on it, other than as a dev-dependency. It has
+# no version, so that Cargo leaves it out of what it publishes.
 auris-mock-indicator = { path = "testing/mock-indicator" }
 # The ESP32 port.
-auris-chip-esp32 = { path = "ports/esp32/chip" }
-auris-kernel-esp32 = { path = "ports/esp32/kernel" }
-auris-radio-esp32 = { path = "ports/esp32/radio" }
-auris-runtime-esp32 = { path = "ports/esp32/runtime" }
-auris-start-esp32 = { path = "ports/esp32/start" }
+auris-chip-esp32 = { path = "ports/esp32/chip", version = "=0.1.0-preview.2" }
+auris-kernel-esp32 = { path = "ports/esp32/kernel", version = "=0.1.0-preview.2" }
+auris-radio-esp32 = { path = "ports/esp32/radio", version = "=0.1.0-preview.2" }
+auris-runtime-esp32 = { path = "ports/esp32/runtime", version = "=0.1.0-preview.2" }
+auris-start-esp32 = { path = "ports/esp32/start", version = "=0.1.0-preview.2" }
 
 # An example of a package with a driver in C.
 auris-sht3x = { path = "examples/packages/sht3x" }
 
 # These run on this computer: they check board files, compile the C source of packages and pack images.
-auris-board = { path = "tools/board" }
-auris-c = { path = "tools/c" }
-auris-pack = { path = "tools/pack" }
+auris-board = { path = "tools/board", version = "=0.1.0-preview.2" }
+auris-c = { path = "tools/c", version = "=0.1.0-preview.2" }
+auris-pack = { path = "tools/pack", version = "=0.1.0-preview.2" }
 
 # The traits between chip drivers and the drivers of components. They hold no code of their own.
 embedded-hal = "=1.0.0"

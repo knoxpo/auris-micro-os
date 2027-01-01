@@ -112,7 +112,7 @@ impl Test {
             "schema = 1\n[board]\nname = \"device\"\ntarget = \"esp32-wroom-32\"\n",
         );
         test.write("metadata.json", &format!(
-            r#"{{"packages":[{{"id":"device","name":"device","version":"0.1.0","targets":[{{"kind":["bin"],"name":"device"}}]}},{{"id":"auris","name":"auris","version":"0.0.0","source":null,"manifest_path":"{system}/crates/auris/Cargo.toml"}}],"resolve":{{"root":"device","nodes":[]}},"target_directory":"{}/target"}}"#,
+            r#"{{"packages":[{{"id":"device","name":"device","version":"0.1.0","targets":[{{"kind":["bin"],"name":"device"}}]}},{{"id":"auris","name":"auris-os","version":"0.0.0","source":null,"manifest_path":"{system}/crates/auris/Cargo.toml"}}],"resolve":{{"root":"device","nodes":[]}},"target_directory":"{}/target"}}"#,
             test.folder.display()
         ));
         test.write("target/auris/flash.json", &format!(

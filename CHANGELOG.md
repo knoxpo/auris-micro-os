@@ -6,6 +6,14 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 ## Unreleased
 
+### Breaking changes
+
+- The package `auris` is called `auris-os` now, because `auris` belongs to somebody else on crates.io. Programs still write `auris::`. In the `Cargo.toml` of a project, add the new name: `auris = { package = "auris-os", git = ... }`. Reports and `Cargo.lock` show the new name.
+
+### Command line
+
+- A release also goes to crates.io and GitHub Packages. `cargo install auris-cli` builds the command from source, and needs `--version` for a preview. `auris build` still takes Auris only from its Git tag. See [releasing](docs/releasing.md#which-crates).
+
 ### The running device
 
 - `auris inspect power` shows the battery of a program with `[services.power]`: the last voltage, how old it is, and whether there is enough. It works in the emulator and on the ESP32, but no battery was connected yet. See [auris inspect power](apps/docs/content/docs/cli/power.md#the-battery).
@@ -15,6 +23,7 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 - The site has a [roadmap](https://auris.knoxpo.com/roadmap): what is done, what is being built and what comes next, as a circuit that Auris travels along.
 - The site has a page [about](https://auris.knoxpo.com/about) Auris: the vision, what the name means, how the plan follows from it, and how to take part.
 - You can sponsor Auris through [GitHub Sponsors](https://github.com/sponsors/knoxpo), each month or once.
+- On a phone, the footer of the site is a short list, and each part opens by itself. On the roadmap, Auris is clear to see there, and leads the light along the circuit.
 
 ## 0.1.0-preview.2
 

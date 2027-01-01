@@ -16,7 +16,7 @@ FOLDERS = {TESTS: []} | {f"{TESTS}_{feature}": [f"--features={feature}"]
 
 def libraries(target, features):
     """The file of the auris package, and the folders of everything that it uses."""
-    command = ["cargo", "build", "--locked", "-p", "auris", *features, "--message-format=json", "--target-dir", target]
+    command = ["cargo", "build", "--locked", "-p", "auris-os", *features, "--message-format=json", "--target-dir", target]
     out = subprocess.run(command, stdout=subprocess.PIPE, text=True, check=True).stdout
     built = [m for m in map(json.loads, out.splitlines()) if m["reason"] == "compiler-artifact"]
     auris, = [f for m in built if m["target"]["name"] == "auris" for f in m["filenames"] if f.endswith(".rlib")]

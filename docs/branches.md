@@ -14,8 +14,12 @@
 - Before a feature merges, it takes in the latest phase branch and `scripts/check.sh` passes.
   If it changes what runs on the board, its board tests pass too.
 - A pull request to `main` needs two approvals and the checks `description`, `code` and `docs`, which
-  GitHub runs. A new push removes the approvals. Nobody pushes to `main` directly. Only Nayan can
-  override this.
+  GitHub runs. A new push removes the approvals. Then any of the three admins can merge it. Only Nayan
+  can override this, and only on a pull request. Nobody pushes to `main` directly, not even Nayan.
+- Nobody force pushes to a phase branch.
+- Only Nayan makes, moves or deletes a tag that starts with `v`, because releases are built from them.
+- GitHub enforces these rules, and that only Nayan deletes branches, with its
+  [rulesets](https://github.com/knoxpo/auris-micro-os/rules).
 - There is one test board, so board tests take turns, as described below.
 - After each merge to `main`, open phase branches take in `main`.
 - Merged branches stay, so that work can be reverted. Only Nayan removes old ones: no agent

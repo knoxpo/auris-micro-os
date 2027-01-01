@@ -260,9 +260,9 @@ fn check_name(name: &str) -> Result<(), Failure> {
 /// `what` is what gets the name, and `ending` makes another one of a name that is refused.
 pub fn check_crate_name(name: &str, what: &str, ending: &str) -> Result<(), Failure> {
     check_file_name(name, what)?;
-    if name == "auris" {
+    if name == "auris" || name == "auris-os" {
         return Err(Failure::usage(format!(
-            "auris cannot be a {what} name, because the system itself has it. Choose another name, such as auris-{ending}"
+            "{name} cannot be a {what} name, because the system itself has it. Choose another name, such as auris-{ending}"
         )));
     }
     if RESERVED.contains(&name) || auris_board::KEYWORDS.contains(&name) {
