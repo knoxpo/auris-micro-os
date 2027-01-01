@@ -30,8 +30,11 @@ mod with_shell {
     };
     #[cfg(all(feature = "commands", not(feature = "settings")))]
     const COMMANDS: &Commands = {
-        use super::commands::{count, fail, repeat, wait};
-        shell::commands![count, fail, repeat, wait]
+        use super::{
+            board::pins,
+            commands::{count, fail, repeat, wait},
+        };
+        shell::commands![count, fail, pins, repeat, wait]
     };
 
     #[cfg(not(feature = "updates"))]
@@ -79,6 +82,10 @@ mod settings {
         name: Text<16> = Text::new("Lamp"),
     }
 }
+
+// The pins of `boards/pins.toml`, and the command that shows them.
+#[cfg(feature = "commands")]
+auris::board!();
 
 /// Commands of the program, which is a single app here. `examples/esp32/apps` has two.
 #[cfg(feature = "commands")]
@@ -191,6 +198,9 @@ const TEXT_STACK: usize = if cfg!(feature = "settings") {
 #[cfg_attr(not(feature = "shell"), auris::main(priority = 1, stack = TEXT_STACK))]
 fn text(cx: ThreadCx) -> ! {
     let mut next = cx.now();
+    // Sets the pins up, and keeps them.
+    #[cfg(feature = "commands")]
+    let _board = board::Board::take();
     #[cfg(feature = "key")]
     let mut pretend = reset::emulated();
     loop {

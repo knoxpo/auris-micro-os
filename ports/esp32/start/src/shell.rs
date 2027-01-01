@@ -6,7 +6,7 @@ use core::{
     sync::atomic::{AtomicPtr, Ordering::Relaxed},
 };
 
-use auris_chip_esp32::console::Console;
+use auris_chip_esp32::{console::Console, pin::Pin};
 use auris_kernel::ThreadCx;
 pub use auris_shell::Access;
 use auris_shell::{Commands, MAX_FRAME, Named};
@@ -118,4 +118,33 @@ pub fn print(app: &str, text: fmt::Arguments) {
         length: 0,
     };
     let _ = fmt::write(&mut line, format_args!("{}\n", Named(app, text)));
+}
+
+/// Behind the command `pins` of a board module: each pin with how the chip has it set up, and its level. It only
+/// reads registers, so no pin changes.
+#[doc(hidden)]
+pub fn pins(out: &mut auris_shell::Out, list: &[(&str, u8)]) -> auris_shell::Result {
+    use core::fmt::Write;
+
+    writeln!(out, "{:<20}  GPIO  SET UP AS   LEVEL", "NAME")?;
+    for &(name, number) in list {
+        // A board file has only pins that a program may use.
+        let Some(pin) = Pin::new(number) else {
+            continue;
+        };
+        let (drives, open_drain, reads) = pin.set_up();
+        let set_up = match (drives, open_drain, reads) {
+            (true, true, _) => "open drain",
+            (true, false, _) => "output",
+            (false, _, true) => "input",
+            (false, _, false) => "-",
+        };
+        let level = match (reads, reads && pin.read()) {
+            (false, _) => "-",
+            (true, false) => "low",
+            (true, true) => "high",
+        };
+        writeln!(out, "{name:<20}  {number:>4}  {set_up:<10}  {level}")?;
+    }
+    Ok(())
 }

@@ -25,6 +25,12 @@ macro_rules! __if_async {
     ($($code:tt)*) => { $($code)* };
 }
 
+/// The stand-in has no shell.
+#[macro_export]
+macro_rules! __if_shell {
+    ($($code:tt)*) => {};
+}
+
 // The real one.
 #[path = "../../../../crates/auris/src/wiring/low_output.rs"]
 mod low_output;
