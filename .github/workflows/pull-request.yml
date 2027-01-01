@@ -1,5 +1,5 @@
 # Checks the code and the documentation site of each pull request to main. Uses no secrets.
-# Both jobs always run: main waits for them, and one that never starts would block the merge.
+# `code` and `docs` always run: main waits for them, and one that never starts would block the merge.
 name: Pull request
 on:
   pull_request:
@@ -10,11 +10,40 @@ concurrency:
   group: pull-request-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
-# The rule for main on GitHub asks for the names of these jobs.
+# The rule for main on GitHub asks for the jobs `code` and `docs` by name.
 jobs:
-  code:
+  # Which parts of scripts/check.sh this change can affect.
+  choose:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 5
+    outputs:
+      parts: ${{ steps.parts.outputs.parts }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The merge of the pull request and its two parents. The first one is main.
+          fetch-depth: 2
+      - id: parts
+        # With this line, GitHub also stops if the first command of a pipe fails. An empty list would skip every part.
+        shell: bash
+        run: |
+          changed=$(git diff --name-only --no-renames HEAD^1 HEAD)
+          parts=$(scripts/check.sh --affected <<<"$changed" | jq -Rnc '[inputs]')
+          echo "These parts run: $parts"
+          echo "parts=$parts" >>"$GITHUB_OUTPUT"
+
+  part:
+    name: code / ${{ matrix.part }}
+    needs: choose
+    if: needs.choose.outputs.parts != '[]'
+    strategy:
+      # Goes on after a failure, so that one run shows every problem.
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.choose.outputs.parts) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -26,12 +55,27 @@ jobs:
         run: |
           rustup toolchain install
           cargo run --locked -p auris-cli --target-dir target/host -- setup --yes
-      - run: scripts/check.sh
+      - run: scripts/check.sh ${{ matrix.part }}
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: logs
+          name: logs-${{ matrix.part }}
           path: target/logs
+
+  # Passes only if every part did. A part that was skipped counts only if `choose` left all of them out.
+  code:
+    needs: [choose, part]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          CHOOSE: ${{ needs.choose.result }}
+          PARTS: ${{ needs.choose.outputs.parts }}
+          RESULT: ${{ needs.part.result }}
+        run: |
+          echo "choose: $CHOOSE, parts: $PARTS, result: $RESULT"
+          [ "$CHOOSE" = success ] && { [ "$RESULT" = success ] || [ "$RESULT,$PARTS" = "skipped,[]" ]; }
 
   docs:
     runs-on: ubuntu-24.04
