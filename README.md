@@ -185,6 +185,15 @@ Changes are welcome, from a corrected word to a new driver, and many need no boa
 Whatever you send in is under the licence of the files that it belongs to. You keep the copyright of
 your work.
 
+## Sponsors
+
+Auris is free and open. People, schools and companies can support the work through
+[GitHub Sponsors](https://github.com/sponsors/knoxpo), each month or once. The money goes to Knoxpo, where Auris is made.
+
+Tests on real hardware are what is missing most: a second board for secure boot, and real parts for the
+[test bench](docs/bench.md). The [roadmap](docs/roadmap.md) says what each item still waits for. Sponsors do not
+decide what goes into it.
+
 ## Licence
 
 Auris is under the [Mozilla Public License 2.0](LICENSE). Your own program stays yours, open or
