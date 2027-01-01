@@ -2,7 +2,7 @@ import { Popover, PopoverContent, PopoverTrigger } from 'fumadocs-ui/components/
 import { type LinkItemType, resolveLinkItems } from 'fumadocs-ui/layouts/shared';
 import { useTheme } from 'fumadocs-ui/provider/base';
 import { flushSync } from 'react-dom';
-import { ChevronDown, Monitor, Moon, Sun } from 'lucide-react';
+import { ChevronDown, Monitor, Moon, Plus, Sun } from 'lucide-react';
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Link, NavLink, useLocation } from 'react-router';
 import dark from '../../../../../brand/logos/auris-micro-os-dark.svg';
@@ -225,8 +225,17 @@ function FooterLink({ url, children }: { url: string; children: ReactNode }) {
   return url.startsWith('/') && !url.endsWith('.txt') ? <Link to={url}>{children}</Link> : <a href={url}>{children}</a>;
 }
 
-/** The foot of the home page and the product pages: where everything is. */
+/** The same width as in styles/home.css, where the footer gets its four columns. */
+const narrow = '(max-width: 39.99rem)';
+const watchNarrow = (changed: () => void) => {
+  const query = matchMedia(narrow);
+  query.addEventListener('change', changed);
+  return () => query.removeEventListener('change', changed);
+};
+
+/** The foot of the home page and the product pages: where everything is. On a phone each column opens by itself. */
 export function Footer() {
+  const phone = useSyncExternalStore(watchNarrow, () => matchMedia(narrow).matches, () => false);
   return (
     <footer className="au-footer">
       <div className="au-wide">
@@ -235,9 +244,8 @@ export function Footer() {
             <Logo />
             <p>The small operating system below your product.</p>
           </div>
-          {columns.map(([title, links]) => (
-            <nav key={title} aria-label={title}>
-              <h2>{title}</h2>
+          {columns.map(([title, links]) => {
+            const list = (
               <ul>
                 {links.map(([label, url]) => (
                   <li key={label}>
@@ -245,8 +253,26 @@ export function Footer() {
                   </li>
                 ))}
               </ul>
-            </nav>
-          ))}
+            );
+            return (
+              <nav key={title} aria-label={title}>
+                {phone ? (
+                  <details>
+                    <summary>
+                      <h2>{title}</h2>
+                      <Plus aria-hidden="true" />
+                    </summary>
+                    {list}
+                  </details>
+                ) : (
+                  <>
+                    <h2>{title}</h2>
+                    {list}
+                  </>
+                )}
+              </nav>
+            );
+          })}
         </div>
         <Copyright>
           <VersionTag />
