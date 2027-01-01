@@ -436,6 +436,8 @@ if [ "${1:-}" = --affected ]; then affected; exit; fi
 for part in "$@"; do
   case " ${all//$'\n'/ } " in *" $part "*) ;; *) echo "there is no part $part. They are: ${all//$'\n'/ }"; exit 2 ;; esac
 done
+# `auris::board` looks up all packages without the network, also those that no part builds.
+cargo fetch --locked --quiet || exit 1
 lines=$all
 [ $# -eq 0 ] || lines=$*
 pids=()
