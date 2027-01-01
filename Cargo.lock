@@ -126,7 +126,7 @@ dependencies = [
 
 [[package]]
 name = "auris-bluetooth-device"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "auris-bluetooth",
  "embassy-futures",
@@ -219,7 +219,7 @@ dependencies = [
 
 [[package]]
 name = "auris-connect"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "auris-bluetooth-device",
  "auris-boot",
@@ -368,7 +368,7 @@ dependencies = [
 
 [[package]]
 name = "auris-pairing"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "auris-boot",
  "auris-chip-esp32",
@@ -382,7 +382,7 @@ dependencies = [
 
 [[package]]
 name = "auris-phone"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "auris-protocol",
  "auris-seal",
@@ -396,7 +396,7 @@ version = "0.1.0-preview.2"
 
 [[package]]
 name = "auris-protocol"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "auris-pairing",
  "auris-seal",
@@ -434,7 +434,7 @@ dependencies = [
 
 [[package]]
 name = "auris-schema"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "auris-board",
  "auris-protocol",
@@ -442,7 +442,7 @@ dependencies = [
 
 [[package]]
 name = "auris-seal"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "aes",
  "zeroize",
@@ -1245,7 +1245,7 @@ dependencies = [
 
 [[package]]
 name = "example-esp32-connect"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "auris",
  "auris-chip-esp32",
@@ -1256,7 +1256,7 @@ dependencies = [
 
 [[package]]
 name = "example-esp32-connect-test"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "auris",
  "auris-bluetooth",
@@ -1325,7 +1325,7 @@ dependencies = [
 
 [[package]]
 name = "example-esp32-known-phone-test"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "auris",
  "auris-boot",
@@ -1405,7 +1405,7 @@ dependencies = [
 
 [[package]]
 name = "example-esp32-pairing-stack"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "auris",
  "auris-bluetooth",
@@ -1416,7 +1416,7 @@ dependencies = [
 
 [[package]]
 name = "example-esp32-pairing-test"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "auris",
  "auris-boot",
@@ -1490,7 +1490,7 @@ dependencies = [
 
 [[package]]
 name = "example-esp32-seal-test"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "auris",
  "auris-chip-esp32",
@@ -1499,7 +1499,7 @@ dependencies = [
 
 [[package]]
 name = "example-esp32-second-core-bench"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "auris-boot",
  "auris-chip-esp32",
@@ -1513,7 +1513,7 @@ dependencies = [
 
 [[package]]
 name = "example-esp32-second-core-test"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "auris-boot",
  "auris-chip-esp32",
