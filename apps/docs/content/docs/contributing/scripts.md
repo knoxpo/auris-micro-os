@@ -27,7 +27,7 @@ code:
 | Command | What it does |
 |---|---|
 | `scripts/setup.sh` | [Installs the tools](setup.md) |
-| `scripts/check.sh` | Tests on this computer, builds for every target, builds a new project, takes a package through marketplaces, compiles the `auris` command for other systems, and tests the installers With names of parts, such as `scripts/check.sh project registry`, only those, one after the other |
+| `scripts/check.sh` | Tests on this computer, builds for every target, builds a new project, takes a package through marketplaces, compiles the `auris` command for other systems, and tests the installers. Says how long each part took. With names of parts, such as `scripts/check.sh project registry`, only those, one after the other. [The parts](#the-parts-of-checksh) |
 | `scripts/registry_test.sh` | Makes marketplaces of its own, publishes a driver, adds it to a new project, builds that and runs it in the emulator. Then it yanks a version and changes a package. Downloads what is missing first, and then uses no network. Without the emulator, it says `SKIPPED` for that part. Part of `check.sh` |
 | `scripts/own_code.sh` | Checks that no ESP32 program holds an Espressif package, except the closed libraries in one with the [radio driver](../connect/radio-copy.md). Part of `check.sh` |
 | `examples/tested` | A project with tests for [`auris test`](../cli/test.md). `scripts/project_test.sh` runs them on a stand-in for the board and in the emulator |
@@ -47,6 +47,26 @@ code:
 | `scripts/shell_test.sh size` | Only builds, and prints what the shell takes |
 | `scripts/log_test.sh emulator` | Compares what [`auris monitor`](../cli/monitor.md#log-messages) shows of the [log](../sdk/log.md) with what `log-test` has written: from threads and an interrupt handler, too many at once, and with wrong or missing texts. Three panics are made on purpose: before anything ran, right after messages, and with a damaged log |
 | `scripts/log_test.sh size` | Only builds, and compares 20 messages as a log, as text, and without them |
+
+### The parts of check.sh
+
+| Part | What it does |
+|---|---|
+| `host` | Format, lints and all tests on this computer |
+| `riscv` | Builds the portable packages for RISC-V |
+| `esp32` | Builds every program for the ESP32 and looks into the files |
+| `lite_1m`, `lite_512k`, `nano` | Build the bootloader and the board tests for this layout, where each has to fit |
+| `signing` | Builds programs with a signed shell, signed start and stops in an update, for every layout |
+| `own_code` | Runs `scripts/own_code.sh` |
+| `project` | Runs `scripts/project_test.sh`, which makes a project and builds it |
+| `driver_pages` | Follows the page of each driver, and makes new drivers |
+| `registry` | Runs `scripts/registry_test.sh` |
+| `hosts` | Compiles the `auris` command for Windows and Linux |
+| `installers` | Tests the installers and the release scripts with stand-ins |
+
+They run side by side. Only those that share a folder for builds take turns: `esp32` to `own_code`, and `project` and `driver_pages`. The output of each is in `target/logs`.
+
+On a pull request to `main`, GitHub gives each part a job of its own, such as `code / host`. So its page shows which part runs, how long it took and which one failed. The check `code` passes only if all of them do. A change only to `apps/docs` or `CHANGELOG.md` runs only the parts that read these files.
 
 ## On the board
 
