@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Action, Badge, Columns, Panel, Result, type Tone } from '../kit';
+import { Action, Badge, Columns, Panel, Result, type Tone } from '@/components/kit';
 
 /* `choose`, `select` and `confirm` of `crates/boot/src/lib.rs`, on a flash of two slots. */
 type Slot = 'A' | 'B';

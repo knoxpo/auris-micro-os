@@ -470,7 +470,7 @@ def draft(live):
     if not changelog.section(log(), version):
         fail("no draft was made")
     create = ["release", "create", tag, *map(str, files), "--draft", "--verify-tag", "--title", f"Auris {version}",
-              "--notes-file", str(notes_file(version)), *(["--prerelease"] if is_preview(version) else [])]
+              "--notes-file", str(notes_file(version)), *(["--prerelease"] if changelog.has_mark(log(), version) else [])]
     if not live:
         return print(f"would run: gh {' '.join(create)}\nThis was a dry run. There is no draft.")
     if found:
@@ -484,8 +484,8 @@ def draft(live):
         subprocess.run([program, *create], cwd=ROOT, check=True)
         print(f"made the draft of {tag}")
     elif there.stdout.strip() == "true":
-        # Somebody may have changed the mark, and without it a preview could become the latest release.
-        mark = f"--prerelease={str(is_preview(version)).lower()}"
+        # Somebody may have changed the mark, which decides whether it can be the latest release.
+        mark = f"--prerelease={str(changelog.has_mark(log(), version)).lower()}"
         subprocess.run([program, "release", "edit", tag, mark], cwd=ROOT, check=True)
         subprocess.run([program, "release", "upload", tag, *map(str, files), "--clobber"], cwd=ROOT, check=True)
         print(f"{tag} was a draft already. It has these files now, and its text stays")

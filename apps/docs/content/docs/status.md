@@ -6,19 +6,25 @@ code: [docs/roadmap.md, docs/branches.md]
 
 # Where the project stands
 
-The checklist of all phases is the [roadmap](../../../../docs/roadmap.md). It ticks an item only when a test has shown it. This page is a summary from 31 December 2026.
+The checklist of all phases is the [roadmap](../../../../docs/roadmap.md). It ticks an item only when a test has shown it. This page is a summary from 1 January 2027.
 
 | Phase | State | Where |
 |---|---|---|
 | M0 Facts | Done, 6 of 6 items | `main` |
 | M1 Kernel | All 8 items done. One of three points to leave the phase is open | `main` |
 | M2 Radio contract | Done, 6 of 6 items | `main` |
-| M3 Boards and SDK | 6 of 11 items done, the other 5 partly | `main` |
+| M3 Boards and SDK | 7 of 11 items done, the other 4 partly | `main` |
 | M4 Auris OTA core | 9 of 13 items done, 2 partly. Two need a second board | `main` |
 | Nano and Lite | 5 of 6 items done. Both run on the ESP32 | `main` |
 | M5 Packages and power | 10 of 19 items done, the other 9 partly | `main` |
-| M6 Connect | Started | `main` |
-| M7 to M10 | Not started | |
+| [M6 Connect, over Bluetooth](#m6-connect-over-bluetooth) | Started, 1 of 9 items done | `main` |
+| [M7 Updates over Bluetooth](#m7-updates-over-bluetooth) | Not started, 8 items | |
+| [AR Application runtime](#ar-application-runtime) | Not started, 13 items | |
+| [M8 Release v0.1](#m8-release-v01) | Not started, 10 items | |
+| [MP Micro Plus and Edge](#mp-micro-plus-and-edge) | Not started, 6 items. After v0.1 | |
+| [AE Application ecosystem](#ae-application-ecosystem) | Not started, 9 items. After v0.1 | |
+| [M9 Connect, beyond Bluetooth](#m9-connect-beyond-bluetooth) | Not started, 7 items. After v0.1 | |
+| [M10 Updates for many devices](#m10-updates-for-many-devices) | Not started, 5 items. After v0.1 | |
 
 A page about something that is finished on a phase branch, but not in `main` yet, says so at its top.
 
@@ -85,6 +91,63 @@ An iPhone paired with the [`bluetooth` example](connect/first-connection.md) on 
 | The same image from two computers | Partly. Shown with two folders on one Mac |
 
 [`auris test` and `auris bench`](cli/test.md) also came in. They ran [on the ESP32](../../../../benchmarks/test-and-bench-esp32.txt).
+
+## The phases to come
+
+These are plans, in the order in which they are to be built. Only M6 has begun. M6, M7 and AR come before the release v0.1, which is M8. The others come after it.
+
+### M6 Connect, over Bluetooth
+
+Your phone pairs with the device, comes back by itself, and may do only what its role allows. All messages are sealed. This phase also starts the second core for one function of a program.
+
+- **So far:** simulated phones pair, come back with their key and exchange sealed messages, on a computer, in the emulator and, without the radio, on the ESP32. One iPhone with a [test app](../../../../docs/iphone-as-phone.md) did it over Bluetooth, and came back after [400 breaks](../../../../benchmarks/connect-iphone-37b3d6fb.txt).
+- **Missing:** an app for a product, an Android phone, and a review by an outside expert.
+- **Shown by:** 200 disconnects, each with the state restored, and every request from a phone that is not paired refused.
+
+### M7 Updates over Bluetooth
+
+The [signed updates](ota/updates.md) that work over the cable today also come from a phone. After a lost connection, an update goes on where it stopped. A demo app shows how.
+
+- **Needs:** the connection of M6.
+- **Shown by:** 50 updates, 20 power cuts at each of the 11 points, and an image of 704 KiB in under 4 minutes.
+
+### AR Application runtime
+
+Today, an application is a part of the firmware. In this phase, it can also be installed, replaced and removed on its own, without a new firmware. Several run at once, each with its permissions. It starts with a measurement, which decides how a separate program runs on the ESP32. The [proposal](../../../../proposals/applications-and-profiles.md) has the reasons and the limits.
+
+- **Needs:** a board with 4 MB of flash, in Micro.
+- **Shown by:** a power cut at any point leaves a working device. Three applications run for 24 hours, and one that crashes does not stop the others.
+
+### M8 Release v0.1
+
+The first normal release, signed, with a guide for newcomers and a report that compares Auris with others.
+
+- **Needs:** the [test bench](../../../../docs/bench.md) with its real parts.
+- **Shown by:** 1,000 starts in a row, 24 hours on the test bench, and a new developer who gets to a blinking light in 15 minutes with only the guide. All earlier tests still pass.
+
+### MP Micro Plus and Edge
+
+Two bigger [profiles](boards/profiles.md), for chips with two cores, or with one that is fast enough and has enough memory. Threads can stay on one core or move between both.
+
+- **First:** a plan that sets the limits for speed and memory.
+- **Shown by:** Micro Plus runs on the ESP32. `auris` refuses a profile that the chip cannot have.
+
+### AE Application ecosystem
+
+Installed applications work together. They send each other messages, and each gets its own updates over Bluetooth. They come from a registry, also as presets for a purpose.
+
+- **Needs:** AR, and it comes after MP.
+- **Also planned:** applications on the ESP32-C6, where memory protection can keep them apart, and in Lite.
+
+### M9 Connect, beyond Bluetooth
+
+More ways to reach a device: Wi-Fi first, then Zigbee and Thread, LoRa and cellular. Radios work side by side, and a kit helps to add one that is outside the chip.
+
+### M10 Updates for many devices
+
+Updates over Wi-Fi, and later over other networks. A new version goes to a few devices first, and then to all of them. An update can change to another connection on its way, and smaller updates save time.
+
+- **Needs:** Wi-Fi from M9.
 
 ## What does not exist yet
 

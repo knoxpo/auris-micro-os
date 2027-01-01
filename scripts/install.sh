@@ -137,7 +137,7 @@ get_program() {
   if [ -n "$version" ] && [ "${entry#* }" != "$version" ]; then
     fail "release $version has a file for version ${entry#* }"
   fi
-  # GitHub calls no preview the latest release, unless somebody forgot to mark it as one.
+  # GitHub calls a preview the latest release only as long as there is no normal one.
   case $version,$entry in
     ,*-preview.*) fail "the latest release is a preview. To get it, ask for it: --version ${entry#* }" ;;
   esac

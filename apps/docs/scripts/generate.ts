@@ -1,14 +1,15 @@
-import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { Index } from 'flexsearch';
 import { loader, type StaticSource } from 'fumadocs-core/source';
 import meta from '../content/docs/meta.json';
-import { markdownPath, type Page } from '../src/model';
-import { snippets } from '../src/snippets';
+import { markdownPath, type Page } from '@/lib/model';
+import { phasesOf } from '@/data/roadmap';
+import { snippets } from '@/data/snippets';
 import { folderOf, type GuideFile, guideFiles, type PageData, versionsOf } from './guides';
 import { highlightInner } from './highlight';
 import { llmsFull, llmsList } from './llms';
-import { docsDir } from './paths';
+import { docsDir, root } from './paths';
 
 /**
  * Render every page to `.source`, which Vite serves as it is: `reference.json` for the site, a
@@ -65,6 +66,7 @@ await writeFile(
     search,
     tree: source.getPageTree(),
     versions: versionsOf(changes),
+    roadmap: phasesOf(await readFile(join(root, 'docs/roadmap.md'), 'utf8')),
     snippets: Object.fromEntries(
       Object.entries(snippets).map(([name, { code, language }]) => [
         name,

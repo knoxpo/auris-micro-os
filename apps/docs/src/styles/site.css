@@ -1,0 +1,1034 @@
+/* The marks of the modules: one solid tile for all, so that they read as a family. */
+.au-mark {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 26%;
+  background: linear-gradient(160deg, #8687e4, var(--auris-action));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28);
+}
+.au-mark svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 14%;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.au-mark .core {
+  fill: #fff;
+  stroke: none;
+}
+
+/* The name from the brand folder. */
+.au-header-logo {
+  display: inline-flex;
+  align-items: center;
+}
+/* It is drawn inline, so that its parts can move. `logo.tsx` plays the sequences in turn. */
+.au-living-logo {
+  width: auto;
+  height: 1.625rem;
+  overflow: visible;
+  fill: currentColor;
+}
+.au-living-logo .glyph {
+  fill: #7475d6;
+}
+.au-living-logo :is(.glyph, .core, .dot, .letters > *) {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+}
+.au-living-logo :is(.glyph, .letters > *) {
+  transform-origin: 50% 100%;
+}
+.au-living-logo .letters > * {
+  --at: 0ms;
+}
+.au-living-logo .letters > :nth-child(2) {
+  --at: 60ms;
+}
+.au-living-logo .letters > :nth-child(3) {
+  --at: 120ms;
+}
+.au-living-logo .letters > :nth-child(4) {
+  --at: 180ms;
+}
+.au-living-logo .letters > :nth-child(5) {
+  --at: 240ms;
+}
+/* 1, wake: the core looks to both sides and blinks. */
+.au-living-logo[data-play="1"] {
+  .core {
+    animation: au-logo-look 1000ms ease-in-out;
+  }
+  .glyph {
+    animation: au-logo-breathe 1000ms ease-in-out;
+  }
+}
+/* 2, hop: the glyph lands, and the letters feel it. */
+.au-living-logo[data-play="2"] {
+  .glyph {
+    animation: au-logo-hop 800ms ease-in-out;
+  }
+  .core {
+    animation: au-logo-peek 800ms ease-in-out;
+  }
+  .letters > * {
+    animation: au-logo-bump 300ms ease-out calc(440ms + var(--at));
+  }
+}
+/* 3, dance */
+.au-living-logo[data-play="3"] {
+  .glyph {
+    animation: au-logo-dance 1000ms ease-in-out;
+  }
+  .core {
+    animation: au-logo-sway 1000ms ease-in-out;
+  }
+  .letters > * {
+    animation: au-logo-tilt 1000ms ease-in-out;
+  }
+}
+/* 4, laps: the core runs round the window, as a thread that gets its turn again and again. */
+.au-living-logo[data-play="4"] .core {
+  animation: au-logo-lap 500ms ease-in-out 2;
+}
+/* 5, ripple: a wave through the letters, which throws the dot. */
+.au-living-logo[data-play="5"] {
+  .core {
+    animation: au-logo-pulse 500ms ease-in-out;
+  }
+  .letters > * {
+    animation: au-logo-wave 480ms ease-in-out calc(100ms + var(--at));
+  }
+  .dot {
+    animation: au-logo-toss 620ms ease-in-out 280ms;
+  }
+}
+/* 6, boot: the core goes out and comes back. */
+.au-living-logo[data-play="6"] {
+  .core {
+    animation: au-logo-boot 900ms ease-in-out;
+  }
+  .glyph {
+    animation: au-logo-start 900ms ease-in-out;
+  }
+  .letters > * {
+    animation: au-logo-dim 700ms ease-in-out var(--at);
+  }
+}
+@keyframes au-logo-look {
+  15%,
+  30% {
+    translate: -4px -12px;
+  }
+  45%,
+  62% {
+    translate: 21px -12px;
+    scale: 1;
+  }
+  53% {
+    translate: 21px -12px;
+    scale: 1 0.12;
+  }
+  78% {
+    translate: 0;
+    scale: 1;
+  }
+  86% {
+    scale: 1 0.12;
+  }
+  94% {
+    scale: 1;
+  }
+}
+@keyframes au-logo-breathe {
+  50% {
+    scale: 1.02 0.98;
+  }
+}
+@keyframes au-logo-hop {
+  20% {
+    scale: 1.1 0.86;
+  }
+  45% {
+    translate: 0 -12px;
+    rotate: -7deg;
+    scale: 0.95 1.06;
+  }
+  70% {
+    translate: 0 0;
+    rotate: 0deg;
+    scale: 1.08 0.9;
+  }
+}
+@keyframes au-logo-peek {
+  45% {
+    translate: 10px -24px;
+  }
+  75% {
+    translate: 0 3px;
+  }
+}
+@keyframes au-logo-bump {
+  45% {
+    translate: 0 -26px;
+  }
+}
+@keyframes au-logo-dance {
+  12%,
+  62% {
+    rotate: -9deg;
+    translate: -2px 0;
+  }
+  37%,
+  87% {
+    rotate: 9deg;
+    translate: 2px 0;
+  }
+}
+@keyframes au-logo-sway {
+  12%,
+  62% {
+    translate: -4px 0;
+  }
+  37%,
+  87% {
+    translate: 23px 0;
+  }
+}
+@keyframes au-logo-tilt {
+  12%,
+  62% {
+    rotate: -5deg;
+  }
+  37%,
+  87% {
+    rotate: 5deg;
+  }
+}
+@keyframes au-logo-lap {
+  25% {
+    translate: 0 -26px;
+  }
+  50% {
+    translate: 21px -26px;
+  }
+  75% {
+    translate: 21px 0;
+  }
+}
+@keyframes au-logo-pulse {
+  50% {
+    scale: 1.25;
+  }
+}
+@keyframes au-logo-wave {
+  35% {
+    translate: 0 -40px;
+    scale: 0.96 1.05;
+  }
+  70% {
+    translate: 0 6px;
+    scale: 1.04 0.95;
+  }
+}
+@keyframes au-logo-toss {
+  45% {
+    translate: 0 -46px;
+    scale: 1.12;
+  }
+  75% {
+    translate: 0 10px;
+    scale: 1.1 0.85;
+  }
+}
+@keyframes au-logo-boot {
+  25%,
+  45% {
+    scale: 0;
+  }
+  70% {
+    scale: 1.35;
+  }
+  85% {
+    scale: 0.92;
+  }
+}
+@keyframes au-logo-start {
+  35% {
+    scale: 0.95;
+  }
+  70% {
+    scale: 1.07;
+  }
+}
+@keyframes au-logo-dim {
+  30% {
+    opacity: 0.25;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .au-living-logo.au-living-logo :is(.glyph, .core, .dot, .letters > *) {
+    animation: none;
+  }
+}
+
+/* The space that the brand guide asks for around the logo. */
+.au-logo {
+  display: inline-flex;
+  padding-block: 0.25rem;
+}
+.au-logo img {
+  height: auto;
+  max-width: none;
+}
+
+/* The docs header: a badge after the logo, then the menu of the other pages. */
+.au-docs-badge {
+  margin-inline-start: 0.625rem;
+  padding: 0.25rem 0.5625rem;
+  border-radius: 0.375rem;
+  background: var(--color-fd-primary);
+  color: var(--color-fd-primary-foreground);
+  font: 600 0.8125rem / 1.25 var(--font-display);
+}
+.au-docs-badge:hover {
+  background: color-mix(in oklab, var(--color-fd-primary) 88%, var(--color-fd-foreground));
+}
+.au-docs-nav {
+  display: none;
+  gap: 0.25rem;
+  margin-inline: 1.25rem 1rem;
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+@media (min-width: 64rem) {
+  .au-docs-badge {
+    display: none;
+  }
+  .au-docs-nav {
+    display: flex;
+    align-items: center;
+  }
+  /* The window of the menu is above the sidebar and the contents of the page. */
+  #nd-subnav {
+    z-index: 30;
+  }
+  /* Here the sidebar has its place, and needs no button. One that is closed, as by Ctrl B or before
+     the window grew, keeps the button that opens it. */
+  #nd-subnav [aria-controls="nd-sidebar"][data-collapsed="false"] {
+    display: none;
+  }
+}
+/* The menu needs a wide window. Below that, it is in the menu behind the arrow. */
+@media (max-width: 63.99rem) {
+  #nd-nav nav > ul {
+    display: none;
+  }
+  #nd-nav .sm\:flex-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  #nd-nav .sm\:hidden {
+    display: inline-flex;
+  }
+  /* Micro OS, and its parts below it. */
+  #nd-nav .sm\:hidden:has(> p) {
+    margin-bottom: 0;
+    > p {
+      margin: 0;
+      padding-block: 0.375rem;
+      color: inherit;
+      font-size: 1rem;
+    }
+    > a {
+      padding-inline-start: 0.875rem;
+      border-inline-start: 1px solid var(--color-fd-border);
+      color: var(--color-fd-muted-foreground);
+    }
+    > a[data-active="true"] {
+      color: var(--color-fd-primary);
+    }
+  }
+}
+@media (min-width: 64rem) and (max-width: 79.99rem) {
+  .au-docs-nav {
+    gap: 0;
+    margin-inline-start: 0.75rem;
+  }
+  #nd-nav nav > ul {
+    gap: 0;
+    padding-inline: 1rem 0.5rem;
+  }
+}
+/* There the search of the docs is only its icon. */
+@media (min-width: 48rem) and (max-width: 79.99rem) {
+  #nd-subnav > [data-header-body] > div {
+    flex: none;
+  }
+  #nd-subnav > [data-header-body] > [data-search-full] {
+    width: 2.25rem;
+    margin-inline-start: auto;
+    overflow: hidden;
+    color: transparent;
+  }
+  #nd-subnav [data-search-full] > svg {
+    flex: none;
+    color: var(--color-fd-muted-foreground);
+  }
+  #nd-subnav [data-search-full] > div {
+    display: none;
+  }
+}
+/* The entries of both headers. The ground below the open one is the marker of the row. */
+:is(.au-docs-nav > a, #nd-nav nav > ul:first-of-type > li > a) {
+  padding: 0.375rem 0.75rem;
+  border-radius: var(--auris-radius-control);
+  color: var(--color-fd-muted-foreground);
+  transition: color 150ms;
+}
+:is(.au-docs-nav > a, #nd-nav nav > ul:first-of-type > li > a):hover {
+  color: var(--color-fd-foreground);
+}
+.au-docs-nav > a[aria-current],
+#nd-nav nav > ul:first-of-type > li > a[data-active="true"] {
+  color: var(--color-fd-foreground);
+  font-weight: 500;
+}
+:is(.au-docs-nav a, .au-docs-badge):focus-visible {
+  outline: 2px solid var(--color-fd-ring);
+  outline-offset: 2px;
+}
+
+/* Beside a name in the menu, on every screen. */
+.au-chip.au-nav-chip {
+  display: inline-block;
+  margin-inline-start: 0.25rem;
+  padding: 0.0625rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.6875rem;
+  vertical-align: 0.0625rem;
+}
+
+/* Micro OS in the header, with the window of its parts. The open name is a tab of that window. */
+.au-menu {
+  --ground: var(--color-fd-popover);
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: var(--au-header);
+  font-size: 0.875rem;
+}
+.au-menu-tab {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  height: 100%;
+}
+.au-menu-tab::before {
+  content: "";
+  position: absolute;
+  inset: 0.5rem 0 -1px;
+  border: 1px solid var(--color-fd-border);
+  border-bottom: 0;
+  border-radius: 0.625rem 0.625rem 0 0;
+  background: var(--ground);
+  opacity: 0;
+  transition: opacity 160ms;
+}
+.au-menu[data-open] .au-menu-tab::before {
+  opacity: 1;
+}
+.au-menu-tab > * {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 2.25rem;
+  color: var(--color-fd-muted-foreground);
+  transition: color 150ms;
+}
+/* On one line with the other entries, which the header outside the docs centres by half a pixel less. */
+li.au-menu .au-menu-tab > * {
+  margin-top: -1px;
+}
+.au-menu-tab > a {
+  padding-inline-start: 0.75rem;
+}
+.au-menu-tab > button {
+  padding-inline: 0.3125rem 0.625rem;
+}
+.au-menu-tab svg {
+  width: 0.875rem;
+  height: 0.875rem;
+  transition: rotate 220ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.au-menu[data-open] .au-menu-tab svg {
+  rotate: 180deg;
+}
+:is(.au-menu-tab:hover, .au-menu[data-open] .au-menu-tab) > * {
+  color: var(--color-fd-foreground);
+}
+.au-menu .au-menu-tab > a[aria-current] {
+  color: var(--color-fd-foreground);
+  font-weight: 500;
+}
+.au-menu-window {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  width: 44.5rem;
+  overflow: hidden;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 0 0.75rem 0.75rem 0.75rem;
+  background: var(--ground);
+  box-shadow: 0 1.5rem 3rem -1rem rgb(0 0 0 / 0.35);
+  white-space: normal;
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(-0.375rem) scale(0.975);
+  transform-origin: 3rem 0;
+  transition: opacity 160ms, transform 160ms ease-in, visibility 0s 160ms;
+}
+.au-menu[data-open] .au-menu-window {
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+  transition: opacity 160ms, transform 260ms cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s;
+}
+.au-menu-groups {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+  padding: 1rem 0.75rem 0.75rem;
+}
+.au-menu-groups h2 {
+  padding: 0 0.75rem 0.375rem;
+  color: var(--color-fd-muted-foreground);
+  font: 500 0.8125rem var(--font-sans);
+}
+.au-menu-window li a {
+  display: flex;
+  gap: 0.875rem;
+  padding: 0.75rem;
+  border-radius: 0.5rem;
+  white-space: normal;
+}
+.au-menu-mark {
+  flex: none;
+  width: 2.25rem;
+}
+.au-menu-window strong {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 1.375rem;
+  color: var(--color-fd-foreground);
+  font-weight: 600;
+}
+.au-menu-window a[aria-current] strong {
+  color: var(--color-fd-primary);
+}
+.au-menu-window .au-chip {
+  padding-block: 0.0625rem;
+  border-radius: 999px;
+  font-size: 0.6875rem;
+}
+.au-menu-window small {
+  display: block;
+  margin-top: 0.125rem;
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+.au-menu-window .au-menu-all {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.875rem 1.5rem;
+  border-top: 1px solid var(--color-fd-border);
+  background: color-mix(in oklab, var(--color-fd-muted) 60%, var(--ground));
+  color: var(--color-fd-primary);
+  font-weight: 500;
+}
+.au-menu-all svg {
+  width: 0.875rem;
+  height: 0.875rem;
+  transition: translate 180ms;
+}
+.au-menu-all:hover svg {
+  translate: 0.1875rem;
+}
+/* The entries follow the window, one after the other. */
+.au-menu[data-open] .au-menu-window li {
+  animation: au-menu-in 320ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+.au-menu[data-open] .au-menu-window li:nth-child(1) {
+  animation-delay: 30ms;
+}
+.au-menu[data-open] .au-menu-window li:nth-child(2) {
+  animation-delay: 65ms;
+}
+.au-menu[data-open] .au-menu-window li:nth-child(3) {
+  animation-delay: 100ms;
+}
+@keyframes au-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-0.375rem);
+  }
+}
+.au-menu :is(a, button):focus-visible {
+  outline: 2px solid var(--color-fd-ring);
+  outline-offset: -2px;
+  border-radius: 0.5rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  .au-menu :is(*, *::before),
+  .au-menu[data-open] .au-menu-window li {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* The head of a page in the docs: title and text, and what to do with the page beside them. */
+.au-page-head {
+  display: grid;
+  gap: 0.75rem 1.5rem;
+}
+.au-copy-page {
+  display: flex;
+  justify-self: start;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-control);
+  background: var(--color-fd-card);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+@media (min-width: 40rem) {
+  .au-page-head {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
+  .au-page-head > p {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+.au-copy-page > button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 2.125rem;
+  padding-inline: 0.75rem;
+  border-radius: calc(var(--auris-radius-control) - 1px) 0 0 calc(var(--auris-radius-control) - 1px);
+  color: var(--color-fd-muted-foreground);
+  transition: color 150ms, background-color 150ms;
+}
+.au-copy-page > button + button {
+  padding-inline: 0.5rem;
+  border-inline-start: 1px solid var(--color-fd-border);
+  border-radius: 0 calc(var(--auris-radius-control) - 1px) calc(var(--auris-radius-control) - 1px) 0;
+}
+.au-copy-page > button:is(:hover, [data-state="open"], [data-popup-open]) {
+  background: var(--color-fd-accent);
+  color: var(--color-fd-foreground);
+}
+:is(.au-copy-page > button, .au-ask-ai) svg {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+.au-copy-page > button + button svg {
+  transition: rotate 180ms;
+}
+.au-copy-page > button:is([data-state="open"], [data-popup-open]) svg {
+  rotate: 180deg;
+}
+.au-tools {
+  display: grid;
+  width: 19rem;
+  max-width: calc(100vw - 2rem);
+  max-height: min(32rem, 75dvh);
+  padding: 0.375rem;
+  overflow-y: auto;
+}
+.au-tools > :is(a, button) {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem;
+  border-radius: 0.5rem;
+  text-align: start;
+  transition: background-color 150ms;
+}
+.au-tools > :is(a, button):hover {
+  background: var(--color-fd-accent);
+}
+.au-tools > hr {
+  margin: 0.375rem 0.5rem;
+  border-color: var(--color-fd-border);
+}
+.au-tools-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 0.375rem;
+  background: var(--color-fd-background);
+}
+.au-tools-icon svg {
+  width: 1rem;
+  height: 1rem;
+}
+.au-tools strong {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+.au-tools strong svg {
+  width: 0.75rem;
+  height: 0.75rem;
+  color: var(--color-fd-muted-foreground);
+}
+.au-tools small {
+  display: block;
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+.au-ask-ai {
+  position: fixed;
+  right: max(1rem, env(safe-area-inset-right));
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 2.5rem;
+  padding-inline: 0.875rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: var(--auris-radius-control);
+  background: var(--color-fd-popover);
+  box-shadow: 0 0.5rem 1.5rem -0.5rem rgb(0 0 0 / 0.35);
+  font-size: 0.875rem;
+  font-weight: 500;
+  transition: border-color 150ms;
+}
+.au-ask-ai:is(:hover, [data-state="open"], [data-popup-open]) {
+  border-color: var(--color-fd-primary);
+}
+.au-ask-ai svg {
+  color: var(--color-fd-primary);
+}
+:is(.au-copy-page > button, .au-tools > :is(a, button), .au-ask-ai):focus-visible {
+  outline: 2px solid var(--color-fd-ring);
+  outline-offset: -2px;
+}
+
+/* The version in the footer. One that is not out yet has a dashed border. */
+.au-version {
+  padding: 0.1875rem 0.5rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 0.375rem;
+  color: var(--color-fd-muted-foreground);
+  font: 500 0.75rem / 1.25 var(--font-mono);
+  white-space: nowrap;
+  transition: border-color 150ms, color 150ms;
+}
+.au-version[data-next] {
+  border-style: dashed;
+}
+.au-version:hover {
+  border-color: var(--color-fd-primary);
+  color: var(--color-fd-primary);
+}
+
+/* The version menu in the sidebar, in the form of the module menu above it. */
+.au-versions {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 0.5rem;
+  background: color-mix(in oklab, var(--color-fd-secondary) 50%, transparent);
+  font: 500 0.8125rem / 1.25 var(--font-mono);
+  text-align: start;
+  transition: background-color 150ms;
+}
+.au-versions:is(:hover, [data-state="open"], [data-popup-open]) {
+  background: var(--color-fd-accent);
+}
+.au-versions > svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  color: var(--color-fd-muted-foreground);
+}
+.au-versions-list {
+  display: grid;
+  gap: 0.125rem;
+  min-width: 14rem;
+  max-height: min(24rem, 70dvh);
+  padding: 0.25rem;
+  overflow-y: auto;
+}
+.au-versions-list > a {
+  display: grid;
+  gap: 0.125rem;
+  padding: 0.4375rem 0.5rem;
+  border-radius: 0.375rem;
+  font-size: 0.8125rem;
+}
+.au-versions-list > a:hover {
+  background: var(--color-fd-accent);
+}
+.au-versions-list > a > span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font: 500 0.8125rem / 1.25 var(--font-mono);
+}
+.au-versions-list small {
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.75rem;
+}
+.au-versions-list hr {
+  margin-block: 0.25rem;
+  border-color: var(--color-fd-border);
+}
+:is(.au-version, .au-versions, .au-versions-list > a):focus-visible {
+  outline: 2px solid var(--color-fd-ring);
+  outline-offset: 2px;
+}
+
+/* The controls of the header have the corners of everything else. */
+:is(#nd-nav, #nd-subnav) [data-search-full] {
+  height: 2.125rem;
+  border-radius: var(--auris-radius-control);
+}
+.au-theme {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.125rem;
+  height: 2.125rem;
+  border-radius: var(--auris-radius-control);
+  color: var(--color-fd-muted-foreground);
+  transition: color 150ms, background-color 150ms;
+}
+.au-theme:hover {
+  background: var(--color-fd-accent);
+  color: var(--color-fd-accent-foreground);
+}
+.au-theme svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+/* Fumadocs draws every link of this kind as a square for an icon. */
+a:has(> .au-install-link) {
+  width: auto;
+  height: 2.125rem;
+  margin-inline: 0.25rem 0;
+  padding: 0 0.875rem;
+  border-radius: var(--auris-radius-control);
+  background: var(--color-fd-primary);
+  color: var(--color-fd-primary-foreground);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+a:has(> .au-install-link):hover {
+  background: color-mix(in oklab, var(--color-fd-primary) 88%, var(--color-fd-foreground));
+  color: var(--color-fd-primary-foreground);
+}
+:is(.au-theme, a:has(> .au-install-link)):focus-visible {
+  outline: 2px solid var(--color-fd-ring);
+  outline-offset: 2px;
+}
+
+/* The menu of the site in the docs on a narrow screen. It comes out of the header, and has the
+   rows and sizes of the one that Fumadocs has outside the docs. */
+.au-site-button {
+  align-self: center;
+  color: var(--color-fd-foreground);
+}
+.au-site-button svg {
+  width: 1.375rem;
+  height: 1.375rem;
+  transition: transform 300ms;
+}
+.au-site-button:is([data-state="open"], [data-popup-open]) {
+  background: color-mix(in oklab, var(--color-fd-accent) 50%, transparent);
+}
+.au-site-button:is([data-state="open"], [data-popup-open]) svg {
+  transform: rotate(180deg);
+}
+.au-site-menu {
+  width: 100vw;
+  max-width: none;
+  padding: 1rem;
+  border-width: 0 0 1px;
+  border-radius: 0 0 1rem 1rem;
+  background: color-mix(in oklab, var(--color-fd-background) 80%, transparent);
+  font-size: 1rem;
+}
+.au-site-menu nav,
+.au-site-menu nav > div {
+  display: grid;
+}
+.au-site-menu nav a {
+  padding-block: 0.375rem;
+  transition: color 150ms;
+}
+.au-site-menu nav > div > a {
+  padding-inline-start: 0.875rem;
+  border-inline-start: 1px solid var(--color-fd-border);
+  color: var(--color-fd-muted-foreground);
+}
+.au-site-menu nav a:hover {
+  color: var(--color-fd-muted-foreground);
+}
+.au-site-menu nav a[aria-current] {
+  color: var(--color-fd-primary);
+  font-weight: 500;
+}
+.au-site-menu footer {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin: 0.5rem 0 0 -0.4375rem;
+}
+.au-site-menu footer > a:has(> .au-install-link) {
+  display: flex;
+  align-items: center;
+}
+.au-site-menu footer > button {
+  margin-inline-start: auto;
+}
+/* On a phone the header has no room for the theme. It has two of the button, one for each search. */
+@media (max-width: 47.99rem) {
+  [data-search-full] + .au-site-button {
+    display: none;
+  }
+}
+@media (min-width: 48rem) {
+  /* The edge of the header there. */
+  .au-site-menu {
+    padding-inline: 1.5rem;
+  }
+  .au-site-menu footer > button {
+    display: none;
+  }
+}
+@media (min-width: 64rem) {
+  .au-site-button {
+    display: none;
+  }
+}
+.au-site-menu nav a:focus-visible {
+  border-radius: 0.25rem;
+  outline: 2px solid var(--color-fd-ring);
+}
+/* The drawer is only the pages. The theme is in the menu of the site. */
+#nd-sidebar-mobile > div:has(> .au-theme):not(:first-child),
+#nd-sidebar [aria-controls="nd-sidebar-mobile"] {
+  display: none;
+}
+
+/* Beside the drawer, on the page behind it, which closes it too. The drawer leaves 15% of the width,
+   and the button is in the middle of that, 3rem wide at least on a phone of 320 pixels. */
+#nd-sidebar-mobile [aria-controls="nd-sidebar-mobile"] {
+  position: absolute;
+  inset-block-start: 1rem;
+  inset-inline-end: 100%;
+  width: 2.5rem;
+  height: 2.5rem;
+  margin-inline-end: clamp(0.25rem, 7.5vw - 1.25rem, 0.75rem);
+  border: 1px solid var(--color-fd-border);
+  background: var(--color-fd-background);
+  color: var(--color-fd-foreground);
+}
+#nd-sidebar-mobile [aria-controls="nd-sidebar-mobile"]:hover {
+  background: var(--color-fd-accent);
+}
+/* Else it stays at the edge of the window until the drawer is gone. */
+#nd-sidebar-mobile[data-state="closed"] [aria-controls="nd-sidebar-mobile"] {
+  opacity: 0;
+}
+
+/* The same order in the docs as elsewhere: theme, GitHub, Install. */
+@media (min-width: 48rem) {
+  #nd-subnav > [data-header-body] > div:last-child > div:last-child {
+    display: contents;
+  }
+  #nd-subnav .au-theme:not(.au-site-button) {
+    order: -1;
+  }
+}
+:is(#nd-nav, #nd-subnav) a[href^="https://github.com"]:not(:hover) {
+  color: var(--color-fd-muted-foreground);
+}
+
+/* One slim header for the whole site. */
+:root {
+  --au-header: 3.25rem;
+  --au-tabs: 2.75rem;
+}
+#nd-notebook-layout:has(> #nd-subnav) {
+  --fd-header-height: var(--au-header);
+}
+#nd-notebook-layout:has(> #nd-subnav > [data-header-tabs]) {
+  --fd-header-height: calc(var(--au-header) + var(--au-tabs) + 1px);
+}
+/* The line between the two rows goes from edge to edge, as the one below them. */
+#nd-subnav:has(> [data-header-tabs])::before {
+  content: "";
+  position: absolute;
+  inset: var(--au-header) 0 auto;
+  height: 1px;
+  background: var(--color-fd-border);
+}
+/* The sidebar has an edge, for as long as it is open. */
+#nd-sidebar[data-collapsed="false"] {
+  border-inline-end: 1px solid var(--color-fd-border);
+}
+#nd-subnav > [data-header-body],
+#nd-nav,
+#nd-nav nav {
+  height: var(--au-header);
+}
+/* At the top of a page outside the docs, the header is only its content, and what is behind it
+   starts at the edge of the window. The ground and the line come with the first scroll. */
+#nd-nav nav > ul > li > a {
+  white-space: nowrap;
+}
+#nd-nav > div {
+  transition: background-color 250ms, border-color 250ms;
+}
+#nd-nav > div:not(.bg-fd-background\/80) {
+  border-color: transparent;
+  backdrop-filter: none;
+}
+.au-product,
+.au-board {
+  margin-top: calc(-1 * var(--au-header));
+}
+
+#nd-home-layout {
+  --fd-layout-width: 80rem;
+}
+#nd-home-layout #nd-nav nav {
+  padding-inline: 1.25rem;
+  white-space: nowrap;
+}

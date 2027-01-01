@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { columns, play, threads, wants } from '../inheritance';
+import { columns, play, threads, wants } from '@/lib/inheritance';
 
 const width = 480 / columns;
 

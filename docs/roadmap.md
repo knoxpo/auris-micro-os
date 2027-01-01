@@ -7,18 +7,20 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 
 ## Where we are now
 
-*Updated 31 December 2026.*
+*Updated 1 January 2027.*
 
 | Phase | Items done | State |
 |---|---|---|
 | M0 Facts | 6 of 6 | Done |
 | M1 Kernel | 8 of 8 | Works on the ESP32 with only our own code. Three points to leave the phase: K-02 is partly done |
 | M2 Radio contract | 6 of 6 | Done, and in `main`. An iPhone paired with the ESP32, and stayed connected for an hour. The `auris` package can use it with the feature `bluetooth`, and an iPhone has [paired with that twice](../benchmarks/bluetooth-iphone-7647d94.txt). In [a longer run](../benchmarks/bluetooth-iphone-7a1b427.txt) a connection was lost after 51 minutes. The cause is not known |
-| M3 Boards and SDK | 6 of 11 | The `auris` package and `hello`. Every build reports its size, memory and contents. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
+| M3 Boards and SDK | 7 of 11 | The `auris` package and `hello`. Every build reports its size, memory and contents. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
 | M4 Auris OTA core | 9 of 13 | The flash driver, the supervisor, the update, the settings store, diagnostics, the tests of power cuts, and recovery with U-04 are done. The signature check, and O0 to O2 with O5 are partly done. All of it is in `main`. Signed updates over the cable work on the ESP32, also after 13 real power cuts. Signed start works on the ESP32, and secure boot needs a second board |
 | M5 Packages and power | 10 of 19 | `auris build` checks what a package says about itself, and drivers can be in C, which works on the ESP32. A shell on the device works on the ESP32, also in a release, where each command is signed. Pins, settings and files are still missing there. The power service is partly done. UART, SPI, PWM, pulse capture and 1-Wire are done. They pass their tests on the ESP32, alone and all at once, with I2C beside them, but no real device was ever connected. Deep sleep, light sleep, schedules and the time of day work on the ESP32. A press of the BOOT button woke it from light sleep, tried once. Nobody has measured the current there |
-| M6 Connect | none | Started. On a computer and in the emulator, simulated phones pair with the label code, come back with their key, and talk in sealed messages. On the ESP32, that ran with a simulated phone and without the radio. An iPhone with a test app has [paired with it over Bluetooth](../benchmarks/connect-iphone-a824060a.txt), and came back after 200 breaks and [from out of reach](../benchmarks/connect-iphone-37b3d6fb.txt). There is no app for a product, and no outside expert has reviewed it |
+| M6 Connect | 1 of 9 | Started. On a computer and in the emulator, simulated phones pair with the label code, come back with their key, and talk in sealed messages. On the ESP32, that ran with a simulated phone and without the radio. An iPhone with a test app has [paired with it over Bluetooth](../benchmarks/connect-iphone-a824060a.txt), and came back after 200 breaks and [from out of reach](../benchmarks/connect-iphone-37b3d6fb.txt). There is no app for a product, and no outside expert has reviewed it |
 | M7 to M10 | none | Not started |
+| AR Application runtime | none | Not started. It comes after M7 and before v0.1 |
+| MP Micro Plus and Edge, AE Application ecosystem | none | Not started. After v0.1 |
 | Nano and Lite | 5 of 6 | Both run on the ESP32, with settings in both, and signed updates over the cable in Lite. The decision about a preview is open |
 
 **Next: M4**, updates over serial. The 24-hour run of K-02 and the real parts of H-01 come later.
@@ -435,7 +437,7 @@ the same work as an item from the PRD, the two are joined then.
   The [proposal](../proposals/connect-protocol.md) has the UUIDs, frames, messages, encoding, schema, sync, leases, limits, pairing and threats, with examples in bytes. A test compares them with the code, except those for advertising and the part of an update, which have no code yet.
   The library for the label code was tested on a computer and in the emulator. The [proposal for pairing](../proposals/connect-pairing.md) has the result and the plan, and was agreed on 28 December 2026.
   Missing: a comparison with the Auris Connect plan, which could not be read, and the security review.
-- [ ] Second core, steps 1 and 2. *Partly done. Step 1 is built, and its tests passed on a board. Its supervisor and the comparison with the reference manual are open. Step 2 has no code yet.*
+- [ ] Second core, step 1: start and stop. *Partly done. It is built, and its tests passed on a board. Its supervisor and the comparison with the reference manual are open.*
   The [proposal](../proposals/second-core.md) has the facts about the chip with their sources, two ways to compare, the costs, the tests and seven decisions. None of them is agreed yet.
   Step 1: core 1 runs [one function of the program](../apps/docs/content/docs/kernel/second-core.md), without the kernel. It stands still while flash is written, stops at a panic and a restart, and is named in the crash record. It needs the feature `second-core` of the ESP32 port. The `auris` package does not have it. A program without it stays the same to the byte.
   Tests: `second-core-test` passes on the board, and in the emulator without the three checks that it cannot do. `scripts/check.sh` builds six mistakes that must not compile, and a model on the computer tries all orders in which the cores can stop for flash.
@@ -443,8 +445,8 @@ the same work as an item from the PRD, the two are joined then.
   The repair of the chip's fault 3.15 is built. It costs 0.07 % of each core. The fault never came on the board, also without the repair, so no test shows that the repair works.
   A long calculation, such as the check of a label code, takes 242 ms on core 1, and core 0 keeps all of its time.
   Missing in step 1: a comparison of the registers with the reference manual, the supervisor for core 1, and a board with chip revision 3.0. Not tried: a phone that is connected while core 1 is busy.
-  Step 2: threads with a fixed core, by the feature `second-core` and `core = 1` at the thread. Radio and flash writes stay on core 0.
-  Step 3, free movement, waits for its own stress run after v0.1.
+  Step 2 has no code yet, and belongs to [Micro Plus](#mp-micro-plus-and-edge): threads with a fixed core, by the feature `second-core` and `core = 1` at the thread. Radio and flash writes stay on core 0.
+  Step 3, free movement, belongs there too, and waits for its own stress run.
 - [ ] **C1 to C4** Native Bluetooth API, device identity and ownership, Auris Device Protocol with Rust and Dart code from one schema, and state sync with control leases. *C1 is built without private addresses, known phones that had subscribed to Service Changed are told about a new layout (tested with simulated phones only), and C3 and C4 without an app. C3 goes over Bluetooth on the computer.*
   Built for C1: the feature `bluetooth` of the `auris` package, off by default, with `#[bluetooth::device]` and `#[bluetooth::service]`, as in the [proposal](../proposals/bluetooth-api.md). A program advertises under a name, offers values, sends and receives them, and says when a phone may pair. `auris build` knows the feature. The `bluetooth` example is written with it, and is [2,144 bytes smaller](../benchmarks/bluetooth-api-564c289a34a7.txt).
   Tests: a device and two phones, all with the real Bluetooth host and without a radio, on the computer and in the emulator. The test on the computer also has bad messages from a phone, with every kind of message about values in many lengths, and a program that is too slow. A project outside the repository builds with only this feature. The [answers](../proposals/connect-protocol.md#what-c1-has-to-find-out-first) say how pairing is refused, and what is known about private addresses and two connections.
@@ -486,6 +488,26 @@ the same work as an item from the PRD, the two are joined then.
 - [ ] **U-02** 20 power cuts at each of the 11 points. The device always starts a valid image
 - [ ] **U-03** A 704 KiB image transfers in under 4 minutes
 
+### AR Application runtime
+
+Between M7 and M8, so it is a part of v0.1. Agreed on 1 January 2027, in the
+[proposal](../proposals/applications-and-profiles.md). An application is installed, replaced and removed
+without a new firmware. Applications inside the firmware stay possible.
+
+- [ ] **AR-01** Measure and decide: a separate program runs on the ESP32, from flash and from RAM
+- [ ] **AR-02** Interface between applications and the system, version 1
+- [ ] **AR-03** SDK for applications, with `auris app create` and `auris app build`
+- [ ] **AR-04** Package for an application, with its description and signature
+- [ ] **AR-05** Flash layout with a place for applications: Micro with 4 MB
+- [ ] **AR-06** Loader: start and stop one application
+- [ ] **AR-07** Application manager: install, replace, remove and start by itself
+- [ ] **AR-08** Checks before an application is installed and started
+- [ ] **AR-09** Permissions of an application, and one owner for each pin and bus
+- [ ] **AR-10** Several applications at once
+- [ ] **AR-11** Commands for applications, in `auris` and in the device shell
+- [ ] **AR-12** Gate A-01: a power cut at any point of install, replace and remove leaves a working device, and wrong packages are refused
+- [ ] **AR-13** Gate A-02: three applications run for 24 hours. One is replaced, and one that crashes does not stop the others
+
 ### M8 Release v0.1
 
 - [ ] Pump bench
@@ -525,6 +547,32 @@ After v0.1. It needs Wi-Fi from M9.
 
 These are O6 to O10.
 
+## MP Micro Plus and Edge
+
+After v0.1. Micro Plus and Edge need two cores, or one that is fast enough and has enough memory. The
+[rule](../proposals/applications-and-profiles.md#which-chip-gets-which-profile) was agreed on 1 January 2027.
+
+- [ ] Plan for Micro Plus and Edge, with the limits for speed and RAM
+- [ ] **MP-01** `auris new`, `auris build` and the start refuse a profile that the chip cannot have
+- [ ] Second core, step 2: threads with a fixed core
+- [ ] Threads that move between the cores
+- [ ] **MP-02** Micro Plus runs on the ESP32
+- [ ] **MP-03** Choose the core of an installed application
+
+## AE Application ecosystem
+
+After v0.1, and after Micro Plus.
+
+- [ ] **AE-01** Messages between applications, and services
+- [ ] **AE-02** Update one application over Bluetooth, with a trial and the way back
+- [ ] **AE-03** Applications on the ESP32-C6
+- [ ] **AE-04** Memory protection for applications on the ESP32-C6
+- [ ] **AE-05** Plan for a sandbox
+- [ ] **AE-06** Presets, with three reference applications
+- [ ] **AE-07** Applications in Lite
+- [ ] **AE-08** Find a fault in an installed application
+- [ ] Registry for applications, presets and board files
+
 ## Nano and Lite, beside Micro
 
 Not in the PRD for v0.1. Agreed on 27 December 2026, with the steps of the
@@ -547,5 +595,4 @@ Not in the PRD for v0.1. Agreed on 27 December 2026, with the steps of the
 
 ## After v0.1
 
-M9 and M10 above. Each of these gets a PRD of its own: a RISC-V board, a public registry, free thread movement,
-a mobile SDK, and the profiles Micro Plus and Edge.
+MP and AE above, and then M9 and M10. Each of these gets a PRD of its own: a RISC-V board and a mobile SDK.
