@@ -16,7 +16,7 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 ## 0.1.0-preview.2
 
-Not released yet, unless it is on the [releases page](https://github.com/knoxpo/auris-micro-os/releases). The commands below work once it is there.
+Released 1 January 2027.
 
 ### Install
 
@@ -131,7 +131,7 @@ Then `auris setup` gets the compiler for the ESP32, and `auris new` creates a pr
 
 ### Known limits
 
-- This is the first version that is released. What is listed at [0.1.0-preview.1](CHANGELOG.md), which never came out, is part of it too.
+- What is listed at [0.1.0-preview.1](CHANGELOG.md) is part of this version too.
 - Your own project cannot use Bluetooth yet. The `auris` package has none.
 - There is no Wi-Fi, and no update by radio.
 - Only one board has been used: an ESP32 DevKit V1 with chip revision 3.1, connected to a Mac.
@@ -142,7 +142,9 @@ Then `auris setup` gets the compiler for the ESP32, and `auris new` creates a pr
 
 ## 0.1.0-preview.1
 
-Never released.
+Released 1 January 2027.
+
+It was built on 28 December 2026, and is not on npm. Take the newest version instead.
 
 The first preview of Auris Micro OS, a small real-time operating system in Rust for the ESP32. Names, commands and file formats may change in the next version, without a way to convert a project. The [roadmap](docs/roadmap.md) says how each part was tested.
 

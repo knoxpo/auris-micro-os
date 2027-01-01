@@ -5,7 +5,7 @@ A release is two commands and a few clicks. The system and the `auris` command s
 
 | Place | What | Public after |
 |---|---|---|
-| Release page of GitHub | The programs and the installers | You publish the draft |
+| Release page of GitHub | The programs and the installers | You approve the job `publish` |
 | npmjs.com | `@auris-os/auris`, and a package for each of four systems | You approve them there |
 | GitHub Packages | The same five as `@knoxpo/auris…` | You approve the job `github-packages` |
 | crates.io | [35 crates](#which-crates) | You approve the job `crates` |
@@ -17,7 +17,10 @@ scripts/release.sh publish                   # after the merge: the tag, and the
 
 Both start from a clean, newest `main`. They check everything, show what they will do, and ask before
 they change anything. If one stops halfway, start it again: it goes on from there. They never merge,
-approve, publish a draft, handle a token, or delete a branch or a tag.
+approve, handle a token, or delete a branch or a tag. Your approval of the job `publish` makes
+the release public.
+
+A tag or a release that is out stays for good, also of an old preview. Each version gets its own.
 
 ## The change log
 
@@ -34,7 +37,8 @@ approve, publish a draft, handle a token, or delete a branch or a tag.
   the file exists. On the release page it becomes a full link.
 - A version has no date until it is out. The date comes from GitHub, when `publish` runs again after the
   release. If that is forgotten, the next `prepare` does it. A version that was given up gets the line
-  `Never released.`, and loses the commands for installing.
+  `Never released.`, and loses the commands for installing. Decide that before the next version: release
+  the old one first if it should be in the list.
 
 The documentation site shows the change log as a page. It changes only with
 `cd apps/docs && bun run publish-site`.
@@ -68,17 +72,18 @@ The documentation site shows the change log as a page. It changes only with
    [Release](../.github/workflows/release.yml) on it, and prints the address of the run. The workflow
    builds and tests everything, and then waits for you. Pushing a tag alone starts nothing.
 4. **Allow the job `publish`.** Open the run, [*Review deployments*](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/review-deployments),
-   `release`, *Approve and deploy*. It makes a draft on GitHub, and *stages* the packages on npm. From
-   then on, the names of the packages are public on npm, with an empty version `0.0.0-stage`. The
-   programs are not.
-5. **Read the draft**, on the [releases page](https://github.com/knoxpo/auris-micro-os/releases), and
-   publish it. A preview has to keep the mark *Set as a pre-release*, or it becomes the latest release.
-   `publish` looks at the mark too, each time it runs.
+   `release`, *Approve and deploy*. This is your yes: the release is public on GitHub at once, with all
+   its files. So read its text before, in the job `assemble` or in the change log. The job also *stages*
+   the packages on npm. From then on, their names are public there, with an empty version `0.0.0-stage`.
+   The programs are not.
+5. **Look at the release**, on the [releases page](https://github.com/knoxpo/auris-micro-os/releases).
+   A preview has to keep the mark *Set as a pre-release*, or it becomes the latest release. `publish`
+   looks at the mark too, each time it runs.
 6. **Approve on npm.** On npmjs.com, *Staged Packages* in your account: five packages, each with the tag
    `preview`, or `latest` for a normal release. `@auris-os/auris` comes last, because it needs the
    others. For the first preview, [look at the tags](#the-first-preview-on-npm) in between.
 7. **Allow `github-packages`**, in the same run and in the same way. It publishes at once. GitHub asks for
-   it as soon as `publish` is done, so leave it until the draft is public.
+   it as soon as `publish` is done, so leave it until the release is public.
 8. **Allow `crates`**, which comes after that. It publishes at once too, and **a version on crates.io can
    never be replaced or deleted**. Before the first upload, it checks all crates and compares what is
    there already.
@@ -128,8 +133,8 @@ gh workflow run release.yml --repo knoxpo/auris-micro-os --ref main
 
 ## Once, before the first release
 
-The two commands were tested with stand-ins for GitHub, before the first real release. 0.1.0-preview.1
-was prepared by hand and never released, so the first release is 0.1.0-preview.2.
+0.1.0-preview.1 and 0.1.0-preview.2 both came out on 1 January 2027. The first has the files that the
+workflow built and tested on 28 December 2026, was released by hand, and is not on npm.
 
 1. **npm account and organisation.** On npmjs.com, turn on two-factor authentication in your account.
    The packages belong to the organisation `auris-os`, which exists. Open it there, and check that your
@@ -208,7 +213,7 @@ Even for a public package, GitHub asks for a token to install it, so npmjs.com s
 ## If something goes wrong
 
 - **A job failed.** `scripts/release.sh publish` offers to start the failed jobs again, with the same
-  files. It does so also when the release is public already, because npm comes after the draft. After
+  files. It does so also when the release is public already, because npm comes after it. After
   30 days it starts the whole workflow again. If the token has expired by then, store a new one first.
 - **The job `publish` ran twice.** It fills a draft that is there already, leaves a public release as it is,
   and skips packages that npm has or that wait there. If npm refuses one, it goes on with the others and
@@ -227,6 +232,8 @@ command the script explains itself. `scripts/check.sh` tests all this without a 
 ## Later
 
 Once the packages exist, npm can trust the workflow itself, [without a token](https://docs.npmjs.com/trusted-publishers).
+If it is also allowed to use `npm publish`, and not only `npm stage publish`, the approval on GitHub
+brings out the packages too, and steps 2, 6 and 7 are no longer needed.
 Set that up for each of the five packages, with the workflow `release.yml` and the environment
 `release`, not more than 2 days before the next release, because it expires otherwise. This has not
 been tried.

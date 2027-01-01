@@ -1,7 +1,7 @@
 # Builds the `auris` command for every system and tests the installers, without publishing.
-# With `publish` on a version tag, it then makes a draft release and hands the packages to npm. Both
-# stay hidden until a person publishes the draft and approves the packages on npm. The last two jobs
-# publish on GitHub Packages and crates.io. Each waits for its own approval, and then publishes at once.
+# With `publish` on a version tag, three jobs then wait, each for its own approval. The first makes the
+# release public on GitHub and hands the packages to npm, where they wait until a person approves them.
+# The other two publish on GitHub Packages and on crates.io, at once.
 # Only starts by hand. It is not CI. The button on GitHub appears once this file is on main.
 # `scripts/release.sh publish` starts it on the tag. How a release is made: docs/releasing.md
 name: Release
@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Make the release, after your approval of each step. Only works on a version tag
+        description: After your approval of each step, make the release public and publish the packages. Only works on a version tag
         type: boolean
         default: false
 permissions:
@@ -124,7 +124,7 @@ jobs:
     environment: release
     concurrency: release
     permissions:
-      contents: write # the draft release
+      contents: write # the release
       id-token: write # shows on npm which workflow built the packages
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -145,11 +145,17 @@ jobs:
           python3 -I scripts/release.py crates | tee "$RUNNER_TEMP/crates"
           if grep "^in the way" "$RUNNER_TEMP/crates"; then exit 1; fi
           cd target/release-files/github && sha256sum --check --strict SHA256SUMS
-      # Both steps can run again: they go on with what an earlier start left behind.
+      # These steps can run again: they go on with what an earlier start left behind.
       - name: Make a draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -I scripts/release.py draft --yes
+      # The approval of this job is the yes. Nobody sees the release before it has all its files, and
+      # it comes before npm, so that it is out also if npm refuses a package.
+      - name: Make the release public
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
       # The token may only stage packages, so it cannot make anything public.
       - name: Hand the packages to npm, where they wait for approval
         env:
