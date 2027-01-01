@@ -2,8 +2,8 @@
 # Tests on the host, builds for RISC-V and the ESP32, builds a new project, adds a package from a
 # marketplace and runs it in the emulator, if that is installed, compiles the `auris` command
 # for other systems, builds from the packed crates, and tests the installers with stand-ins, side by side.
-# With names of parts, only those, one after the other: host riscv esp32 project registry hosts crates
-# installers
+# With names of parts, only those, one after the other: host riscv esp32 lite_1m lite_512k nano signing
+# own_code project driver_pages registry hosts crates installers
 # Never touches a board.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 mkdir -p target/logs
 
 host() {
-  cargo fmt --all --check &&
+  affected_is_right && cargo fmt --all --check &&
     cargo clippy --locked --all-targets --features auris-kernel/trace --target-dir target/host -- -D warnings &&
     # Goes on after a failure, so that one run shows every problem.
     cargo test --locked --no-fail-fast --features auris-kernel/trace --target-dir target/host &&
@@ -160,12 +160,19 @@ esp32() {
     /usr/bin/python3 -I scripts/bluetooth_stack.py \
       target/esp32/xtensa-esp32-none-elf/release/example-esp32-bluetooth \
       target/esp32/xtensa-esp32-none-elf/release/example-esp32-connect &&
-    small &&
-    releases &&
-    refuses_unoptimised &&
-    scripts/own_code.sh && signed_start && cut_points && for_the_emulator &&
+    refuses_unoptimised && for_the_emulator &&
     scripts/light_test.sh
 }
+lite_1m() { small lite-1m; }
+lite_512k() { small lite-512k; }
+nano() {
+  small nano &&
+    stops_for_nano ota-test "a program there cannot update itself" &&
+    stops_for_nano update-test "a program there cannot update itself" &&
+    stops_for_nano trial-test "this layout has one slot, so there is no trial"
+}
+signing() { releases && signed_start && cut_points; }
+own_code() { scripts/own_code.sh; }
 # The tests of sleep with the features that their scripts turn on. This only compiles them. Last, because it takes
 # the place of the programs without these features.
 for_the_emulator() {
@@ -180,6 +187,7 @@ for_the_emulator() {
 # more than 32 KiB, and only Nano has no room for that.
 signed_start() {
   local AURIS_PROFILE limit built=target/esp32/xtensa-esp32-none-elf/release
+  build_esp32 -p example-esp32-start-test || return
   for AURIS_PROFILE in micro lite-1m lite-512k nano; do
     export AURIS_PROFILE
     choose_layout || return
@@ -192,28 +200,22 @@ signed_start() {
       short "target/flash/$AURIS_PROFILE-signed-start/boot.bin" $limit || return
   done
 }
-# The bootloader and the tests that run on the board, in both layouts of Lite and in
-# Nano. Each has to fit. `ota-test`, `update-test` and `trial-test` need a second slot, so for Nano
-# the builds of these have to stop.
+# The bootloader and the tests that run on the board, in a layout of Lite or in Nano. Each has to fit.
+# `ota-test`, `update-test` and `trial-test` need a second slot, so for Nano the builds of these have to stop.
 small() {
-  local AURIS_PROFILE test tests out built=target/esp32/xtensa-esp32-none-elf/release
-  for AURIS_PROFILE in lite-1m lite-512k nano; do
-    export AURIS_PROFILE
-    choose_layout || return
-    # `second-core-test` turns a feature on, which is no problem here: each of these is a build of its own.
-    tests="kernel-test start-test crash-test board-test flash-test chip-test bus-test uart-test spi-test pulse-test panic-test io-test storage-test signature-test supervisor-test second-core-test shell-test log-test sleep-test light-sleep-test clock-test schedule-test"
-    [ "$AURIS_PROFILE" = nano ] || tests+=" ota-test update-test update-power trial-test"
-    for test in $tests; do
-      build_esp32 -p auris-bootloader-esp32 -p "example-esp32-$test" $layout_args &&
-        scripts/flash_file.sh "$built/auris-bootloader-esp32" "$built/example-esp32-$test" 0.0.1 \
-          "target/flash/$AURIS_PROFILE-$test" &&
-        short "target/flash/$AURIS_PROFILE-$test/boot.bin" || return
-    done
-    counts_only_for_tests || return
+  local AURIS_PROFILE=$1 test tests out built=target/esp32/xtensa-esp32-none-elf/release
+  export AURIS_PROFILE
+  choose_layout || return
+  # `second-core-test` turns a feature on, which is no problem here: each of these is a build of its own.
+  tests="kernel-test start-test crash-test board-test flash-test chip-test bus-test uart-test spi-test pulse-test panic-test io-test storage-test signature-test supervisor-test second-core-test shell-test log-test sleep-test light-sleep-test clock-test schedule-test"
+  [ "$AURIS_PROFILE" = nano ] || tests+=" ota-test update-test update-power trial-test"
+  for test in $tests; do
+    build_esp32 -p auris-bootloader-esp32 -p "example-esp32-$test" $layout_args &&
+      scripts/flash_file.sh "$built/auris-bootloader-esp32" "$built/example-esp32-$test" 0.0.1 \
+        "target/flash/$AURIS_PROFILE-$test" &&
+      short "target/flash/$AURIS_PROFILE-$test/boot.bin" || return
   done
-  stops_for_nano ota-test "a program there cannot update itself" &&
-    stops_for_nano update-test "a program there cannot update itself" &&
-    stops_for_nano trial-test "this layout has one slot, so there is no trial"
+  counts_only_for_tests
 }
 # The code that counts switches and times critical sections is only for `kernel-test`. This needs programs
 # that were built one by one, because Cargo gives all programs of one call the same features.
@@ -231,7 +233,9 @@ short() {
 }
 # Usage: stops_for_nano <example> <message>
 stops_for_nano() {
-  local out
+  local out AURIS_PROFILE=nano
+  export AURIS_PROFILE
+  choose_layout || return
   out=$(build_esp32 -p auris-bootloader-esp32 -p "example-esp32-$1" $layout_args 2>&1)
   if [ $? -eq 0 ] || ! grep -qF "$2" <<<"$out"; then
     echo "$out"
@@ -373,37 +377,72 @@ installers() {
     /usr/bin/python3 -I scripts/release_steps_test.py
 }
 
-project() { scripts/project_test.sh && (. scripts/env.sh && python3 scripts/driver_pages_test.py); }
+project() { scripts/project_test.sh; }
+driver_pages() {
+  cargo build --locked -p auris-cli -p auris-pack --target-dir target/project-tools && python3 scripts/driver_pages_test.py
+}
 registry() { scripts/registry_test.sh; }
 
-status=0
-report() {
-  if wait "$2"; then
-    echo "ok    $1"
-    grep "^SKIPPED" "target/logs/$1.log"
-  else
-    echo "FAIL  $1"; tail -40 "target/logs/$1.log"; status=1
-  fi
-}
-all="host riscv esp32 project registry hosts crates installers"
-for part in "$@"; do
-  case " $all " in *" $part "*) ;; *) echo "there is no part $part. They are: $all"; exit 2 ;; esac
-done
-if [ $# -gt 0 ]; then
+# Runs parts one after the other. Says how long each one took as soon as it ends.
+run() {
+  local part start failed=0
   for part in "$@"; do
-    "$part" >"target/logs/$part.log" 2>&1 &
-    report "$part" $!
+    start=$SECONDS
+    if ("$part") 2>&1 | keep "target/logs/$part.log"; then
+      echo "ok    $part, $((SECONDS - start)) s"
+      grep "^SKIPPED" "target/logs/$part.log"
+    else
+      echo "FAIL  $part, $((SECONDS - start)) s"; tail -40 "target/logs/$part.log"; failed=1
+    fi
   done
-  exit $status
-fi
-pids=
-for part in $all; do
-  "$part" >"target/logs/$part.log" 2>&1 &
-  pids="$pids $!"
+  return $failed
+}
+# On GitHub each part has a job of its own, so there the output also shows right away.
+keep() { if [ -n "${GITHUB_ACTIONS:-}" ]; then tee "$1"; else cat >"$1"; fi; }
+
+# Each line runs beside the others. The parts of one line take turns, because they use the same folder for builds.
+all="host
+riscv
+esp32 lite_1m lite_512k nano signing own_code
+project driver_pages
+registry
+hosts
+crates
+installers"
+# Reads names of changed files and prints the parts that these can affect, one per line. GitHub makes a job of
+# each one, so a new part runs there too. Only what is named here leaves parts out. Who reads a page or the change
+# log in another part has to add that part here.
+affected() {
+  local file part chosen=
+  while read -r file; do
+    case $file in
+      apps/docs/content/*) chosen+=" host project driver_pages " ;;
+      apps/docs/*) chosen+=" none " ;;
+      CHANGELOG.md) chosen+=" installers " ;;
+      *) chosen=; break ;;
+    esac
+  done
+  for part in $all; do
+    case "${chosen:- $part }" in *" $part "*) echo "$part" ;; esac
+  done
+}
+affected_is_right() {
+  [ "$(affected <<<apps/docs/src/app.tsx)" = "" ] &&
+    [ "$(printf '%s\n' CHANGELOG.md apps/docs/content/docs/a.md | affected | paste -sd ' ' -)" = "host project driver_pages installers" ] &&
+    [ "$(printf '%s\n' CHANGELOG.md docs/a.md apps/docs/b | affected)" = "$(printf '%s\n' $all)" ] &&
+    [ "$(affected </dev/null)" = "$(printf '%s\n' $all)" ] || { echo "wrong parts for a change"; return 1; }
+}
+if [ "${1:-}" = --affected ]; then affected; exit; fi
+for part in "$@"; do
+  case " ${all//$'\n'/ } " in *" $part "*) ;; *) echo "there is no part $part. They are: ${all//$'\n'/ }"; exit 2 ;; esac
 done
-set -- $pids
-for part in $all; do
-  report "$part" "$1"
-  shift
-done
+lines=$all
+[ $# -eq 0 ] || lines=$*
+pids=()
+while read -ra parts; do
+  run "${parts[@]}" </dev/null &
+  pids+=($!)
+done <<<"$lines"
+status=0
+for pid in "${pids[@]}"; do wait "$pid" || status=1; done
 exit $status

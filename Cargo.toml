@@ -135,14 +135,22 @@ embedded-io = "=0.7.1"
 heapless = "=0.9.4"
 trouble-host = { version = "=0.7.0", default-features = false, features = ["central", "default-packet-pool-mtu-255", "derive", "gatt", "peripheral", "security"] }
 
-# Without this, the P-256 of the tests is about ten times slower. It changes no program for a device.
+# Tests cut the power at every step of an update and check signatures again and again. Without optimisation these
+# take ten times as long. The checks for overflow and the debug assertions stay on. Not auris-chip-esp32:
+# a build of it without optimisation has to stop, and scripts/check.sh tests that.
+# The three with 3 are the P-256 of the pairing tests, which is ten times slower without it.
 [profile.dev.package]
-"p256@0.13.2".opt-level = 3
-"p256@0.14.0".opt-level = 3
-"primeorder@0.13.6".opt-level = 3
-"primeorder@0.14.0".opt-level = 3
-"crypto-bigint@0.5.5".opt-level = 3
-"crypto-bigint@0.7.12".opt-level = 3
+auris-boot.opt-level = 1
+auris-ota.opt-level = 1
+auris-ota-link.opt-level = 1
+auris-signature.opt-level = 1
+auris-storage.opt-level = 1
+crypto-bigint.opt-level = 3
+ecdsa.opt-level = 1
+elliptic-curve.opt-level = 1
+p256.opt-level = 3
+primeorder.opt-level = 3
+sha2.opt-level = 1
 
 [profile.release]
 debug = 2

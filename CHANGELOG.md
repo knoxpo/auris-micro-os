@@ -43,7 +43,7 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 - The site has a [roadmap](https://auris.knoxpo.com/roadmap): what is done, what is being built and what comes next, as a circuit that Auris travels along.
 - The site has a page [about](https://auris.knoxpo.com/about) Auris: the vision, what the name means, how the plan follows from it, and how to take part.
 - You can sponsor Auris through [GitHub Sponsors](https://github.com/sponsors/knoxpo), each month or once.
-- On a phone, the footer of the site is a short list, and each part opens by itself. On the roadmap, Auris is clear to see there, and leads the light along the circuit.
+- On a phone, the footer of the site is a short list, and each part opens by itself. On the roadmap, Auris is clear to see on a phone and a tablet, and leads the light along the circuit.
 
 ## 0.1.0-preview.2
 
