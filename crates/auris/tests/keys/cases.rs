@@ -28,7 +28,9 @@ pub async fn run() {
             a_key_comes_in_the_middle_of_a_pairing(resolves, person).await;
         }
         a_stranger_with_the_address_of_a_known_phone(resolves).await;
-        the_phone_has_forgotten_the_device(resolves).await;
+        for longer in [false, true] {
+            the_phone_has_forgotten_the_device(resolves, longer).await;
+        }
         a_false_claim(resolves).await;
         a_removed_phone(resolves).await;
     }
@@ -252,10 +254,11 @@ async fn a_stranger_with_the_address_of_a_known_phone(resolves: bool) {
 }
 
 /// For the device, this is the same as the stranger above.
-async fn the_phone_has_forgotten_the_device(resolves: bool) {
+async fn the_phone_has_forgotten_the_device(resolves: bool, longer: bool) {
     let person = Person::hidden(1);
     let disk = knows(&person, resolves).await;
     device(disk, air(resolves), async |world| {
+        world.air.longer.set(longer);
         let old = person.key.take();
         assert!(!person.visit(world.air, 1).await);
         assert_eq!(world.saw(), []);

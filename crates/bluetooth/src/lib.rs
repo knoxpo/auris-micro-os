@@ -515,6 +515,13 @@ impl<L: Link> Hci<L> {
                     self.pairing.event(to);
                     return Poll::Ready(pairing::with_shown_address(&packet, rx));
                 }
+                (_, &[EVENT, pairing::LE, 31, pairing::CONNECTED_LONGER, ..])
+                    if self.is_device && packet.len() == 34 =>
+                {
+                    self.pairing.event(to);
+                    pairing::add_shown_address(to);
+                    return Poll::Ready(Ok(packet.len()));
+                }
                 _ if self.is_device && self.pairing.event(to) == Go::Not => {}
                 _ => return Poll::Ready(Ok(packet.len())),
             }

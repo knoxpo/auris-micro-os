@@ -73,6 +73,8 @@ pub struct Air {
     pub sides: [Side; 1 + PHONES],
     /// The controller of the device can tell changing addresses.
     pub resolves: bool,
+    /// For an address that it cannot tell, it sends the longer event, as the ESP32 does.
+    pub longer: Cell<bool>,
     /// Whose, with the key for it.
     list: RefCell<Vec<(Address, [u8; 16])>>,
     random: Cell<u8>,
@@ -172,6 +174,11 @@ impl Controller<'_> {
         let begin = |length, kind, role| [4, 0x3E, length, kind, 0, connection, 0, role];
         let known = known.next().filter(|_| self.air.resolves);
         device.give(&match known {
+            None if self.air.longer.get() => {
+                let start = begin(31, 10, 1);
+                let kind = [is_random.into()];
+                [&start[..], &kind, &address, &[0; 12], &times].concat()
+            }
             None => [
                 &begin(19, 1, 1)[..],
                 &[is_random.into()],

@@ -59,7 +59,7 @@ const ENCRYPTED_AGAIN: u8 = 0x30;
 pub(crate) const LE: u8 = 0x3E;
 pub(crate) const CONNECTED: u8 = 1;
 /// The same, with the address that the phone shows.
-const CONNECTED_LONGER: u8 = 10;
+pub(crate) const CONNECTED_LONGER: u8 = 10;
 const ASKS_FOR_KEY: u8 = 5;
 
 pub(crate) type Handle = [u8; 2];
@@ -921,7 +921,6 @@ pub(crate) fn with_shown_address(short: &[u8], to: &mut [u8]) -> Result<usize, E
         return Err(Error::Packet);
     };
     let address = [a, b, c, d, e, f];
-    let changes = kind == 1 && f >> 6 == 1;
     let start = [
         EVENT,
         LE,
@@ -937,7 +936,17 @@ pub(crate) fn with_shown_address(short: &[u8], to: &mut [u8]) -> Result<usize, E
     to[9..15].copy_from_slice(&address);
     // The device shows its real address.
     to[15..21].fill(0);
-    to[21..27].copy_from_slice(&if changes { address } else { [0; 6] });
+    to[21..27].fill(0);
     to[27..].copy_from_slice(rest);
+    add_shown_address(to);
     Ok(to.len())
+}
+
+/// The same for a controller that sends the longer event itself. The one of the ESP32 leaves that place empty
+/// if it did not find out whose address it is, and the host may still know it.
+pub(crate) fn add_shown_address(longer: &mut [u8]) {
+    let changes = longer[8] == 1 && longer[14] >> 6 == 1;
+    if changes && longer[21..27] == [0; 6] {
+        longer.copy_within(9..15, 21);
+    }
 }

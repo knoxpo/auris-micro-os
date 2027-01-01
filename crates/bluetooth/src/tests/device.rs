@@ -140,7 +140,15 @@ fn the_host_hears_of_the_address_that_a_phone_shows() {
             [4, 0x3E, 31, 10, 0, 1, 0, 1, kind],
             &[[0; 6], shown].concat(),
         );
+        assert_eq!(all(&hci), [&expected[..]]);
+        // The same if the controller sends the longer event, and does not say what was shown.
+        let longer = [4, 0x3E, 31, 10, 0, 1, 0, 1, kind];
+        wires.arrives(&event(longer, &[0; 12]));
         assert_eq!(all(&hci), [expected]);
+        // If it does say that, it stays.
+        let told = event(longer, &[[0; 6], [9; 6]].concat());
+        wires.arrives(&told);
+        assert_eq!(all(&hci), [told]);
     }
 }
 
