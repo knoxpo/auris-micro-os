@@ -18,7 +18,7 @@ use std::{
 
 use auris_phone::{
     bridge::{Bad, Bridge, Button},
-    story::{breaks, codes, light, now, story},
+    story::{breaks, codes, late, light, now, story},
 };
 
 fn main() -> ExitCode {
@@ -100,6 +100,10 @@ fn play(command: &[String], button: Button, only_codes: bool, times: usize) -> R
     let bridge = Bridge::start(from.unwrap(), to.unwrap(), button)?;
     if only_codes {
         now(codes(&bridge))?;
+        // The simulated device has a clock of its own, which does not wait.
+        if button != Button::StandIn {
+            now(late(&bridge))?;
+        }
     } else {
         let kept = now(story(&bridge))?;
         if times > 0 {

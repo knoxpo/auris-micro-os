@@ -423,6 +423,27 @@ pub async fn codes(bridge: &Bridge) -> Result<(), Bad> {
     Ok(())
 }
 
+/// The right code more than a minute after the button. The device knows this phone, which may connect at any time, so
+/// only the button can be the reason.
+pub async fn late(bridge: &Bridge) -> Result<(), Bad> {
+    println!("\nThe right code, more than 60 seconds after the button");
+    bridge.press()?;
+    let pressed = Instant::now();
+    // A connection without a proof may take a minute too, so it has to begin later than that of the button.
+    std::thread::sleep(Duration::from_secs(20));
+    let (app, _) = connect(bridge, false).await?;
+    std::thread::sleep(Duration::from_secs(63).saturating_sub(pressed.elapsed()));
+    let got = app.label_share(Number(random()?), |_| {}).await;
+    let what = format!(
+        "the right code {} seconds after the button",
+        pressed.elapsed().as_secs()
+    );
+    refused(&app, got, Reason::Closed, &what)?;
+    bridge.leave(app.link)?;
+    ok("the phone has left");
+    Ok(())
+}
+
 /// What the app keeps of the state, as long as it runs.
 #[derive(Clone, Copy, Default)]
 struct Seen {

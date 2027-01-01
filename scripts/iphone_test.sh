@@ -4,6 +4,7 @@
 #   iphone_test.sh pair         everything from a factory reset on, as mac_phone_test.sh does. ERASES the program, the
 #                               settings and the phones on the board
 #   iphone_test.sh codes        ten wrong codes in a row, and the wait after them. REMOVES the phones on the board
+#   iphone_test.sh late         the right code more than 60 seconds after the button. Nobody has to do anything
 #   iphone_test.sh light        the phone comes back with its stored key, and uses the light and its lease
 #   iphone_test.sh breaks [200] breaks the connection so many times, and compares the state after each
 #   iphone_test.sh steady [200] the same without a reset of the board, to see whether its memory shrinks
@@ -50,6 +51,7 @@ case ${1:-} in
     ;;
   pair) HOST=mac_phone.py exec scripts/run.sh connect 600 /usr/bin/python3 -I scripts/iphone_app.py "$phone" 1 0 ;;
   codes) HOST=mac_phone.py exec scripts/listen.sh 300 /usr/bin/python3 -I scripts/iphone_app.py "$phone" 6 0 ;;
+  late) HOST=mac_phone.py exec scripts/listen.sh 300 /usr/bin/python3 -I scripts/iphone_app.py "$phone" 7 0 ;;
   light) HOST=mac_phone.py exec scripts/listen.sh 300 /usr/bin/python3 -I scripts/iphone_app.py "$phone" 2 0 ;;
   breaks | steady | away)
     case $1 in
@@ -61,5 +63,5 @@ case ${1:-} in
     HOST=mac_phone.py exec scripts/listen.sh $((300 + times * (test == 4 ? 300 : 30))) \
       /usr/bin/python3 -I scripts/iphone_app.py "$phone" "$test" "$times"
     ;;
-  *) fail "usage: iphone_test.sh install|pair|codes|light|breaks|steady|away [times]" ;;
+  *) fail "usage: iphone_test.sh install|pair|codes|late|light|breaks|steady|away [times]" ;;
 esac
