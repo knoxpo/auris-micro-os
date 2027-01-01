@@ -18,7 +18,13 @@
 //! | `failed <why>` | The last order did not work |
 //! | `note <text>` | Something that the person should read |
 //!
-//! `press`, `hold` and their answer `done` are only for the stand-in, which has a simulated button.
+//! `press` and `hold` are only for the stand-in, which has a simulated button. These are only for the app on a phone:
+//!
+//! | To the app | | Its answer |
+//! |---|---|---|
+//! | `ask <order>` | Pass this on to `scripts/mac_phone.py`, which has the board | `done`, or `failed <why>` |
+//! | `keep 64 <hex>` | Store the keys of this phone, in place of the last ones | `done`, or `failed <why>` |
+//! | `kept` | Give them back | `kept 64 <hex>`, or `failed <why>` |
 //!
 //! **A line that is not exactly like this ends the test.** Nothing is guessed, and nothing is skipped. The number of the
 //! bytes shows that some were lost. Changed bytes show in the frames, and after the proof in the seal.
@@ -39,6 +45,7 @@ pub enum Said {
     Failed(String),
     Note(String),
     Done,
+    Kept(Vec<u8>),
 }
 
 /// What the bridge has to do.
@@ -50,6 +57,10 @@ pub enum Order {
     /// Only for the stand-in.
     Press,
     Hold,
+    /// Only for the app.
+    Ask(String),
+    Keep(Vec<u8>),
+    Kept,
 }
 
 /// Why a line is refused.
@@ -144,6 +155,7 @@ impl Said {
             ("failed", Some(why)) => Self::Failed(why.into()),
             ("note", Some(text)) => Self::Note(text.into()),
             ("done", None) => Self::Done,
+            ("kept", Some(keys)) => Self::Kept(bytes(keys)?),
             _ => return Err(Bad::Unknown),
         })
     }
@@ -159,6 +171,7 @@ impl Said {
             Self::Failed(why) => format!("failed {why}"),
             Self::Note(text) => format!("note {text}"),
             Self::Done => "done".into(),
+            Self::Kept(keys) => hex("kept", keys),
         }
     }
 }
@@ -171,6 +184,9 @@ impl Order {
             ("disconnect", None) => Self::Disconnect,
             ("press", None) => Self::Press,
             ("hold", None) => Self::Hold,
+            ("ask", Some(what)) => Self::Ask(what.into()),
+            ("keep", Some(keys)) => Self::Keep(bytes(keys)?),
+            ("kept", None) => Self::Kept,
             _ => return Err(Bad::Unknown),
         })
     }
@@ -182,6 +198,9 @@ impl Order {
             Self::Disconnect => "disconnect".into(),
             Self::Press => "press".into(),
             Self::Hold => "hold".into(),
+            Self::Ask(what) => format!("ask {what}"),
+            Self::Keep(keys) => hex("keep", keys),
+            Self::Kept => "kept".into(),
         }
     }
 }

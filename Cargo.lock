@@ -391,6 +391,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "auris-phone-app"
+version = "0.1.0-preview.2"
+dependencies = [
+ "auris-phone",
+]
+
+[[package]]
 name = "auris-power"
 version = "0.1.0-preview.2"
 

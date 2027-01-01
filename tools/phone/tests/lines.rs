@@ -16,6 +16,7 @@ fn said() -> Vec<Said> {
         Said::Failed("the device ended the connection (CBErrorDomain 7)".into()),
         Said::Note(String::new()),
         Said::Done,
+        Said::Kept(vec![7; 64]),
     ]
 }
 
@@ -46,6 +47,9 @@ fn every_line_comes_back_in_pieces_of_any_size() {
         Order::Disconnect,
         Order::Press,
         Order::Hold,
+        Order::Ask("press 40".into()),
+        Order::Keep(vec![7; 64]),
+        Order::Kept,
     ];
     for order in orders {
         assert_eq!(Order::read(&order.line()), Ok(order));

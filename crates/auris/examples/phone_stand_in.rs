@@ -355,6 +355,7 @@ async fn bridge(air: &'static Air) {
             Order::Press => button(&PRESSED, &mut out).await,
             Order::Hold => button(&HELD, &mut out).await,
             Order::Disconnect | Order::Write(_) => out.say(&Said::Disconnected),
+            Order::Ask(_) | Order::Keep(_) | Order::Kept => panic!("an order for the app"),
         }
     }
 }
@@ -392,7 +393,7 @@ async fn carry(radio: &Radio<'_>, out: &mut Out, lines: &mut Lines) {
             }
             Order::Press => button(&PRESSED, out).await,
             Order::Disconnect => return,
-            Order::Connect | Order::Hold => panic!("an order at the wrong time"),
+            _ => panic!("an order at the wrong time"),
         }
     }
 }

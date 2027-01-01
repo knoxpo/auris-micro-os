@@ -15,14 +15,25 @@ enum Order {
   case connect
   case write([UInt8])
   case disconnect
+  /// Only for the app on an iPhone.
+  case ask(String)
+  case keep([UInt8])
+  case kept
 
   init(_ line: String) throws {
     switch line {
     case "connect": self = .connect
     case "disconnect": self = .disconnect
+    case "kept": self = .kept
     default:
-      guard line.hasPrefix("write ") else { throw Bad.unknown }
-      self = .write(try bytes(String(line.dropFirst(6))))
+      guard let space = line.firstIndex(of: " ") else { throw Bad.unknown }
+      let rest = String(line[line.index(after: space)...])
+      switch line[..<space] {
+      case "write": self = .write(try bytes(rest))
+      case "ask": self = .ask(rest)
+      case "keep": self = .keep(try bytes(rest))
+      default: throw Bad.unknown
+      }
     }
   }
 
@@ -31,6 +42,9 @@ enum Order {
     case .connect: "connect"
     case .write(let frame): hex("write", frame)
     case .disconnect: "disconnect"
+    case .ask(let order): "ask \(order)"
+    case .keep(let keys): hex("keep", keys)
+    case .kept: "kept"
     }
   }
 }

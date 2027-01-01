@@ -1,9 +1,10 @@
-// Passes frames between `auris-phone` and one device with Auris Connect, over the Bluetooth of this Mac. It knows
-// nothing of what is in the frames. For tests only.
+// Passes frames between `auris-phone` and one device with Auris Connect, over the Bluetooth of this Mac or iPhone.
+// It knows nothing of what is in the frames. For tests only.
 //
-// The first start makes macOS ask whether this program may use Bluetooth. Only the owner of the Mac may answer that.
+// The first start makes the system ask whether this program may use Bluetooth. Only its owner may answer that.
 import CoreBluetooth
 import Foundation
+import Security
 
 let service = CBUUID(string: "69F30001-29FD-4372-AD4F-3ABA0053171F")
 let request = CBUUID(string: "69F30002-29FD-4372-AD4F-3ABA0053171F")
@@ -21,24 +22,36 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
   /// Counts the steps, so that an old timer does nothing.
   var step = 0
 
-  func say(_ line: String) { FileHandle.standardOutput.write(Data((line + "\n").utf8)) }
+  let input, output: FileHandle
+  /// How this ends. The app on the iPhone goes on without it.
+  var end: (Int32) -> Void = { exit($0) }
+  /// Only the app on the iPhone has these. `asks` gives an order for the board, and the answer comes later.
+  var asks: ((String) -> Void)?
+  var keep: (([UInt8]) -> OSStatus)?
+  var kept: (() -> (OSStatus, [UInt8]))?
 
-  func stop(_ why: String) -> Never {
+  init(from input: FileHandle = .standardInput, to output: FileHandle = .standardOutput) {
+    (self.input, self.output) = (input, output)
+  }
+
+  func say(_ line: String) { try? output.write(contentsOf: Data((line + "\n").utf8)) }
+
+  func stop(_ why: String) {
+    state = .starting
     if let device { central?.cancelPeripheralConnection(device) }
     say("failed \(plain(why))")
-    exit(1)
+    end(1)
   }
 
   func start() {
     central = CBCentralManager(delegate: self, queue: .main)
     Thread.detachNewThread { [self] in
       while true {
-        let data = FileHandle.standardInput.availableData
+        let data = input.availableData
         DispatchQueue.main.async { self.heard(data) }
         if data.isEmpty { return }
       }
     }
-    RunLoop.main.run()
   }
 
   // MARK: orders
@@ -51,7 +64,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         try lines.end()
         if let device { central.cancelPeripheralConnection(device) }
         // Time for the last message to the device.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { exit(0) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.end(0) }
       }
     } catch {
       stop((error as? Bad)?.rawValue ?? "\(error)")
@@ -74,9 +87,16 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     case (.disconnect, .connected):
       state = .leaving
       central.cancelPeripheralConnection(device!)
-      limit(10, "macOS does not end the connection")
+      limit(10, "the system does not end the connection")
     // The connection may have ended while this was on its way.
     case (.disconnect, .idle), (.write, .idle): say("disconnected")
+    case (.ask(let order), _) where asks != nil: asks!(order)
+    case (.keep(let keys), _) where keep != nil:
+      let status = keep!(keys)
+      say(status == errSecSuccess ? "done" : "failed the key store says \(status)")
+    case (.kept, _) where kept != nil:
+      let (status, keys) = kept!()
+      say(status == errSecSuccess ? hex("kept", keys) : "failed no stored key, \(status)")
     default: stop("an order came at the wrong time")
     }
   }
@@ -114,7 +134,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     found.delegate = self
     central.connect(found)
     // The device itself waits 30 seconds for the encryption.
-    limit(45, "the device did not let this Mac in")
+    limit(45, "the device did not let this side in")
   }
 
   func centralManagerDidUpdateState(_ central: CBCentralManager) {
@@ -124,9 +144,9 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         state = .idle
         say("ready")
       }
-    case .unauthorized: stop("macOS does not allow this program to use Bluetooth")
-    case .poweredOff: stop("Bluetooth is off on this Mac")
-    case .unsupported: stop("this Mac has no Bluetooth for this")
+    case .unauthorized: stop("the system does not allow this program to use Bluetooth")
+    case .poweredOff: stop("Bluetooth is off here")
+    case .unsupported: stop("there is no Bluetooth for this")
     default: break
     }
   }
@@ -183,8 +203,8 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
       return
     }
     requests = writes
-    // The device gives this only to an encrypted connection, so macOS pairs now if it has to.
-    say("note if macOS shows a window about pairing, please answer it within 30 seconds")
+    // The device gives this only to an encrypted connection, so the system pairs now if it has to.
+    say("note if the system shows a window about pairing, please answer it within 30 seconds")
     found.setNotifyValue(true, for: replies)
   }
 
@@ -207,6 +227,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     guard found === device, state == .connected, value.uuid == reply else { return }
     guard error == nil, let frame = value.value, (1...longestFrame).contains(frame.count) else {
       stop(text(error, "a reply has a wrong length"))
+      return
     }
     say(hex("reply", Array(frame)))
   }
@@ -219,18 +240,9 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     say(error == nil ? "written" : "failed \(plain(text(error, "")))")
   }
 
-  /// With the number of the error, because macOS translates the text.
+  /// With the number of the error, because the system translates the text.
   func text(_ error: Error?, _ otherwise: String) -> String {
     guard let error = error as NSError? else { return otherwise }
     return "\(error.localizedDescription) (\(error.domain) \(error.code))"
-  }
-}
-
-@main
-struct Main {
-  static func main() {
-    openPipes()
-    let bridge = Bridge()
-    bridge.start()
   }
 }

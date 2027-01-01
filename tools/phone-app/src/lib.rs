@@ -1,0 +1,72 @@
+//! What the iPhone test app calls. **A test tool, and no app for a product.** The app in `ios` has the radio, the key store
+//! and a simple screen. Everything else is in `auris-phone`, and both talk in the lines of `auris_phone::lines`.
+
+use std::{fs::File, os::fd::FromRawFd};
+
+use auris_phone::{
+    bridge::{Bad, Bridge, Button},
+    story::{breaks, light, now, story},
+};
+
+fn play(from: File, to: File, test: i32, times: usize) -> Result<(), Bad> {
+    let bridge = Bridge::start(from, to, Button::App)?;
+    match test {
+        1 => now(story(&bridge)).map(drop)?,
+        2 => now(light(&bridge, &bridge.kept()?))?,
+        3 => now(breaks(&bridge, &bridge.kept()?, times))?,
+        _ => return Err("no such test".into()),
+    }
+    bridge.end()
+}
+
+/// Runs one test, prints what it sees, and gives 0 if all passed. It blocks, so it needs a thread of its own.
+///
+/// `test` is 1 for the whole story from a factory reset on, 2 for the light, and 3 for so many `times` of a broken
+/// connection. 2 and 3 use the key that the first one has stored.
+///
+/// # Safety
+///
+/// Both numbers are open files that nothing else uses or closes. This function closes them.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn auris_phone_test(from: i32, to: i32, test: i32, times: u32) -> i32 {
+    // SAFETY: the caller gives both files away.
+    let (from, to) = unsafe { (File::from_raw_fd(from), File::from_raw_fd(to)) };
+    match play(from, to, test, times as usize) {
+        Ok(()) => {
+            println!("phone test done over the radio, all passed");
+            0
+        }
+        Err(why) => {
+            println!("FAIL {why}");
+            println!("phone test done, FAILED");
+            1
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        io::{Write, pipe},
+        os::fd::IntoRawFd,
+    };
+
+    #[test]
+    fn a_wrong_test_and_a_closed_pipe_are_failures() {
+        for (said, test) in [
+            (&b"ready\n"[..], 9),
+            (b"ready\n", 2),
+            (b"failed no\n", 1),
+            (b"", 1),
+        ] {
+            let (from, mut says) = pipe().unwrap();
+            let (_hears, to) = pipe().unwrap();
+            says.write_all(said).unwrap();
+            drop(says);
+            // SAFETY: both files are given away here.
+            let code =
+                unsafe { super::auris_phone_test(from.into_raw_fd(), to.into_raw_fd(), test, 1) };
+            assert_eq!(code, 1);
+        }
+    }
+}

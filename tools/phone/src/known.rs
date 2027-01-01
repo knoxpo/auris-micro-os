@@ -29,6 +29,21 @@ pub struct Kept {
 }
 
 impl Kept {
+    pub fn to_bytes(&self) -> Vec<u8> {
+        [&self.device[..], &self.id, &self.key].concat()
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        let (device, rest) = bytes.split_first_chunk()?;
+        let (id, key) = rest.split_first_chunk()?;
+        let key = key.try_into().ok()?;
+        Some(Self {
+            device: *device,
+            id: *id,
+            key,
+        })
+    }
+
     /// What the app calculates from the shared key of the proof of the label code.
     pub fn from_label(shared: &[u8; 32], device: [u8; 16]) -> Self {
         Self {

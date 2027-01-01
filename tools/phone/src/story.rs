@@ -1,0 +1,643 @@
+//! What the phone does with a device that runs the example `connect`, and what it expects. It has the public label code of
+//! that example in its source, so it is of no use for any other device.
+
+use std::{fs::File, io::Read, pin::pin, task, time::Instant};
+
+use auris_protocol::{
+    Message,
+    auris::{Ended, Reason, Role, Sync, Take},
+};
+
+use crate::{
+    Link, No, Talk,
+    bridge::{Bad, Bridge, Radio},
+    known::{Kept, ProofKeys},
+    label::{Knows, Number},
+};
+
+/// The messages of the example.
+#[rustfmt::skip]
+#[allow(dead_code)]
+#[path = "../../../crates/protocol/tests/lamp/messages.rs"]
+mod messages;
+
+/// Every code here is public, and only for tests.
+const LABELS: &str = include_str!("../../cli/tests/label_keys/label_keys.txt");
+const RIGHT: &str = "K7RM4XPC";
+const WRONG: &str = "K7RM4XPD";
+/// What the example says that it is.
+const DEVICE: [u8; 16] = *b"test lamp, no ID";
+const NAME: &str = "Lamp of the phone";
+
+/// Everything here waits by blocking, so a future is ready at once.
+pub fn now<T>(work: impl Future<Output = T>) -> T {
+    let mut cx = task::Context::from_waker(task::Waker::noop());
+    match pin!(work).poll(&mut cx) {
+        task::Poll::Ready(done) => done,
+        task::Poll::Pending => unreachable!("only the bridge is waited for"),
+    }
+}
+
+fn ok(what: &str) {
+    println!("ok   {what}");
+}
+
+fn must(is_right: bool, what: &str) -> Result<(), Bad> {
+    if !is_right {
+        return Err(format!("not so: {what}"));
+    }
+    ok(what);
+    Ok(())
+}
+
+/// Numbers that nobody can guess.
+fn random() -> Result<[u8; 32], Bad> {
+    let mut number = [0; 32];
+    let read = File::open("/dev/urandom").and_then(|mut file| file.read_exact(&mut number));
+    read.map_err(|error| format!("no random numbers: {error}"))?;
+    Ok(number)
+}
+
+/// A value of the file with the label keys, for this code and the first salt that it has there.
+fn of_label(code: &str, name: &str) -> Vec<u8> {
+    let hex = |bytes: &[u8]| -> String { bytes.iter().map(|b| format!("{b:02x}")).collect() };
+    let start = format!("code {}", hex(code.as_bytes()));
+    let mut lines = LABELS.lines().skip_while(|line| *line != start);
+    let value = lines.find_map(|line| line.strip_prefix(name)?.strip_prefix(' '));
+    let value = value.expect("the file has this code");
+    let byte = |at| u8::from_str_radix(&value[at..at + 2], 16).unwrap();
+    (0..value.len()).step_by(2).map(byte).collect()
+}
+
+fn keys_of(code: &str) -> Knows {
+    Knows::new(of_label(code, "w0"), of_label(code, "w1"))
+}
+
+/// The app as it was after this connection.
+type App<'a> = Talk<Radio<'a>>;
+
+struct Told {
+    id: Vec<u8>,
+    product: String,
+    name: String,
+    firmware: [u16; 3],
+}
+
+/// Asks the device who it is.
+async fn read(app: &App<'_>) -> Result<Told, Bad> {
+    let fields = app.ask(1, 2, &[]).await;
+    let fields = fields.map_err(|no| app.link.why(no))?;
+    told(&fields).ok_or("the device says in a wrong form who it is".into())
+}
+
+fn told(mut fields: &[u8]) -> Option<Told> {
+    fn text(fields: &mut &[u8]) -> Option<String> {
+        let length = fields.split_off_first()?;
+        String::from_utf8(fields.split_off(..usize::from(*length))?.into()).ok()
+    }
+    let told = Told {
+        id: fields.split_off(..16)?.into(),
+        product: text(&mut fields)?,
+        name: text(&mut fields)?,
+        firmware: {
+            let (parts, _) = fields.split_off(..6)?.as_chunks();
+            std::array::from_fn(|at| u16::from_le_bytes(parts[at]))
+        },
+    };
+    fields.is_empty().then_some(told)
+}
+
+/// Connects and says Hello. Gives the role that the device remembers.
+async fn connect<'a>(bridge: &'a Bridge, press: bool) -> Result<(App<'a>, u8), Bad> {
+    let app = Talk::new(bridge.connect(press)?, keys_of(RIGHT));
+    let welcome = app.hello(messages::VERSION).await;
+    let welcome = welcome.map_err(|no| app.link.why(no))?;
+    let [
+        _,
+        _,
+        _,
+        _,
+        major,
+        minor,
+        schema_major,
+        schema_minor,
+        _,
+        _,
+        role,
+    ] = welcome[..]
+    else {
+        return Err("Welcome has a wrong length".into());
+    };
+    if bridge.is_first() {
+        ok(&format!(
+            "read the versions: Auris Connect {major}.{minor}, and messages of the product {schema_major}.{schema_minor}. This is not sealed yet"
+        ));
+    }
+    Ok((app, role))
+}
+
+/// The device has to refuse with this reason.
+fn refused<T>(app: &App<'_>, got: Result<T, No>, reason: Reason, what: &str) -> Result<(), Bad> {
+    match got {
+        Err(No::Refused(got, 0)) if got == reason as u8 => {
+            ok(&format!("{what}: refused with {reason:?}"));
+            Ok(())
+        }
+        Err(no) => Err(format!("{what}: {}", app.link.why(no))),
+        Ok(_) => Err(format!("{what}: the device did not refuse")),
+    }
+}
+
+/// Everything from a device that knows nobody to an owner who has lost the key.
+pub async fn story(bridge: &Bridge) -> Result<Kept, Bad> {
+    let no = |app: &App<'_>, no| app.link.why(no);
+    println!("\n1. A device that knows nobody");
+    // Whether it has forgotten everything shows only later: this phone can become the owner, and there is no name.
+    ok(bridge.hold()?);
+
+    println!("\n2. The first connection, before any proof");
+    let (app, role) = connect(bridge, true).await?;
+    let welcome = Instant::now();
+    must(
+        role == Role::None as u8,
+        "the device does not know this phone",
+    )?;
+    let got = app.ask(1, 2, &[]).await;
+    refused(
+        &app,
+        got,
+        Reason::NotProved,
+        "asking who the device is, without a proof",
+    )?;
+    let named = [&[NAME.len() as u8], NAME.as_bytes()].concat();
+    let got = app.ask(1, 3, &named).await;
+    refused(
+        &app,
+        got,
+        Reason::NotProved,
+        "giving it a name, without a proof",
+    )?;
+
+    println!("\n3. A wrong label code");
+    // Before the right one, because a phone that the device knows as its owner may not try a code any more.
+    let wrong = keys_of(WRONG);
+    let expected = [of_label(RIGHT, "cost"), of_label(RIGHT, "salt")].concat();
+    let is_ours = std::cell::Cell::new(false);
+    let share = app.label_share(Number(random()?), |knows| {
+        is_ours.set(knows.cost_and_salt == expected);
+        (knows.w0, knows.w1) = (wrong.w0, wrong.w1);
+    });
+    let share = share.await;
+    if !is_ours.get() && matches!(share, Ok(_) | Err(No::Wrong)) {
+        return Err("this device does not have the public label of the example connect".into());
+    }
+    match share {
+        Err(No::Wrong) => ok("the app sees from the answer that the codes differ"),
+        Err(other) => return Err(no(&app, other)),
+        Ok(_) => return Err("a wrong code fits".into()),
+    }
+    let got = app.prove(&[2; 33]).await;
+    refused(
+        &app,
+        got,
+        Reason::NotProved,
+        "an app that goes on all the same",
+    )?;
+
+    println!("\n4. The right label code");
+    bridge.press_for_proof(welcome)?;
+    let number = Number(random()?);
+    let share = app.label_share(number, |_| {}).await;
+    let (confirm, shared, device) = share.map_err(|error| no(&app, error))?;
+    ok("the device has shown that it knows the label code");
+    let keys = ProofKeys::from_label(&shared);
+    // The ID as the proof had it. What the device says about itself is compared below. The key has to be stored before the
+    // device hears the last part, or a break right after it would lock the owner out.
+    let kept = Kept::from_label(&shared, device);
+    bridge.keep(&kept)?;
+    let role = app.last_part(&confirm, &keys).await;
+    let role = role.map_err(|error| no(&app, error))?;
+    must(
+        role == Role::Owner as u8,
+        "this phone is the owner. The device said so in a sealed message",
+    )?;
+    ok("so no older owner was left");
+
+    println!("\n5. Read and write, sealed");
+    let told = read(&app).await?;
+    must(
+        told.id == DEVICE && told.product == "lamp",
+        "it is the lamp of the example",
+    )?;
+    ok(&format!(
+        "its firmware is {}",
+        told.firmware.map(|part| part.to_string()).join(".")
+    ));
+    if !told.name.is_empty() {
+        return Err(format!(
+            "the device still has a name after the reset: {:?}",
+            told.name
+        ));
+    }
+    ok("it has no name");
+    app.ask(1, 3, &named)
+        .await
+        .map_err(|error| no(&app, error))?;
+    let told = read(&app).await?;
+    must(
+        told.name == NAME,
+        "it has taken a new name, and gives it back",
+    )?;
+    let got = app.ask(0x40, 1, &[50, 0, 0]).await;
+    refused(
+        &app,
+        got,
+        Reason::NeedsLease,
+        "a command for the light, without a lease",
+    )?;
+    bridge.leave(app.link)?;
+    ok("the phone has left");
+
+    println!("\n6. The same phone comes back, without the button and without the label");
+    let (app, role) = connect(bridge, false).await?;
+    must(
+        role == Role::Owner as u8,
+        "Bluetooth has used the stored keys, so the device knows the phone",
+    )?;
+    let sure = app.phone_key_share(&kept, random()?).await;
+    let sure = sure.map_err(|error| no(&app, error))?;
+    let sure = sure.ok_or("the device does not have the key of this phone")?;
+    let role = app.last_part(&sure.second_prove, &sure.keys()).await;
+    let role = role.map_err(|error| no(&app, error))?;
+    let is_owner = role == Role::Owner as u8 && sure.role == role;
+    must(
+        is_owner,
+        "both have shown the key from the first time, and the phone is the owner again",
+    )?;
+    must(read(&app).await?.name == NAME, "the name is still there")?;
+    bridge.leave(app.link)?;
+    ok("the phone has left");
+
+    println!("\n7. The owner's app has lost its key, and tries the label code");
+    bridge.press()?;
+    let (app, role) = connect(bridge, false).await?;
+    must(
+        role == Role::Owner as u8,
+        "the device still knows the phone by its Bluetooth keys",
+    )?;
+    let got = app.prove(&[0]).await;
+    refused(
+        &app,
+        got,
+        Reason::OwnersPlace,
+        "the label code for the place of the owner",
+    )?;
+    bridge.leave(app.link)?;
+    println!();
+    Ok(kept)
+}
+
+/// What the app keeps of the state, as long as it runs.
+#[derive(Clone, Copy, Default)]
+struct Seen {
+    start: u32,
+    revision: u32,
+    /// The mode and the level.
+    light: [u8; 2],
+}
+
+const OFF: [u8; 2] = [0, 0];
+
+/// A connection after the proof. The device may say something at any time in it.
+struct Session<'a> {
+    app: App<'a>,
+    seen: Seen,
+    /// How many records came.
+    records: u32,
+    /// The device has said that the lease is over.
+    lease_ended: bool,
+}
+
+impl<'a> Session<'a> {
+    fn why(&self, no: No) -> Bad {
+        self.app.link.why(no)
+    }
+
+    /// The next message, if it is an answer. What the device says by itself is kept here.
+    async fn hear(&mut self) -> Result<Option<Vec<u8>>, Bad> {
+        let message = self.app.message().await.map_err(|no| self.why(no))?;
+        match message[..] {
+            [0x41, 129, 0, 0, a, b, c, d, mode, level] => {
+                self.seen.revision = u32::from_le_bytes([a, b, c, d]);
+                self.seen.light = [mode, level];
+                self.records += 1;
+                Ok(None)
+            }
+            [Ended::GROUP, Ended::KIND, 0, 0, messages::LEASE_LIGHT] => {
+                self.lease_ended = true;
+                Ok(None)
+            }
+            [_, _, 0, 0, ..] => {
+                Err("the device says something that the example does not have".into())
+            }
+            _ => Ok(Some(message)),
+        }
+    }
+
+    /// Writes a request, and gives its number and its frames.
+    async fn send(&self, group: u8, kind: u8, fields: &[u8]) -> Result<(u16, Vec<Vec<u8>>), Bad> {
+        let request = self.app.request(group, kind, fields);
+        let (number, frames) = request.map_err(|no| self.why(no))?;
+        for frame in &frames {
+            self.app
+                .link
+                .write(frame)
+                .await
+                .map_err(|no| self.why(no))?;
+        }
+        Ok((number, frames))
+    }
+
+    /// The fields of the answer, or the reason of a refusal.
+    async fn ask(
+        &mut self,
+        group: u8,
+        kind: u8,
+        fields: &[u8],
+    ) -> Result<Result<Vec<u8>, u8>, Bad> {
+        let (number, _) = self.send(group, kind, fields).await?;
+        loop {
+            let Some(message) = self.hear().await? else {
+                continue;
+            };
+            if message[0] != group || message[2..4] != number.to_le_bytes() {
+                return Err("an answer that nobody waits for".into());
+            }
+            return match message[1] {
+                255 => message
+                    .get(4)
+                    .copied()
+                    .map(Err)
+                    .ok_or("an empty refusal".into()),
+                _ => Ok(Ok(message[4..].into())),
+            };
+        }
+    }
+
+    /// Asks for the state. Gives how many records came for that.
+    async fn sync(&mut self) -> Result<u32, Bad> {
+        self.records = 0;
+        let fields = [self.seen.start, self.seen.revision]
+            .map(u32::to_le_bytes)
+            .concat();
+        let answer = self.ask(Sync::GROUP, Sync::KIND, &fields).await?;
+        let Ok(&[a, b, c, d, e, f, g, h]) = answer.as_deref() else {
+            return Err(format!("no state: {answer:?}"));
+        };
+        self.seen.start = u32::from_le_bytes([a, b, c, d]);
+        self.seen.revision = self.seen.revision.max(u32::from_le_bytes([e, f, g, h]));
+        Ok(self.records)
+    }
+
+    async fn take(&mut self, ms: u16) -> Result<(), Bad> {
+        let [low, high] = ms.to_le_bytes();
+        let scope = messages::LEASE_LIGHT;
+        let answer = self
+            .ask(Take::GROUP, Take::KIND, &[scope, low, high])
+            .await?;
+        self.lease_ended = false;
+        match answer.as_deref() {
+            Ok(&[given, low, high]) if given == scope && u16::from_le_bytes([low, high]) == ms => {
+                Ok(())
+            }
+            other => Err(format!("the lease was not given for {ms} ms: {other:?}")),
+        }
+    }
+
+    /// Switches the light on, and waits until the state says so too.
+    async fn light(&mut self, level: u8) -> Result<(), Bad> {
+        let answer = self.ask(0x40, 1, &[level, 0, 0]).await?;
+        if answer != Ok(vec![]) {
+            return Err(format!("the light was not set: {answer:?}"));
+        }
+        while self.seen.light != [1, level] {
+            if self.hear().await?.is_some() {
+                return Err("an answer that nobody waits for".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The phone comes back with its key. Before its proof, it asks for something, which has to be refused.
+async fn come_back<'a>(
+    bridge: &'a Bridge,
+    kept: &Kept,
+    seen: Seen,
+    at: usize,
+) -> Result<Session<'a>, Bad> {
+    let (app, role) = connect(bridge, false).await?;
+    if role != Role::Owner as u8 {
+        return Err("the device does not know the phone by its Bluetooth keys".into());
+    }
+    let requests: [(u8, u8, &[u8]); 5] = [
+        (1, 2, &[]),
+        (Sync::GROUP, Sync::KIND, &[0; 8]),
+        (Take::GROUP, Take::KIND, &[messages::LEASE_LIGHT, 0xE8, 3]),
+        (0x40, 1, &[50, 0, 0]),
+        (1, 3, b"\x01x"),
+    ];
+    let (group, kind, fields) = requests[at % requests.len()];
+    let got = app.ask(group, kind, fields).await;
+    refused(&app, got, Reason::NotProved, "a request without a proof")?;
+    let sure = app.phone_key_share(kept, random()?).await;
+    let sure = sure.map_err(|error| app.link.why(error))?;
+    let sure = sure.ok_or("the device does not have the key of this phone")?;
+    let role = app.last_part(&sure.second_prove, &sure.keys()).await;
+    let role = role.map_err(|error| app.link.why(error))?;
+    if role != Role::Owner as u8 || sure.role != role {
+        return Err("the phone is not the owner any more".into());
+    }
+    Ok(Session {
+        app,
+        seen,
+        records: 0,
+        lease_ended: false,
+    })
+}
+
+/// A phone that has its key from an earlier start of the app, the state, and the light with its lease.
+pub async fn light(bridge: &Bridge, kept: &Kept) -> Result<(), Bad> {
+    println!("\nThe phone comes back with its stored key");
+    let mut session = come_back(bridge, kept, Seen::default(), 0).await?;
+    ok("both have shown the stored key, and the phone is the owner");
+    let told = read(&session.app).await?;
+    must(
+        told.id == kept.device,
+        "the device has the ID that was stored with the key",
+    )?;
+    must(
+        session.sync().await? == 1 && session.seen.light == OFF,
+        "the phone has the whole state, and the light is off",
+    )?;
+    let got = session.ask(0x40, 1, &[50, 0, 0]).await?;
+    must(
+        got == Err(Reason::NeedsLease as u8),
+        "without the lease, the light cannot be changed",
+    )?;
+    session.take(10_000).await?;
+    session.light(50).await?;
+    ok("with the lease, the light is at 50%, and the state says so");
+    session.take(1_000).await?;
+    // It asks meanwhile, because the clock of a simulated device stands still without that.
+    let waits = Instant::now();
+    while !session.lease_ended || session.seen.light != OFF {
+        if waits.elapsed().as_secs() >= 5 {
+            return Err("the lease does not end by itself".into());
+        }
+        let told = session.ask(1, 2, &[]).await?;
+        told.map_err(|reason| format!("the device refused with {reason}"))?;
+    }
+    ok("the lease has ended by itself after a second, and the light went off");
+    session.take(10_000).await?;
+    session.light(80).await?;
+    let before = session.seen;
+    bridge.leave(session.app.link)?;
+    ok("the phone has left while the light was at 80%");
+    let mut session = come_back(bridge, kept, before, 1).await?;
+    let records = session.sync().await?;
+    must(
+        session.seen.start == before.start && records == 1 && session.seen.light == OFF,
+        "the light is off, and only that came as a change",
+    )?;
+    bridge.leave(session.app.link)?;
+    Ok(())
+}
+
+/// How a connection breaks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Break {
+    /// The phone leaves, and a command is on its way.
+    Command,
+    /// The device ends it, because an old message comes again. The command before it has no answer yet.
+    Replay,
+    /// The phone leaves, and the state is on its way.
+    Sync,
+    /// The phone leaves in the middle of its proof.
+    Proof,
+    /// The phone leaves, and nothing has changed.
+    Quiet,
+    /// The device starts again, with the light on.
+    Restart,
+}
+
+/// They take turns. In six of eight, something is being sent or changed.
+const BREAKS: [Break; 8] = [
+    Break::Command,
+    Break::Replay,
+    Break::Sync,
+    Break::Replay,
+    Break::Proof,
+    Break::Quiet,
+    Break::Command,
+    Break::Restart,
+];
+
+/// Breaks the connection again and again, and compares the state after each time.
+/// The radio out of reach is **not** among the ways, because no program can carry the phone away.
+pub async fn breaks(bridge: &Bridge, kept: &Kept, times: usize) -> Result<(), Bad> {
+    let mut seen = Seen::default();
+    // How many records the next sync has to bring.
+    let mut expected = 1;
+    let mut started_again = true;
+    let mut counts = [0; 6];
+    for at in 0..=times {
+        let started = Instant::now();
+        let mut session = come_back(bridge, kept, seen, at).await?;
+        let records = session.sync().await?;
+        if records != expected {
+            return Err(format!(
+                "{records} records came, and it had to be {expected}"
+            ));
+        }
+        if session.seen.light != OFF {
+            return Err("the light is on, although the lease ended with the connection".into());
+        }
+        if started_again == (session.seen.start == seen.start) {
+            return Err(format!(
+                "the start number is wrong. The device started again: {started_again}"
+            ));
+        }
+        if at == times {
+            bridge.leave(session.app.link)?;
+            break;
+        }
+        let way = match BREAKS[at % BREAKS.len()] {
+            Break::Restart if !bridge.can_restart() => Break::Quiet,
+            way => way,
+        };
+        // Another level each time, so the log of the board shows if one was done twice.
+        let level = 1 + (at % 99) as u8;
+        (expected, started_again) = (1, way == Break::Restart);
+        match way {
+            Break::Quiet => expected = 0,
+            Break::Proof => {
+                bridge.leave(session.app.link)?;
+                let (app, _) = connect(bridge, false).await?;
+                let sure = app.phone_key_share(kept, random()?).await;
+                sure.map_err(|error| app.link.why(error))?;
+                seen = session.seen;
+                expected = 0;
+                bridge.break_off(app.link)?;
+                counts[way as usize] += 1;
+                say_break(at, times, way, started);
+                continue;
+            }
+            _ => {
+                session.take(10_000).await?;
+                session.light(level).await?;
+            }
+        }
+        seen = session.seen;
+        match way {
+            Break::Quiet => bridge.leave(session.app.link)?,
+            Break::Restart => bridge.restart(session.app.link)?,
+            Break::Replay => {
+                let (_, frames) = session.send(0x40, 1, &[level + 1, 0, 0]).await?;
+                for frame in frames {
+                    bridge.throw(frame)?;
+                }
+                bridge.ended(session.app.link)?;
+            }
+            Break::Sync | Break::Command => {
+                let (group, kind, fields) = match way {
+                    Break::Sync => (Sync::GROUP, Sync::KIND, vec![0; 8]),
+                    _ => (0x40, 1, vec![level + 1, 0, 0]),
+                };
+                let request = session.app.request(group, kind, &fields);
+                let (_, frames) = request.map_err(|no| session.why(no))?;
+                for frame in frames {
+                    bridge.throw(frame)?;
+                }
+                bridge.break_off(session.app.link)?;
+            }
+            Break::Proof => unreachable!("it is done above"),
+        }
+        counts[way as usize] += 1;
+        say_break(at, times, way, started);
+    }
+    let [command, replay, sync, proof, quiet, restart] = counts;
+    ok(&format!(
+        "{times} breaks: {command} with a command on its way, {replay} by the device after an old message, {sync} in a \
+         sync, {proof} in a proof, {quiet} with nothing on its way, {restart} by a restart of the device. 0 out of reach"
+    ));
+    Ok(())
+}
+
+fn say_break(at: usize, times: usize, way: Break, started: Instant) {
+    println!(
+        "ok   break {} of {times}: {way:?}, {:.1} s",
+        at + 1,
+        started.elapsed().as_secs_f32()
+    );
+}

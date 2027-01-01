@@ -1,0 +1,57 @@
+#!/bin/bash
+# An iPhone plays the phone for examples/esp32/connect, with the test app of tools/phone-app.
+#   iphone_test.sh install      builds the app, signs it with the Apple account in Xcode, and installs it
+#   iphone_test.sh pair         everything from a factory reset on, as mac_phone_test.sh does. ERASES the program, the
+#                               settings and the phones on the board
+#   iphone_test.sh light        the phone comes back with its stored key, and uses the light and its lease
+#   iphone_test.sh breaks [200] breaks the connection so many times, and compares the state after each
+# docs/iphone-as-phone.md has the steps for the person. PORT chooses the board if there are several.
+# TEAM is the ID of the Apple team. It is kept in target/ios/team, so it is needed only once.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+. scripts/env.sh
+# So nobody has to change which tools the Mac uses.
+if ! xcodebuild -version >/dev/null 2>&1; then
+  export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+fi
+fail() { echo "FAIL $*" >&2; exit 1; }
+xcodebuild -version >/dev/null 2>&1 || fail "this needs Xcode"
+work=$PWD/target/ios
+mkdir -p "$work"
+
+# The one iPhone on a cable. Its ID is never printed.
+iphone() {
+  local list=$work/devices.json
+  xcrun devicectl list devices --json-output "$list" >/dev/null
+  /usr/bin/python3 -I -c '
+import json, sys
+found = [d for d in json.load(open(sys.argv[1]))["result"]["devices"]
+         if d["hardwareProperties"].get("reality") == "physical" and d["connectionProperties"].get("transportType") == "wired"]
+if len(found) != 1: sys.exit(f"FAIL {len(found)} iPhones are on a cable, and it has to be one")
+if found[0]["deviceProperties"].get("developerModeStatus") != "enabled": sys.exit("FAIL turn on Developer Mode on the iPhone")
+print(found[0]["hardwareProperties"]["udid"])' "$list"
+}
+phone=$(iphone)
+
+case ${1:-} in
+  install)
+    [ -z "${TEAM:-}" ] || echo "$TEAM" >"$work/team"
+    [ -s "$work/team" ] || fail "set TEAM to the ID of your Apple team"
+    cargo build --locked --release -p auris-phone-app --target aarch64-apple-ios --target-dir "$work"
+    xcodebuild -quiet -project tools/phone-app/ios/AurisPhone.xcodeproj -scheme AurisPhone -configuration Release \
+      -destination "id=$phone" -derivedDataPath "$work/xcode" -allowProvisioningUpdates \
+      DEVELOPMENT_TEAM="$(cat "$work/team")" build
+    xcrun devicectl --quiet device install app --device "$phone" \
+      "$work/xcode/Build/Products/Release-iphoneos/AurisPhone.app"
+    echo "the app is on the iPhone"
+    ;;
+  pair) HOST=mac_phone.py exec scripts/run.sh connect 600 /usr/bin/python3 -I scripts/iphone_app.py "$phone" 1 0 ;;
+  light) HOST=mac_phone.py exec scripts/listen.sh 300 /usr/bin/python3 -I scripts/iphone_app.py "$phone" 2 0 ;;
+  breaks)
+    times=${2:-200}
+    # Each one takes some seconds.
+    HOST=mac_phone.py exec scripts/listen.sh $((300 + times * 30)) \
+      /usr/bin/python3 -I scripts/iphone_app.py "$phone" 3 "$times"
+    ;;
+  *) fail "usage: iphone_test.sh install|pair|light|breaks [times]" ;;
+esac

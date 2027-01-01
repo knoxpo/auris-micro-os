@@ -6,6 +6,7 @@ A line of the program that starts with @ is for this script. It answers `done`, 
 @press     presses BOOT, and waits until the device says that a phone can pair
 @press 40  the same, but it has to happen within so many seconds
 @hold      holds BOOT until the device has started again
+@restart   resets the chip, and waits until the device has started. Its phones stay
 @left      waits until the device has noticed that the phone is gone
 
 Any other start of the device is a failure. Its last line is "phone test done, FAILED" after every failure."""
@@ -143,7 +144,19 @@ def left(device):
     return device.crash or "the device has not noticed that the phone is gone"
 
 
-ORDERS = {"@press": press, "@hold": hold, "@left": left}
+def restart(device):
+    device.new.clear()
+    device.planned = [ROM, BANNER]
+    serial_port.line(device.fd, termios.TIOCM_RTS, True)
+    time.sleep(0.1)
+    serial_port.line(device.fd, termios.TIOCM_RTS, False)
+    if not device.wait(READY, 15):
+        return device.crash or "the device did not start again"
+    device.planned = []
+    return device.crash
+
+
+ORDERS = {"@press": press, "@hold": hold, "@left": left, "@restart": restart}
 
 
 def obey(device, line):

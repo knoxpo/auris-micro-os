@@ -160,6 +160,7 @@ async fn serve(device: &Device<'_, Lamp>, now: &Now) {
                 }
                 Next::Ended(ended) => {
                     println!("the connection has ended: {ended:?}");
+                    println!("memory of the radio: {:?}", bluetooth::heap_use());
                     break;
                 }
                 Next::Sent | Next::Write(_) => {}

@@ -6,3 +6,4 @@
 /apps/docs/.source/
 /apps/docs/dist/
 .dart_tool/
+xcuserdata/

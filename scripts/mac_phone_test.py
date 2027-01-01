@@ -33,7 +33,7 @@ def ask(text, size=0, command=None):
 
 
 FRAME = bytes(range(256)) + bytes(range(256))
-RIGHT = [b"connect", b"write 1 00", b"write 512 " + FRAME.hex().encode(), b"write 3 80a0ff", b"disconnect"]
+RIGHT = [b"connect", b"write 1 00", b"write 512 " + FRAME.hex().encode(), b"write 3 80a0ff", b"disconnect", b"ask press 40", b"keep 2 00ff", b"kept"]
 right = b"".join(line + b"\n" for line in RIGHT)
 understood = "".join(f"note {line.decode()}\n" for line in RIGHT), 0
 check(all(ask(right, size) == understood for size in (0, 1, 2, 3, 7, 64)), "the bridge reads orders in pieces of any size")

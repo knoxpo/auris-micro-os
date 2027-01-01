@@ -1,21 +1,23 @@
-//! The program that has the radio, or its stand-in, and the button of the device.
+//! The side that has the radio, or its stand-in, and the button of the device.
 
 use std::{
     cell::{Cell, RefCell},
     collections::VecDeque,
     io::{Read, Write},
-    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
     sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel},
     time::{Duration, Instant},
 };
 
-use auris_phone::{
-    Link, No, Value,
-    lines::{Lines, Order, Said},
-};
 use auris_protocol::auris::Reason;
 
-use super::Bad;
+use crate::{
+    Link, No, Value,
+    known::Kept,
+    lines::{Lines, Order, Said},
+};
+
+/// Something is not as it has to be.
+pub type Bad = String;
 
 /// How long each answer may take, in seconds. The person may have to answer macOS in the first two.
 const READY: u64 = 180;
@@ -25,21 +27,33 @@ const WRITTEN: u64 = 40;
 const REPLY: u64 = 15;
 /// The device ends a connection without a proof so long after Welcome.
 const PROOF: u64 = 60;
+/// So long the script may take, with a person who has to press.
+const ASKED: u64 = 120;
 /// This much of it is for the proof itself, after somebody has pressed the button.
 const PROOF_NEEDS: u64 = 15;
 /// The radio may lose a connection.
 const TRIES: usize = 3;
 
+/// Who reaches the button of the device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Button {
+    /// The bridge is a stand-in with a simulated device.
+    StandIn,
+    /// `scripts/mac_phone.py`, over the input and output of this program.
+    Script,
+    /// The same script, but the app around the bridge passes it on.
+    App,
+}
+
 pub struct Bridge {
-    child: RefCell<Child>,
-    to: RefCell<Option<ChildStdin>>,
+    to: RefCell<Option<Box<dyn Write>>>,
     from: Receiver<Result<Said, Bad>>,
-    stand_in: bool,
+    button: Button,
     connections: Cell<usize>,
 }
 
 /// Reads until the bridge ends, or says something wrong.
-fn listen(mut from: ChildStdout, to: Sender<Result<Said, Bad>>) {
+fn listen(mut from: impl Read, to: Sender<Result<Said, Bad>>) {
     let (mut lines, mut some) = (Lines::default(), [0; 4096]);
     let wrong = |why: &dyn std::fmt::Debug| {
         let _ = to.send(Err(format!("a line of the bridge is damaged: {why:?}")));
@@ -72,22 +86,18 @@ fn listen(mut from: ChildStdout, to: Sender<Result<Said, Bad>>) {
 }
 
 impl Bridge {
-    pub fn start(command: &[String], stand_in: bool) -> Result<Self, Bad> {
-        let mut child = Command::new(&command[0])
-            .args(&command[1..])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .map_err(|error| format!("the bridge does not start: {error}"))?;
-        let (sender, from) = channel();
-        let (to, out) = (child.stdin.take(), child.stdout.take());
-        let out = out.expect("it is piped");
-        std::thread::spawn(move || listen(out, sender));
+    /// Waits until the other side may use the radio.
+    pub fn start(
+        from: impl Read + Send + 'static,
+        to: impl Write + 'static,
+        button: Button,
+    ) -> Result<Self, Bad> {
+        let (sender, heard) = channel();
+        std::thread::spawn(move || listen(from, sender));
         let bridge = Self {
-            child: RefCell::new(child),
-            to: RefCell::new(to),
-            from,
-            stand_in,
+            to: RefCell::new(Some(Box::new(to))),
+            from: heard,
+            button,
             connections: Cell::new(0),
         };
         match bridge.hear(READY)? {
@@ -136,32 +146,108 @@ impl Bridge {
 
     /// Opens pairing for 60 seconds. Nobody is connected, so there is time to press the button by hand.
     pub fn press(&self) -> Result<(), Bad> {
-        self.button(&Order::Press, "press")
+        self.button(Order::Press, "press")
     }
 
     /// The same while the phone is connected without a proof. The device does not wait long for that.
     pub fn press_for_proof(&self, welcome: Instant) -> Result<(), Bad> {
         let left = seconds_to_press(welcome.elapsed());
-        self.button(&Order::Press, &format!("press {left}"))
+        self.button(Order::Press, &format!("press {left}"))
     }
 
     /// The device forgets all phones. Gives what was seen of that.
     pub fn hold(&self) -> Result<&'static str, Bad> {
-        self.button(&Order::Hold, "hold")?;
-        Ok(match self.stand_in {
+        self.button(Order::Hold, "hold")?;
+        Ok(match self.button == Button::StandIn {
             true => "the simulated device says that its factory reset is done",
             false => "the device has started again after BOOT was held",
         })
     }
 
-    /// `script` is the order for `mac_phone.py`.
-    fn button(&self, order: &Order, script: &str) -> Result<(), Bad> {
-        if !self.stand_in {
-            return ask_script(script);
+    /// Whether the device can start again. A simulated one cannot.
+    pub fn can_restart(&self) -> bool {
+        self.button != Button::StandIn
+    }
+
+    /// Starts the device again, as if its power had been away. Its phones stay.
+    pub fn restart(&self, radio: Radio<'_>) -> Result<(), Bad> {
+        let mut is_done = self.button == Button::Script;
+        match is_done {
+            true => ask_script("restart")?,
+            false => self.order(&Order::Ask("restart".into()))?,
         }
+        let mut is_gone = false;
+        while !(is_done && is_gone) {
+            match self.hear(ASKED)? {
+                Said::Done if !is_done => is_done = true,
+                Said::Disconnected if !is_gone => is_gone = true,
+                Said::Failed(why) => return Err(why),
+                other => return Err(unexpected(&other)),
+            }
+        }
+        drop(radio);
+        Ok(())
+    }
+
+    /// Gives the radio a frame, and does not wait for anything.
+    pub fn throw(&self, frame: Vec<u8>) -> Result<(), Bad> {
+        self.order(&Order::Write(frame))
+    }
+
+    /// Leaves at once, whatever is on its way.
+    pub fn break_off(&self, radio: Radio<'_>) -> Result<(), Bad> {
+        self.order(&Order::Disconnect)?;
+        self.ended(radio)
+    }
+
+    /// Waits for the end of the connection. What else still comes does not count.
+    pub fn ended(&self, radio: Radio<'_>) -> Result<(), Bad> {
+        while self.hear(REPLY)? != Said::Disconnected {}
+        drop(radio);
+        self.left()
+    }
+
+    /// `script` is the order for `mac_phone.py`.
+    fn button(&self, order: Order, script: &str) -> Result<(), Bad> {
+        if self.button != Button::StandIn {
+            return self.ask(script);
+        }
+        self.does(&order, REPLY)
+    }
+
+    /// Asks `scripts/mac_phone.py`, which has the cable to the board.
+    fn ask(&self, what: &str) -> Result<(), Bad> {
+        match self.button {
+            Button::Script => ask_script(what),
+            _ => self.does(&Order::Ask(what.into()), ASKED),
+        }
+    }
+
+    fn does(&self, order: &Order, seconds: u64) -> Result<(), Bad> {
         self.order(order)?;
-        match self.hear(REPLY)? {
+        match self.hear(seconds)? {
             Said::Done => Ok(()),
+            Said::Failed(why) => Err(why),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// Keeps the keys of this phone where the system keeps such things. Only the app has such a place.
+    pub fn keep(&self, kept: &Kept) -> Result<(), Bad> {
+        match self.button {
+            Button::App => self.does(&Order::Keep(kept.to_bytes()), REPLY),
+            _ => Ok(()),
+        }
+    }
+
+    /// What the app has kept, also from an earlier start.
+    pub fn kept(&self) -> Result<Kept, Bad> {
+        self.order(&Order::Kept)?;
+        match self.hear(REPLY)? {
+            Said::Kept(bytes) => {
+                Kept::from_bytes(&bytes).ok_or("the stored key has a wrong length".into())
+            }
+            Said::Failed(why) => Err(why),
             other => Err(unexpected(&other)),
         }
     }
@@ -210,13 +296,18 @@ impl Bridge {
             Said::Failed(why) => return Err(why),
             other => return Err(unexpected(&other)),
         }
-        match self.stand_in {
-            true => Ok(()),
-            false => ask_script("left"),
+        self.left()
+    }
+
+    /// Waits until the device has noticed that the phone is gone.
+    pub fn left(&self) -> Result<(), Bad> {
+        match self.button {
+            Button::StandIn => Ok(()),
+            _ => self.ask("left"),
         }
     }
 
-    /// The bridge has to end by itself, and say nothing more.
+    /// The other side has to end by itself, and say nothing more.
     pub fn end(self) -> Result<(), Bad> {
         self.to.take();
         let end = Instant::now() + Duration::from_secs(10);
@@ -225,35 +316,13 @@ impl Bridge {
                 .from
                 .recv_timeout(end.saturating_duration_since(Instant::now()))
             {
-                Err(RecvTimeoutError::Disconnected) => break,
+                Err(RecvTimeoutError::Disconnected) => return Ok(()),
                 Err(RecvTimeoutError::Timeout) => return Err("the bridge does not end".into()),
                 Ok(Ok(Said::Note(_))) => {}
                 Ok(Ok(other)) => return Err(unexpected(&other)),
                 Ok(Err(why)) => return Err(why),
             }
         }
-        let code = self.child.borrow_mut().wait();
-        match code {
-            Ok(code) if code.success() => Ok(()),
-            other => Err(format!("the bridge ended with {other:?}")),
-        }
-    }
-}
-
-impl Drop for Bridge {
-    fn drop(&mut self) {
-        // It ends when it hears nothing more. After a while, it has to.
-        self.to.take();
-        let mut child = self.child.borrow_mut();
-        let end = Instant::now() + Duration::from_secs(3);
-        while Instant::now() < end {
-            if !matches!(child.try_wait(), Ok(None)) {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        let _ = child.kill();
-        let _ = child.wait();
     }
 }
 
@@ -269,7 +338,6 @@ fn unexpected(said: &Said) -> Bad {
     format!("the bridge said {word:?} at the wrong time")
 }
 
-/// Asks `scripts/mac_phone.py`, which has the cable to the board.
 fn ask_script(what: &str) -> Result<(), Bad> {
     println!("@{what}");
     let mut answer = String::new();

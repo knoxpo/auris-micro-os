@@ -81,8 +81,8 @@ alone() {
 only_tests_have_the_phone() {
   local users out
   users=$(cargo tree --locked --workspace --all-features --target all -e normal,build -i auris-phone --depth 1 --prefix none) || return
-  # Its own line is the only one.
-  [ "$(wc -l <<<"$users")" -eq 1 ] || { echo "$users"; echo "auris-phone is only for tests"; return 1; }
+  # Its own line, and that of the iPhone test app, which nobody uses.
+  [ "$(grep -vc '^auris-phone-app ' <<<"$users")" -eq 1 ] || { echo "$users"; echo "auris-phone is only for tests"; return 1; }
   users=$(cargo tree --locked --workspace --all-features --target all -e normal,build -i spake2plus --depth 1 --prefix none | tail -n +2) || return
   [[ "$users" == "auris-phone "* ]] && [ "$(wc -l <<<"$users")" -eq 1 ] ||
     { echo "$users"; echo "spake2plus is only for tests"; return 1; }
@@ -135,7 +135,7 @@ esp32() {
   # So are the programs for core 1, because they turn on `second-core` of the packages that every program has. The radio
   # beside core 1 is one of them only with a feature.
   build_esp32 --workspace --exclude auris-pack --exclude auris-cli --exclude auris-board --exclude auris-c \
-    --exclude auris-schema --exclude auris-phone \
+    --exclude auris-schema --exclude auris-phone --exclude auris-phone-app \
     $(printf ' --exclude %s' $seals) --exclude example-esp32-second-core-test --exclude example-esp32-second-core-bench &&
     build_esp32 $(printf ' -p %s' $seals) &&
     build_esp32 -p example-esp32-second-core-test &&
