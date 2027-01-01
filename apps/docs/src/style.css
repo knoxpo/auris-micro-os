@@ -6731,26 +6731,13 @@ a:has(> .au-install-link):hover {
 .au-journey-today .au-growing .buddy + .buddy {
   animation-delay: 180ms;
 }
-/* The mouse moves: the round waits, and every eye goes to the mouse. The window of the glyph has its
-   middle 10.5 to the right of the core and 13.5 above it. */
+/* src/watch-mouse.ts turns these to the mouse while it moves. */
 .au-growing :is(.eye, .watcher) {
-  transition: transform 160ms ease-out;
+  transform-box: fill-box;
+  transform-origin: center;
 }
 .au-growing .watcher {
-  transform-box: fill-box;
   transform-origin: 50% 100%;
-}
-.au-journey-today[data-watching] .au-growing * {
-  animation-play-state: paused;
-}
-.au-journey-today[data-watching] .au-growing .core {
-  animation: none;
-}
-.au-journey-today[data-watching] .watcher {
-  transform: rotate(calc(var(--look-x, 0) * 5deg)) scaleY(calc(1 - var(--look-y, 0) * 0.04));
-}
-.au-journey-today[data-watching] .eye {
-  transform: translate(calc(10.5px + var(--look-x, 0) * 17px), calc(-13.5px + var(--look-y, 0) * 18px));
 }
 @keyframes au-body {
   0%, 22%, 24%, 42%, 84%, 97%, 100% { transform: none; }

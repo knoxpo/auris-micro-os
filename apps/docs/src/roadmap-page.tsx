@@ -5,6 +5,7 @@ import { GrowingMark } from './growing-mark';
 import { SiteLayout, Traces } from './product';
 import { repository, roadmapPage } from './products';
 import { count, type ItemState, journey, type Phase, stateOf } from './roadmap';
+import { watchMouse } from './watch-mouse';
 
 const source = `${repository}/blob/main/docs/roadmap.md`;
 const icons = { Done: Check, Partly: CircleDashed, Planned: Circle };
@@ -171,42 +172,9 @@ function Today({ phases, planned }: { phases: Phase[]; planned: number }) {
   const today = useRef<HTMLDivElement>(null);
   /** While the mouse moves over the opening, Auris and its companions stop what they do and watch it. */
   useEffect(() => {
-    const element = today.current;
-    const hero = element?.closest<HTMLElement>('.au-journey-hero');
-    if (!element || !hero) return;
-    const still = matchMedia('(prefers-reduced-motion: reduce)');
-    let rest = 0;
-    let last = '';
-    const carryOn = () => {
-      delete element.dataset.watching;
-      // The eye starts its round anew, so it has to catch up with the body.
-      const [body] = element.querySelector('.whole')?.getAnimations() ?? [];
-      for (const look of element.querySelector('.core')?.getAnimations() ?? []) look.currentTime = body?.currentTime ?? 0;
-    };
-    const watch = ({ pointerType, clientX, clientY }: PointerEvent) => {
-      // A browser also sends this when the page moves below a mouse that rests.
-      const place = `${clientX} ${clientY}`;
-      if (pointerType === 'touch' || still.matches || place === last) return;
-      last = place;
-      for (const figure of element.querySelectorAll<SVGGElement>('.watcher')) {
-        const shell = figure.querySelector('.body, .nano, .lite');
-        if (!shell) continue;
-        const { left, top, width, height } = shell.getBoundingClientRect();
-        const [x, y] = [clientX - left - width / 2, clientY - top - height / 2];
-        // The eye goes all the way to the side once the mouse is outside the figure.
-        const far = Math.max(Math.hypot(x, y), width / 2);
-        figure.style.setProperty('--look-x', (x / far).toFixed(3));
-        figure.style.setProperty('--look-y', (y / far).toFixed(3));
-      }
-      element.dataset.watching = '';
-      clearTimeout(rest);
-      rest = window.setTimeout(carryOn, 900);
-    };
-    hero.addEventListener('pointermove', watch);
-    return () => {
-      hero.removeEventListener('pointermove', watch);
-      clearTimeout(rest);
-    };
+    const hero = today.current?.closest<HTMLElement>('.au-journey-hero');
+    const drawing = today.current?.querySelector('svg');
+    if (hero && drawing) return watchMouse(drawing, hero);
   }, []);
   return (
     <div className="au-journey-today" ref={today}>

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { root } from '../scripts/paths';
 import { arrives, growthAt, pieces } from './growing-mark';
 import { count, journey, phasesOf } from './roadmap';
+import { step } from './watch-mouse';
 
 const text = await Bun.file(join(root, 'docs/roadmap.md')).text();
 const phases = phasesOf(text);
@@ -13,6 +14,21 @@ test('the page has every item of the roadmap once, in the order of the journey',
   expect(items.length).toBe(text.match(/^- \[[ x]\] /gm)?.length ?? 0);
   expect(count(items, 'Done')).toBe(text.match(/^- \[x\] /gm)?.length ?? 0);
   for (const { title } of items) expect(title).not.toMatch(/\*\*|`|\]\(|Done when|Proof:|^\s*$/);
+});
+
+test('an eye gets to the mouse without a jump, at any frame rate', () => {
+  const after = (frames: number) => {
+    const eye = { at: 0, speed: 0, to: 1 };
+    let last = 0;
+    for (let i = 0; i < frames; i++) {
+      step(eye, 15, 0.2 / frames);
+      expect(eye.at).toBeGreaterThanOrEqual(last);
+      expect(eye.at).toBeLessThan(1);
+      last = eye.at;
+    }
+    return eye.at;
+  };
+  expect(after(12)).toBeCloseTo(after(24), 6);
 });
 
 test('the table of the roadmap counts what is ticked', () => {

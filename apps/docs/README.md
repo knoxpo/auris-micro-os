@@ -102,7 +102,8 @@ started, and a dashed drawing before that.
 
 The opening fills the window and ends in the switch for the order, where the circuit starts. Auris stands there as it is
 today, at the last phase that was started, and plays a round of five acts (the keyframes `au-body` and after in
-`src/style.css`). While the mouse moves there, the round waits and all three figures watch the mouse.
+`src/style.css`). While the mouse moves there, the round waits and all three figures watch the mouse
+(`src/watch-mouse.ts`).
 
 A card is dim until Auris reaches its branch. Then the current runs from the traces to the card, and the card gets bright.
 
