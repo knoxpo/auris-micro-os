@@ -1,8 +1,8 @@
 import { Link } from 'react-router';
 import { Meaning, reasons, Words } from '@/components/name';
 import { Section, SiteLayout, Traces } from '@/components/product';
-import { promises, support, tickets } from '@/data/about';
-import { aboutPage, repository, roadmapPage } from '@/data/products';
+import { promises, sponsors, tickets } from '@/data/about';
+import { aboutPage, roadmapPage } from '@/data/products';
 import { count, journey, type Phase, stateOf } from '@/data/roadmap';
 
 const stateText = { Done: 'Done', Partly: 'In progress', Planned: 'Planned' };
@@ -159,19 +159,15 @@ export default function About({ phases }: { phases: Phase[] }) {
               </div>
             </div>
             <div id="support">
-              <h3>
-                Donate to the research {!support.open && <span className="au-chip">Not open yet</span>}
-              </h3>
+              <h3>Donate to the research</h3>
               <p>
                 Tests on real hardware are what is missing most: a second board for secure boot, and real parts for
-                the test bench.{' '}
-                {support.open
-                  ? 'You can support this work through GitHub Sponsors.'
-                  : 'Donations will go through GitHub Sponsors. Until they open, a star helps others to find Auris.'}
+                the test bench. People, schools and companies can support this work through GitHub Sponsors, each month or
+                once.
               </p>
               <div className="flex flex-wrap gap-3">
-                <a href={support.open ? support.url : repository} className="au-button" data-primary={support.open || undefined}>
-                  {support.open ? 'Donate on GitHub Sponsors' : 'Star Auris on GitHub'}
+                <a href={sponsors} className="au-button" data-primary>
+                  Donate on GitHub Sponsors
                 </a>
               </div>
             </div>

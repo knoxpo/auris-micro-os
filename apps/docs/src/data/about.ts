@@ -2,8 +2,8 @@ import type { journey } from './roadmap';
 
 type PhaseId = (typeof journey)[number]['id'];
 
-/** Donations. Set `open` to true once GitHub shows the page at `url`, and not before: the button would lead nowhere. */
-export const support = { url: 'https://github.com/sponsors/knoxpo', open: false };
+/** Where people and companies can sponsor Auris. The tiers are only there. */
+export const sponsors = 'https://github.com/sponsors/knoxpo';
 
 /** The tickets that anyone can start with. */
 export const tickets = 'https://github.com/orgs/knoxpo/projects/2/views/3';
