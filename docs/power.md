@@ -75,6 +75,12 @@ has stored no measurement of its ADC. With one the error is smaller, but nobody 
 So [calibrate each board](board-files.md#a-voltage), or set both limits higher by that much.
 `auris build` warns if `monitor` has no calibration, and `reading.value.calibrated` tells the program.
 
+## On a running device
+
+If the program has the shell, [`auris inspect power`](../apps/docs/content/docs/cli/power.md#the-battery) shows the
+last voltage, how old it is, and whether there is enough. `scripts/shell_test.sh emulator power` and
+`board power` try it with the example, built with the feature `shell`. Both pass, without a battery.
+
 ## No percentage
 
 The service shows a voltage as a voltage. How full a battery is also depends on its age, its temperature
@@ -111,5 +117,4 @@ voltage goes. If it is above, there is no voltage and the level is `Unknown`.
 ## Not there yet
 
 - A test on the ESP32, with a real battery and a multimeter. It also has to show how far off the voltage is.
-- The battery in [`auris inspect power`](../apps/docs/content/docs/cli/power.md), which shows only sleep so far.
 - Any driver for a fuel gauge or a charger.

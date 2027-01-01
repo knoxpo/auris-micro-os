@@ -1,7 +1,7 @@
 """Talks to the shell of examples/esp32/shell-test: with the real `auris` command, in frames, and as somebody
 types in any terminal. Then to a release of it, whose shell runs only what is signed, and with the real command to
-examples/esp32/apps. At last, `auris time set` with a release. shell_test.sh starts it. Arguments: all, or time or
-tasks for only that part, `auris`, the folder with the programs and keys, and then
+examples/esp32/apps. At last, `auris time set` with a release. shell_test.sh starts it. Arguments: all, or time,
+tasks or power for only that part, `auris`, the folder with the programs and keys, and then
 either the port of the board, or the emulator, the size of the profile, and an image that starts on trial or
 nothing.
 It ends by itself after LIMIT seconds, whatever the device does."""
@@ -995,11 +995,38 @@ def processor_times_signed():
     check("auris inspect tasks: the owner sees them", status == 0 and "text" in times(out)[0], (status, out, err))
 
 
+def battery():
+    """The program `power`. Nobody needs to connect a battery, so the board may find any voltage or none."""
+    global everything
+    everything = b""
+    device.open(reset=True)
+    printed = rb"\npower: battery, (?:no voltage: (\w+)|(\d+) mV, (?:not )?calibrated, (\w+))\r?\n"
+    start = listen(120, lambda data: re.search(printed, data))
+    check("battery: the program measures", re.search(printed, start), start)
+    command, env = auris_command()
+    command[1:2] = ["inspect", "power"]
+    done = subprocess.run(command, env=env, capture_output=True, text=True, errors="replace", timeout=400,
+                          stdin=subprocess.DEVNULL)
+    device.is_lent = False
+    out = done.stdout
+    shown = re.search(r"^battery    (no voltage: \w+|\d+ mV, not calibrated), (\d+) s ago\nenough     (yes|no, .+)$", out, re.M)
+    check("auris inspect power: the battery, and if it is enough", done.returncode == 0 and shown,
+          (done.returncode, out, done.stderr))
+    check("it was measured in the last seconds", shown and int(shown[2]) <= 10, out)
+    check("and the sleep as before", out.startswith("sleep      never. auris.toml has no [services.sleep]\n"), out)
+    if isinstance(device, Emulator):
+        check("the emulator has no ADC, so there is no voltage and no yes",
+              "no voltage: NoResult, " in out and "enough     no, without a voltage\n" in out, out)
+    used_stack("battery", ends("", "threads", 0, "console"), "console")
+
+
 TESTS = [("test", development_build), ("release", signed_release), ("off", without_shell), ("apps", two_apps),
          ("log", lambda: with_log(False)), ("log-release", lambda: with_log(True))]
 TIME_TESTS = [("clock", signed_time), ("signed", without_clock), ("clock-off", clock_without_shell)]
+POWER_TESTS = [("power", battery)]
 TASK_TESTS = [("times", processor_times), ("times-signed", processor_times_signed)]
-for image, test in {"all": TESTS + TIME_TESTS + TASK_TESTS, "time": TIME_TESTS, "tasks": TASK_TESTS}[which]:
+for image, test in {"all": TESTS + TIME_TESTS + TASK_TESTS + POWER_TESTS, "time": TIME_TESTS, "tasks": TASK_TESTS,
+                    "power": POWER_TESTS}[which]:
     device = start_with(f"{work}/{image}/all.img")
     try:
         test()

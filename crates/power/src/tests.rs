@@ -1,5 +1,9 @@
 //! A made-up battery with a made-up clock.
 
+extern crate std;
+
+use std::{format, string::String};
+
 use super::{Level::*, *};
 
 /// Takes readings at these seconds, and compares each answer.
@@ -110,4 +114,58 @@ fn the_last_answer_wears_off() {
     // At the end of the count, no old answer comes back.
     latest.set(u64::MAX, Enough);
     assert!(!latest.is_enough(u64::MAX));
+}
+
+#[test]
+fn it_says_what_inspect_power_shows() {
+    let why: &dyn Debug = &"TooLow";
+    let waits = "no, it was too low, and has to be high enough for 10 s";
+    for (voltage, level, age, battery, enough) in [
+        (
+            Ok((3912, true)),
+            Enough,
+            1_999_999,
+            "3912 mV, calibrated, 1",
+            "yes",
+        ),
+        (
+            Ok((3912, false)),
+            Enough,
+            29_000_000,
+            "3912 mV, not calibrated, 29",
+            "yes",
+        ),
+        (
+            Ok((3912, true)),
+            Enough,
+            30_000_000,
+            "3912 mV, calibrated, 30",
+            "no, the last reading is too old",
+        ),
+        (Ok((3400, true)), Low, 0, "3400 mV, calibrated, 0", waits),
+        // It recovers.
+        (Ok((3912, true)), Low, 0, "3912 mV, calibrated, 0", waits),
+        (
+            Ok((3912, true)),
+            Unknown,
+            0,
+            "3912 mV, calibrated, 0",
+            "no, not high enough for 10 s yet",
+        ),
+        (
+            Err(why),
+            Unknown,
+            0,
+            "no voltage: \"TooLow\", 0",
+            "no, without a voltage",
+        ),
+    ] {
+        let at = 60 * SECOND_US;
+        let mut out = String::new();
+        show(&mut out, voltage, level, at, at + age).unwrap();
+        assert_eq!(
+            out,
+            format!("battery    {battery} s ago\nenough     {enough}\n")
+        );
+    }
 }

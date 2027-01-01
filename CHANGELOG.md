@@ -6,6 +6,10 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 ## Unreleased
 
+### The running device
+
+- `auris inspect power` shows the battery of a program with `[services.power]`: the last voltage, how old it is, and whether there is enough. It works in the emulator and on the ESP32, but no battery was connected yet. See [auris inspect power](apps/docs/content/docs/cli/power.md#the-battery).
+
 ### Documentation
 
 - The site has a [roadmap](https://auris.knoxpo.com/roadmap): what is done, what is being built and what comes next, as a circuit that Auris travels along.

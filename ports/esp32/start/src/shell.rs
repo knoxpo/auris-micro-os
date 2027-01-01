@@ -1,6 +1,10 @@
 //! Commands on the running device, over the serial line, beside the text that the program prints.
 
-use core::fmt;
+use core::{
+    fmt,
+    ptr::null_mut,
+    sync::atomic::{AtomicPtr, Ordering::Relaxed},
+};
 
 use auris_chip_esp32::console::Console;
 use auris_kernel::ThreadCx;
@@ -55,6 +59,27 @@ pub fn over_cable(cx: ThreadCx, access: &Access, commands: &'static Commands) ->
         answers::look_for_keys(access);
         answers::answer(cx, access, commands)
     }
+}
+
+/// Writes what the power service knows about the battery.
+type ShowBattery = fn(&ThreadCx, &mut dyn fmt::Write) -> fmt::Result;
+static BATTERY: AtomicPtr<()> = AtomicPtr::new(null_mut());
+
+/// From now on, the command `power` calls this at its end. A program without a battery never does, and so holds
+/// none of its code.
+#[doc(hidden)]
+pub fn show_battery(show: ShowBattery) {
+    BATTERY.store(show as *mut (), Relaxed);
+}
+
+#[cfg(not(feature = "shell-off"))]
+fn battery(cx: &ThreadCx, out: &mut dyn fmt::Write) -> fmt::Result {
+    let show = BATTERY.load(Relaxed);
+    if show.is_null() {
+        return Ok(());
+    }
+    // SAFETY: only `show_battery` writes it, with a function of this type.
+    unsafe { core::mem::transmute::<*mut (), ShowBattery>(show)(cx, out) }
 }
 
 /// Behind `shell::println!`. Each line goes out at once if it has room in the send buffer, so nothing that

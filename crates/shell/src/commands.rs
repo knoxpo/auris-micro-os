@@ -32,8 +32,8 @@ pub trait Device {
     fn stop(&mut self);
     /// Sends what is still in the send buffer, and restarts. On a chip, it never returns.
     fn restart(&mut self);
-    /// Says how it sleeps and what keeps it awake, with [`power`](crate::power). A program that never sleeps
-    /// leaves this as it is, and does not hold the code for it.
+    /// Says how it sleeps and what keeps it awake, with [`power`](crate::power), and what it knows about its
+    /// battery. A device that never sleeps and has no battery leaves this as it is.
     fn power(&mut self, out: &mut dyn Write) -> fmt::Result {
         out.write_str(NEVER_SLEEPS)
     }
