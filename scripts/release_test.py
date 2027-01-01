@@ -1,6 +1,6 @@
 """Tests release.py and the npm launcher with a stand-in for the `auris` program, in a small
 repository of its own. Builds nothing, publishes nothing and uses no network."""
-import contextlib, hashlib, importlib.util, io, json, os, pty, select, shutil, signal, struct
+import base64, contextlib, datetime, email.utils, hashlib, importlib.util, io, json, os, pty, select, shutil, signal, struct
 import subprocess, sys, tarfile, tempfile, time, zipfile
 from pathlib import Path
 
@@ -10,7 +10,7 @@ here = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("release", here / "release.py")
 release = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(release)
-changelog = release.changelog
+changelog, registries = release.changelog, release.registries
 temporary = tempfile.TemporaryDirectory()
 work = Path(temporary.name).resolve()
 runtimes = [found for found in map(shutil.which, ("node", "bun")) if found]
@@ -28,7 +28,8 @@ texts = {name: (root / name).read_text() for name in release.TEXTS}
 (root / ".gitignore").write_text("/target/\n")
 (root / "CHANGELOG.md").write_text("# Changelog\n\n## Unreleased\n")
 CARGO = '[workspace]\nmembers = []\n\n[workspace.package]\nversion = "0.0.0"\nedition = "2024"\n\n' \
-        '[workspace.dependencies]\nversion = "=9.9.9"\n'
+        '[workspace.dependencies]\nversion = "=9.9.9"\nauris = { package = "auris-os", path = "a", version = "=0.0.0" }\n' \
+        'auris-device = { path = "d", version = "7.0.0" }\n'
 (root / "Cargo.toml").write_text(CARGO)
 release.ROOT = root
 
@@ -66,7 +67,11 @@ calls = work / "calls"
 (tools / "npm").write_text(f'''#!/bin/sh
 case $1 in
   --version) echo "${{NPM_VERSION:-11.15.0}}" ;;
-  view) echo "$@" >>"{calls}"; [ "$2" = "$ON_NPM" ] && echo "${{2##*@}}" || exit 1 ;;
+  view)
+    echo "$@" >>"{calls}"
+    case $* in *npm.pkg.github.com) [ "$2" = "$ON_PACKAGES" ] && echo "$DIST" || exit 1; exit 0 ;; esac
+    [ "$2" = "$ON_NPM" ] && echo "${{2##*@}}" || exit 1 ;;
+  publish) echo "$@" >>"{calls}"; case $2 in *"${{REFUSED:-nothing}}"*) exit 1 ;; esac ;;
   stage)
     [ "$2" = list ] || {{ echo "$@" >>"{calls}"; case $3 in *"${{REFUSED:-nothing}}"*) exit 1 ;; esac; exit 0; }}
     [ "$3" != "$BROKEN" ] || {{ echo "npm error"; exit 1; }}
@@ -89,7 +94,7 @@ for name in ("npm", "gh"):
 os.environ["PATH"] = f"{tools}:{os.environ['PATH']}"
 for name in ("GITHUB_ACTIONS", "GITHUB_REF_NAME", "NPM_VERSION"):
     os.environ.pop(name, None)
-for name in ("ON_NPM", "STAGED", "STAGED_VERSION", "BROKEN", "REFUSED", "ON_GITHUB"):
+for name in ("ON_NPM", "STAGED", "STAGED_VERSION", "BROKEN", "REFUSED", "ON_GITHUB", "ON_PACKAGES", "DIST"):
     os.environ[name] = ""
 PROGRAM = b"#!/bin/sh\necho auris 0.1.0\n"
 licensed = CARGO.replace("0.0.0", "0.1.0").replace('edition', 'license = "TEST"\nedition')
@@ -124,6 +129,7 @@ for changes, reason in [
     (dict(licence=False), "there is no LICENSE file"),
     (dict(cargo=licensed.replace("license", "licence")), "Cargo.toml has no license"),
     (dict(dirty=True), "changes that are not committed"),
+    (dict(cargo=licensed.replace("=0.1.0", "=0.0.9")), "asks for crates of another version"),
     (dict(notes=False), "CHANGELOG.md has no text under `## 0.1.0`"),
     (dict(late=True), "CHANGELOG.md has changes under Unreleased"),
     (dict(tag="v9"), "the tag v0.1.0 is not on this commit"),
@@ -131,7 +137,8 @@ for changes, reason in [
     *((dict(old=name), f"there is no release: {name}") for name in release.TEXTS if release.UNPUBLISHED.search(texts[name])),
 ]:
     prepare(**changes)
-    for function, end in ((release.publish, "nothing was handed to npm"), (release.draft, "no draft was made")):
+    for function, end in ((release.publish, "nothing was handed to npm"), (release.draft, "no draft was made"),
+                          (release.publish_on_github, "nothing was published on GitHub")):
         out, code = run(function, True)
         reasons = [line for line in out.splitlines() if line.startswith("in the way: ")]
         assert reasons and all(reason in line for line in reasons), out
@@ -234,6 +241,137 @@ os.environ["GITHUB_ACTIONS"] = "true"
 assert run(release.publish, True)[1] == 0 and all(line.endswith(" --provenance") for line in staged())
 del os.environ["GITHUB_ACTIONS"]
 
+
+# On GitHub, the same packages have the name of the owner, and nothing else is different.
+ours, theirs = [content(folder / release.tgz_name(name, "0.1.0")) for folder, name in
+                ((npm, manifest["name"]), (release.npm_github(), "@knoxpo/auris"))]
+ours, theirs = [(files, json.loads(files.pop("package/package.json")[0])) for files in (ours, theirs)]
+assert ours[0] == theirs[0] and theirs[1].pop("publishConfig") == {"registry": "https://npm.pkg.github.com"}
+ours[1].pop("publishConfig", None)
+assert json.dumps(ours[1]).replace("@auris-os/", "@knoxpo/") == json.dumps(theirs[1]), theirs
+assert len(list(release.npm_github().iterdir())) == 5
+
+
+def on_github(live=True, **changes):
+    calls.write_text("")
+    os.environ.update({**dict(ON_PACKAGES="", DIST="", REFUSED=""), **changes})
+    out, code = run(release.publish_on_github, live)
+    return out, code, [line for line in calls.read_text().splitlines() if line.startswith("publish")]
+
+
+out, code, asked = on_github(live=False)
+assert code == 0 and not asked and out.count("would run: npm publish") == 5, out
+out, code, asked = on_github()
+assert code == 0 and len(asked) == 5 and "knoxpo-auris-0.1.0.tgz" in asked[-1], (code, asked)
+assert all(line.endswith(" --registry https://npm.pkg.github.com --tag latest") for line in asked), asked
+# One that is there is left alone. With other contents, it is named, and so is one that GitHub refuses.
+file = release.npm_github() / release.tgz_name("@knoxpo/auris", "0.1.0")
+same = "sha512-" + base64.b64encode(hashlib.sha512(file.read_bytes()).digest()).decode()
+out, code, asked = on_github(ON_PACKAGES="@knoxpo/auris@0.1.0", DIST=json.dumps({"integrity": same}))
+assert code == 0 and len(asked) == 4 and "@knoxpo/auris 0.1.0 is on GitHub already" in out, out
+out, code, asked = on_github(ON_PACKAGES="@knoxpo/auris@0.1.0", DIST=json.dumps({"integrity": "sha512-x"}))
+assert "with other contents" in code and len(asked) == 4, code
+out, code, asked = on_github(REFUSED="linux-x64")
+assert "GitHub did not take @knoxpo/auris-linux-x64" in code and len(asked) == 5, code
+on_github(live=False)
+
+# The crates: only the product, each after those that it needs. What is only for tests stays here.
+packages = registries.product(here.parent)
+order = [package["name"] for package in packages]
+assert registries.problems(here.parent, packages) == [] and order[-1] in ("auris-os", "auris-cli"), order
+assert not {"auris-mock-indicator", "auris-bootloader-esp32", "auris"} & set(order) and "auris-device" in order
+for package in packages:
+    assert all(order.index(d["name"]) < order.index(package["name"]) for d in package["dependencies"] if d["name"] in order)
+wrong = [{**packages[0], "description": None, "manifest_path": str(here.parent / "testing/x/Cargo.toml"),
+          "dependencies": [dict(name=name, path="x", kind=kind, req=req) for name, kind, req in
+                           (("left-out", None, "*"), ("for-tests", "dev", "*"), ("both", "dev", "^1"))]}]
+found = "\n".join(registries.problems(here.parent, wrong))
+assert "is in testing/x" in found and "has no description" in found and "for-tests" not in found, found
+assert "needs left-out, which is not published" in found and "needs both, which" in found, found
+
+
+# crates.io is a dictionary here, and Cargo a function that takes a crate or gives an answer.
+def crate(name, version="1.0.0", **files):
+    data = io.BytesIO()
+    with tarfile.open(fileobj=data, mode="w:gz") as tar:
+        for file, text in files.items():
+            info = tarfile.TarInfo(f"{name}-{version}/{file}")
+            info.size = len(text)
+            tar.addfile(info, io.BytesIO(text.encode()))
+    (work / f"{name}.crate").write_bytes(data.getvalue())
+    return data.getvalue()
+
+
+home, there, answers, uploaded, waited = "https://example.com/ours", {}, [], [], []
+three = [dict(name=name, version="1.0.0", repository=home) for name in ("one", "two", "three")]
+packed = {name: crate(name, code=name, **{"Cargo.lock": "1"}) for name in ("one", "two", "three")}
+
+
+def fake_cargo(root, *args, **options):
+    name, answer = args[args.index("-p") + 1], answers.pop(0) if answers else ""
+    assert args[0] == "publish" and args[args.index("--registry") + 1] == "crates-io"
+    if not answer or answer == "lost":
+        uploaded.append(name)
+        there[name] = packed[name]
+    if answer == "taken":
+        there[name] = crate("other", code="new")
+    return subprocess.CompletedProcess(args, 1 if answer else 0, "", answer)
+
+
+real = {name: getattr(registries, name) for name in ("pack", "cargo", "versions", "owners", "fetch", "time")}
+registries.pack = lambda root: (root, three, {name: work / f"{name}.crate" for name in packed})
+registries.cargo = fake_cargo
+registries.versions = lambda name: {"1.0.0": hashlib.sha256(there[name]).hexdigest()} if name in there else None
+registries.owners = lambda name: owner.get(name, {1})
+registries.fetch = lambda address: there[address.split("/")[-2]]
+registries.time = type("Time", (), {"sleep": staticmethod(waited.append)})
+
+
+def crates_io(live=True, found=(), **now):
+    there.clear()
+    there.update(now)
+    uploaded.clear()
+    waited.clear()
+    return run(registries.publish_crates, root, live, list(found))
+
+
+owner = {}
+os.environ.pop("CARGO_REGISTRY_TOKEN", None)
+out, code = crates_io(live=False)
+assert code == 0 and not uploaded and out.count("would publish") == 3 and "Nothing was published" in out, out
+assert "no token for crates.io" in crates_io()[1] and not uploaded
+os.environ["CARGO_REGISTRY_TOKEN"] = "not a token"
+assert crates_io(found=["x"]) == ("in the way: x\n", "release: no crate was published") and not uploaded
+assert crates_io()[1] == 0 and uploaded == ["one", "two", "three"]
+# What is there is left alone, also if only Cargo's own files differ. Other contents stop everything before it starts.
+out, code = crates_io(one=packed["one"], two=crate("other", code="two", **{"Cargo.lock": "2"}))
+assert code == 0 and uploaded == ["three"] and "two 1.0.0 is on crates.io already" in out, out
+for live in (True, False):
+    out, code = crates_io(live=live, two=crate("other", code="new"))
+    assert "in the way: two 1.0.0 is on crates.io with other contents" in out and not uploaded and bool(code) == live, out
+out, code = crates_io(two=crate("other", code="two", **{"Cargo.toml": "evil"}))
+assert "two 1.0.0 is on crates.io with other contents" in out and code and not uploaded, out
+# Somebody else owns one that is there, or takes a free name while this goes on.
+for owner in ({"two": {2}}, {"two": set()}):
+    out, code = crates_io(one=packed["one"], two=packed["two"])
+    assert "one may belong to somebody else: one, two" in out and code and not uploaded, out
+    out, code = crates_io(one=packed["one"])
+    assert "two on crates.io has other owners" in code and uploaded == ["two"], code
+owner = {}
+answers[:] = ["", "taken"]
+out, code = crates_io()
+assert "two 1.0.0 is on crates.io now, with contents that are not ours" in code and uploaded == ["one"], code
+# Too many at once: it waits and goes on. An answer that got lost is no failure. Any other refusal stops it.
+soon = email.utils.format_datetime(datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=5), usegmt=True)
+answers[:] = ["", f"status 429 Too Many Requests: Please try again after {soon} and see x", "", "lost"]
+out, code = crates_io()
+assert code == 0 and uploaded == ["one", "two", "three"] and 280 < max(waited) < 310, (out, waited)
+assert registries.wait_for("status 429") == 600 and registries.wait_for("status 403") is None
+answers[:] = ["", "status 403 Forbidden"]
+out, code = crates_io()
+assert uploaded == ["one"] and "crates.io did not take two" in code and "goes on from here" in code, code
+for name, value in real.items():
+    setattr(registries, name, value)
 
 # The draft: a new one, one from an earlier start, one that is public, and no answer from GitHub.
 def drafted(on_github, live=True):

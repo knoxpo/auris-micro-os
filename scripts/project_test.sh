@@ -77,7 +77,7 @@ grep -qF "problems found with: Rust, ESP32 compiler" <<<"$out" || fail "wrong pr
 # rustup 1.29 writes its settings there whenever it runs, which installs nothing.
 left=$(ls -A "$work/rustup")
 [ -z "$left" ] || [ "$left" = settings.toml ] || fail "doctor tried to install a toolchain: $left"
-sed 's/^auris = { path = "/&\/no\/such/' Cargo.toml >"$work/moved.toml"
+sed 's/^auris = { package = "auris-os", path = "/&\/no\/such/' Cargo.toml >"$work/moved.toml"
 cp Cargo.toml "$work/Cargo.toml"
 cp "$work/moved.toml" Cargo.toml
 if out=$(auris doctor 2>&1); then fail "doctor found no problem"; fi
@@ -734,7 +734,7 @@ assert (code["kind"], code["compiled"]) == ("optional_code", False), code
 assert (device["driver"], device["place"]) == ("auris-adc-voltage", "GPIO34"), device
 assert driver["devices"] == ["battery"] and driver["in_image"], driver
 [kernel] = kernel["found"]
-assert kernel["path"] == ["device", "auris", "auris-kernel"], kernel
+assert kernel["path"] == ["device", "auris-os", "auris-kernel"], kernel
 same = next(p for p in report["packages"] if p["name"] == "auris-kernel")
 assert same.items() <= kernel.items(), kernel
 END

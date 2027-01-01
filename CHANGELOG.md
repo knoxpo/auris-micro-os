@@ -6,6 +6,14 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 ## Unreleased
 
+### Breaking changes
+
+- The package `auris` is called `auris-os` now, because `auris` belongs to somebody else on crates.io. Programs still write `auris::`. In the `Cargo.toml` of a project, add the new name: `auris = { package = "auris-os", git = ... }`. Reports and `Cargo.lock` show the new name.
+
+### Command line
+
+- A release also goes to crates.io and GitHub Packages. `cargo install auris-cli` builds the command from source, and needs `--version` for a preview. `auris build` still takes Auris only from its Git tag. See [releasing](docs/releasing.md#which-crates).
+
 ### Documentation
 
 - The site has a [roadmap](https://auris.knoxpo.com/roadmap): what is done, what is being built and what comes next, as a circuit that Auris travels along.

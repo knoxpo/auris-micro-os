@@ -11,6 +11,7 @@ use toml_edit::{Document, Item, TableLike};
 
 use crate::{
     output::{Failure, string},
+    packages::SYSTEM,
     publish::{self, list, text, visible},
 };
 
@@ -46,7 +47,10 @@ fn place(dependency: &dyn TableLike) -> Place {
 /// say, such as in a package of a larger workspace.
 fn expected(manifest: &Document<String>) -> Option<Place> {
     fn auris(of: Option<&Item>) -> Option<&dyn TableLike> {
-        of?.as_table_like()?.get("auris")?.as_table_like()
+        let table = of?.as_table_like()?;
+        // An entry of [patch] can also have the name of the package.
+        let found = table.get("auris").or_else(|| table.get(SYSTEM))?;
+        found.as_table_like()
     }
     let mut found = auris(manifest.get("dependencies"))?;
     if found.get("workspace").is_some() {

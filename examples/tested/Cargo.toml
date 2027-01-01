@@ -24,7 +24,7 @@ name = "clock"
 harness = false
 
 [dependencies]
-auris = { path = "../../crates/auris", features = ["esp32"] }
+auris = { package = "auris-os", path = "../../crates/auris", features = ["esp32"] }
 
 # Drivers from the registry use the auris-device of Auris, so that there is one copy of it.
 [patch."sparse+https://pkg.auris.knoxpo.com/index/"]
