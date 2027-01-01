@@ -8,7 +8,8 @@
 # crates.io is refused. Last, it publishes `auris-device` and both drivers of the light sensors into the
 # official marketplace, builds one program with one sensor and then with the other, and checks what is
 # refused so that there is only one copy of `auris-device`. The emulator has no light sensor.
-# Uses no network, no settings of Cargo or Git and no registry of this computer, and no board.
+# After it has downloaded what is missing, it uses no network, no settings of Cargo or Git and no registry of
+# this computer, and no board.
 # Without the emulator, which `setup.sh emulator` gets, it says SKIPPED and does the rest.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -36,6 +37,11 @@ flash_size=$(of_layout size)
 program=$CARGO_TARGET_DIR/xtensa-esp32-none-elf/release/device
 rm -rf "$work" "$program" "$result/flash.bin"
 mkdir -p "$work/home" "$work/cargo/registry" "$work/distance/src" "$work/script/src"
+# Everything that is needed below without a network, also for the standard library. Without this, it would only
+# be there if something else had downloaded it before.
+for manifest in Cargo.toml examples/packages/{bh1750,veml7700}/Cargo.toml; do
+  cargo_esp fetch --quiet --locked -Zbuild-std --manifest-path "$manifest"
+done
 # A copy, because Cargo unpacks the packages of the registry beside the others.
 for part in cache index; do
   cp -R "${CARGO_HOME:-$HOME/.cargo}/registry/$part" "$work/cargo/registry/$part"

@@ -16,7 +16,7 @@ They need the feature `async` of the `auris` package, and no other package:
 
 ```toml
 [dependencies]
-auris = { package = "auris-os", git = "https://github.com/knoxpo/auris-micro-os", tag = "v0.1.0-preview.1", features = ["esp32", "async"] }
+auris = { git = "https://github.com/knoxpo/auris-micro-os", tag = "v0.1.0-preview.2", features = ["esp32", "async"] }
 ```
 
 ```rust

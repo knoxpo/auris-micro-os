@@ -42,7 +42,7 @@ The documentation site shows the change log as a page. It changes only with
 ## Each release
 
 1. **Prepare.** `scripts/release.sh prepare`, with a version or without one: then it suggests some. Read
-   the pull request, run `scripts/check.sh` on its branch, and merge it.
+   the pull request, and merge it once it has its checks and [approvals](branches.md).
 2. **Tokens.** Each release gets a new one for npm, because step 9 deletes it. crates.io needs one only
    for [the first release there](#the-first-release-on-cratesio). GitHub Packages needs none.
    [On npmjs.com](https://docs.npmjs.com/creating-and-viewing-access-tokens), your picture,
@@ -89,7 +89,8 @@ The documentation site shows the change log as a page. It changes only with
    ```
 
 10. **Write down the date.** Once the run is done, `scripts/release.sh publish` again. It sees that the
-    release is out, and opens a pull request with its date. Merge it, and publish the site.
+    release is out, and opens a pull request with its date. Merge it in the same way, and
+    publish the site.
 
 npm needs this way. From January 2027, a token [can no longer publish directly](https://docs.npmjs.com/about-access-tokens),
 and a package that does not exist yet [can be staged](https://docs.npmjs.com/staged-publishing).
@@ -127,8 +128,8 @@ gh workflow run release.yml --repo knoxpo/auris-micro-os --ref main
 
 ## Once, before the first release
 
-The two commands were tested with stand-ins for GitHub, before the first real release. Its version,
-0.1.0-preview.1, was prepared by hand, so that release starts at step 2.
+The two commands were tested with stand-ins for GitHub, before the first real release. 0.1.0-preview.1
+was prepared by hand and never released, so the first release is 0.1.0-preview.2.
 
 1. **npm account and organisation.** On npmjs.com, turn on two-factor authentication in your account.
    The packages belong to the organisation `auris-os`, which exists. Open it there, and check that your

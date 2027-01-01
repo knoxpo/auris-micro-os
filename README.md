@@ -108,7 +108,7 @@ has no Bluetooth for your program yet. Images with the radio hold Espressif's cl
 To start a project of your own, you need no copy of this repository:
 
 ```bash
-curl -fsSL https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.1/install.sh | sh
+curl -fsSL https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.2/install.sh | sh
 auris setup                  # what is missing for the ESP32, and asks before it installs
 auris new                    # asks for name, profile and board
 cd device && auris flash --monitor
