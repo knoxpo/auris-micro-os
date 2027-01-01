@@ -21,6 +21,11 @@ NOT CHECKED: that the iPhone still is the owner after that. It had gone to sleep
 THE APP DELETED AND INSTALLED AGAIN, iPhone, on 1 January: it was still the owner and passed the whole test of the light
 iOS keeps the key of an app after the app is deleted. So deleting the app takes nobody's access away. Only the device can do that
 
+A KNOWN PHONE AFTER A FACTORY RESET, Android, a part of scripts/android_phone.sh pair, at commit 05b7838d, on 2 January: passed in the first run
+The phone was the owner. After the reset it came with new Bluetooth keys and its old key. The board did not have that key, and refused everything
+It answers an unknown key like a known one, so the refusal comes one step later. With the label code the phone became the owner again
+NOT TRIED: the old Bluetooth keys of the phone after the reset, because the test removes them. And an iPhone
+
 THE LOGS. Left out: what the board prints at its start, and the lines about each new connection
 
 wrong codes, iPhone
@@ -202,3 +207,17 @@ deleted and installed again, iPhone
 20:14:58   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
 20:14:59 phone test done over the radio, all passed
 20:15:00 The app terminated with the exit code 0.
+
+after a factory reset, Android
+01:55:32 A known phone after a factory reset
+01:55:45 ok   the device has started again after BOOT was held
+01:55:50 ok   connected, and Bluetooth is encrypted. That does not say who the phone is
+01:55:50 ok   the device does not know this phone any more
+01:55:51 ok   the app sees from the answer that the device does not have the key from before
+01:55:51 ok   an app that goes on all the same: refused with NotProved
+01:55:51 ok   asking who the device is, after that: refused with NotProved
+01:55:52   device | Paired(Owner)
+01:55:52 ok   the device has shown that it knows the label code
+01:55:52 ok   this phone is the Owner. The device said so in a sealed message
+01:55:52 ok   the name from before is gone
+01:55:54 phone test done over the radio, all passed

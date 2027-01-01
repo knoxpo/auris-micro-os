@@ -23,6 +23,8 @@ scripts/android_phone.sh codes
 scripts/android_phone.sh breaks 200
 ```
 
+`pair` ends with a second factory reset. The phone then comes with its old key, which has to be refused.
+
 With an owner on the board, for example after `scripts/iphone_test.sh pair`, the Android phone can join as a user:
 
 ```sh
