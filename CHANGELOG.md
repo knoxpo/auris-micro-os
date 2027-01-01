@@ -29,11 +29,20 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 - The first step of the second core of the ESP32: a program can run one function there, without the kernel. It is in the package `auris-kernel-esp32`, with the feature `second-core`, and not in the `auris` package. Core 1 stands still while flash is written, stops at a crash and a restart, and is named in the crash record. It was tested in the emulator and on one board with chip revision 3.1. While core 1 runs, the device does not sleep: a light or deep sleep is refused with the name `core 1`, because the function there has no way to say that it is done. That rule was tried in the emulator and not on a board. **It is not finished:** the supervisor does not watch core 1, and nobody has compared the registers with the reference manual. A repair for the fault 3.15 of the chip is built in. The fault never came in the tests, so the repair is not proven. See [the second core](apps/docs/content/docs/kernel/second-core.md).
 
+### Breaking changes
+
+- The package `auris` is called `auris-os` now, because `auris` belongs to somebody else on crates.io. Programs still write `auris::`. In the `Cargo.toml` of a project, add the new name: `auris = { package = "auris-os", git = ... }`. Reports and `Cargo.lock` show the new name.
+
+### Command line
+
+- A release also goes to crates.io and GitHub Packages. `cargo install auris-cli` builds the command from source, and needs `--version` for a preview. `auris build` still takes Auris only from its Git tag. See [releasing](docs/releasing.md#which-crates).
+
 ### Documentation
 
 - The site has a [roadmap](https://auris.knoxpo.com/roadmap): what is done, what is being built and what comes next, as a circuit that Auris travels along.
 - The site has a page [about](https://auris.knoxpo.com/about) Auris: the vision, what the name means, how the plan follows from it, and how to take part.
 - You can sponsor Auris through [GitHub Sponsors](https://github.com/sponsors/knoxpo), each month or once.
+- On a phone, the footer of the site is a short list, and each part opens by itself. On the roadmap, Auris is clear to see there, and leads the light along the circuit.
 
 ## 0.1.0-preview.2
 

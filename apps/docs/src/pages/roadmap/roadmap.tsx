@@ -14,8 +14,8 @@ const words: Record<ItemState, string> = { Done: 'Done', Partly: 'In progress', 
 /** How far below the top of its row a branch leaves the bus. `.au-journey-branch` starts 56 px down. */
 const junction = 66;
 
-/** Where the reader is: the middle of the window. */
-const readingLine = () => innerHeight / 2;
+/** Where the reader is: the middle of the window, which `.au-journey` sets, so that Auris is there too. */
+const readingLine = (timeline: HTMLElement) => parseFloat(getComputedStyle(timeline).scrollMarginTop);
 const cardsOf = (timeline: HTMLElement) => [...timeline.querySelectorAll<HTMLElement>('li[data-phase]')];
 const middleOf = (element: HTMLElement) => {
   const { top, height } = element.getBoundingClientRect();
@@ -24,7 +24,7 @@ const middleOf = (element: HTMLElement) => {
 
 /** The place in the journey at the reading line, between the two cards around it. Works in both orders. */
 function placeAt(timeline: HTMLElement) {
-  const line = readingLine();
+  const line = readingLine(timeline);
   let before: [y: number, phase: number] | undefined;
   for (const card of cardsOf(timeline)) {
     const here: [number, number] = [middleOf(card), Number(card.dataset.phase)];
@@ -48,7 +48,7 @@ function Traveller({ timeline, planned }: { timeline: RefObject<HTMLDivElement |
     let place = placeAt(element);
     /** Light runs to the reading line. Where it meets a branch, the branch and its card get power. */
     const show = () => {
-      const line = readingLine();
+      const line = readingLine(element);
       for (const row of element.querySelectorAll<HTMLElement>('ol > li')) {
         const { top, height } = row.getBoundingClientRect();
         row.style.setProperty('--lit', String(Math.min(1, Math.max(0, (line - top) / height))));
@@ -57,10 +57,11 @@ function Traveller({ timeline, planned }: { timeline: RefObject<HTMLDivElement |
       }
     };
     let last = 0;
+    /** A frame can carry a time a little before `last`. That must not move Auris backwards. */
     const move = (now: number) => {
       const goal = placeAt(element);
       if (still.matches) place = Math.round(goal);
-      else place = Math.abs(goal - place) < 0.002 ? goal : place + (goal - place) * (1 - Math.exp(-Math.min(now - last, 100) / 110));
+      else place = Math.abs(goal - place) < 0.002 ? goal : place + (goal - place) * (1 - Math.exp(-Math.min(Math.max(now - last, 0), 100) / 110));
       last = now;
       setPosition(place);
       show();
@@ -89,7 +90,7 @@ function Traveller({ timeline, planned }: { timeline: RefObject<HTMLDivElement |
   return (
     <>
       <GrowingMark position={position} planned={planned} />
-      {/* Shown on a narrow screen, where Auris is not beside the card. */}
+      {/* Shown on a tablet, where Auris is not beside the card. */}
       <p>
         <span>{now.id}</span> {now.name}
       </p>
@@ -252,10 +253,11 @@ export default function Roadmap({ phases }: { phases: Phase[] }) {
   /** Sets the order, and takes the reader to the first card, which then gets its power. Both orders start at the same place. */
   const start = (id: string) => {
     setSearch(id === 'latest' ? { order: id } : {}, { replace: true, preventScrollReset: true });
-    const row = timeline.current?.querySelector('ol > li');
-    if (!row) return;
+    const element = timeline.current;
+    const row = element?.querySelector('ol > li');
+    if (!element || !row) return;
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const top = row.getBoundingClientRect().top + junction + 24 - readingLine();
+    const top = row.getBoundingClientRect().top + junction + 24 - readingLine(element);
     scrollBy({ top, behavior: still ? 'instant' : 'smooth' });
   };
   return (

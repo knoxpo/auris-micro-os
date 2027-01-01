@@ -45,14 +45,14 @@ static STOP: AtomicBool = AtomicBool::new(false);
 /// so this list keeps the two apart. A test compares it with the repository.
 #[rustfmt::skip]
 const AURIS: &[&str] = &[
-    "auris", "auris-adc-voltage", "auris-async", "auris-bluetooth", "auris-bluetooth-device", "auris-board",
-    "auris-boot", "auris-bootloader-esp32", "auris-c", "auris-chip-esp32", "auris-cli", "auris-clock",
-    "auris-connect", "auris-crash", "auris-device", "auris-ds18b20", "auris-gpio-button", "auris-gpio-led",
-    "auris-kernel", "auris-kernel-esp32", "auris-link", "auris-log", "auris-macros", "auris-mock-indicator",
-    "auris-one-wire", "auris-ota", "auris-ota-link", "auris-pack", "auris-pairing", "auris-phone", "auris-phone-app", "auris-power",
-    "auris-protocol", "auris-pwm-led", "auris-radio-esp32", "auris-runtime-esp32", "auris-schema", "auris-seal",
-    "auris-shell", "auris-sht3x", "auris-signature", "auris-sleep", "auris-start-esp32", "auris-storage",
-    "auris-supervisor", "auris-vl53l0x", "example-esp32-apps", "example-esp32-async-test",
+    "auris-adc-voltage", "auris-async", "auris-bluetooth", "auris-bluetooth-device", "auris-board", "auris-boot",
+    "auris-bootloader-esp32", "auris-c", "auris-chip-esp32", "auris-cli", "auris-clock", "auris-connect",
+    "auris-crash", "auris-device", "auris-ds18b20", "auris-gpio-button", "auris-gpio-led", "auris-kernel",
+    "auris-kernel-esp32", "auris-link", "auris-log", "auris-macros", "auris-mock-indicator", "auris-one-wire",
+    "auris-os", "auris-ota", "auris-ota-link", "auris-pack", "auris-pairing", "auris-phone", "auris-phone-app",
+    "auris-power", "auris-protocol", "auris-pwm-led", "auris-radio-esp32", "auris-runtime-esp32", "auris-schema",
+    "auris-seal", "auris-shell", "auris-sht3x", "auris-signature", "auris-sleep", "auris-start-esp32",
+    "auris-storage", "auris-supervisor", "auris-vl53l0x", "example-esp32-apps", "example-esp32-async-test",
     "example-esp32-bare-start", "example-esp32-bench", "example-esp32-benchmark", "example-esp32-bluetooth",
     "example-esp32-board-test", "example-esp32-bus-test", "example-esp32-buttons", "example-esp32-c-driver-test",
     "example-esp32-callback-test", "example-esp32-chip-test", "example-esp32-clock-test", "example-esp32-connect",
@@ -241,7 +241,10 @@ fn pack(
             market.id
         ));
     }
-    if package["publish"] != json!([market.name()]) {
+    // Auris itself also publishes auris-device on crates.io.
+    let elsewhere =
+        name == device_crate::NAME && package["publish"] == json!([market.name(), "crates-io"]);
+    if package["publish"] != json!([market.name()]) && !elsewhere {
         texts.push(format!(
             "the package can go to another registry. Write publish = [\"{}\"] in [package], and nothing else. Then Cargo itself refuses to send it to crates.io",
             market.name()
@@ -621,7 +624,9 @@ fn check_versions(package: &Value) -> Vec<String> {
 
 /// Whether the name is one of Auris itself.
 pub fn is_auris(name: &str) -> bool {
-    AURIS.contains(&plain(name).as_str())
+    // The crate `auris` is called `auris-os`, but this name would look like it too.
+    let name = plain(name);
+    name == "auris" || AURIS.contains(&name.as_str())
 }
 
 /// Whether the name is one of Auris itself, or would be with or without `auris-`.

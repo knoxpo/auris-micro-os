@@ -11,8 +11,14 @@ Start it with `python3 -I`, after `. scripts/env.sh`.
   scripts/release.py test                install the files for this computer and start the command
   scripts/release.py draft [--yes]       make the draft on GitHub. Without --yes, only show it
   scripts/release.py publish [--yes]     hand the packages to npm. Without --yes, a dry run
+  scripts/release.py github [--yes]      publish the npm packages on GitHub. Without --yes, a dry run
+  scripts/release.py crates [--yes]      publish the crates on crates.io. Without --yes, a dry run
+  scripts/release.py test-crates [TOOLCHAIN]
+                                         build from the packed crates, for this computer or, with
+                                         the toolchain for it, for the ESP32
 
-On npm, nobody can install them until a person approves them there with a second factor.
+On npm, nobody can install them until a person approves them there with a second factor. GitHub and
+crates.io have no such step: `github --yes` and `crates --yes` publish at once.
 
 The files go to target/release-files: `github` for the release page, and `npm`.
 """
@@ -25,7 +31,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # committed.
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / "scripts"))
-import changelog
+import changelog, registries
 from changelog import VERSION, is_preview
 
 # Rust's name of each system, and npm's.
@@ -55,6 +61,10 @@ def npm():
     return ROOT / "target/release-files/npm"
 
 
+def npm_github():
+    return ROOT / "target/release-files/npm-github"
+
+
 # The version, and what is in the way.
 
 def workspace_setting(text, name):
@@ -66,6 +76,10 @@ def workspace_setting(text, name):
 
 def cargo_toml():
     return (ROOT / "Cargo.toml").read_text(encoding="utf-8")
+
+
+# The version that a crate of the workspace asks another one for. auris-device has its own.
+NEEDED = re.compile(r'^(auris[a-z0-9-]* = \{.*\bpath = "[^"]*", version = "=)([^"]*)"', re.M)
 
 
 def current_version():
@@ -125,6 +139,8 @@ def obstacles(version, tagged=True):
         found.append("there is no LICENSE file")
     if not workspace_setting(cargo_toml(), "license"):
         found.append("Cargo.toml has no license in [workspace.package]")
+    if {needed for _, needed in NEEDED.findall(cargo_toml())} - {version}:
+        found.append(f"[workspace.dependencies] in Cargo.toml asks for crates of another version than {version}")
     old = [name for name in TEXTS if UNPUBLISHED.search((ROOT / name).read_text(encoding="utf-8"))]
     if old:
         found.append(f"these still say that there is no release: {', '.join(old)}")
@@ -163,6 +179,7 @@ def set_version(version):
         fail(f"CHANGELOG.md is not ready: {problem}")
     text = re.sub(rf'(^\[workspace\.package\]\n(?:(?!\[).*\n)*?version *= *"){re.escape(old)}"',
                   rf'\g<1>{version}"', cargo_toml(), count=1, flags=re.M)
+    text = NEEDED.sub(rf'\g<1>{version}"', text)
     if workspace_setting(text, "version") != version:
         fail("could not change the version in Cargo.toml")
     (ROOT / "Cargo.toml").write_bytes(text.encode())
@@ -383,10 +400,27 @@ def pack():
     files = sorted(path for path in github().iterdir())
     sums = "".join(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n" for path in files)
     (github() / "SHA256SUMS").write_bytes(sums.encode())
+    pack_for_github(version)
     print(f"packed {main}, and SHA256SUMS for {len(files)} files")
     missing = [name for name in archives if not (github() / name).exists()]
     if missing:
         print(f"still missing: {', '.join(missing)}")
+
+
+def github_names():
+    """The name of each npm package on GitHub, by its name on npm. The launcher comes last."""
+    scope, owner = launcher()["name"].split("/")[0], "@" + changelog.REPOSITORY.split("/")[-2]
+    return {name: name.replace(f"{scope}/", f"{owner}/") for name in [*platform_packages().values(), launcher()["name"]]}
+
+
+def pack_for_github(version):
+    shutil.rmtree(npm_github(), ignore_errors=True)
+    npm_github().mkdir(parents=True)
+    for name, other in github_names().items():
+        path = npm() / tgz_name(name, version)
+        if path.exists():
+            registries.package_for_github(path.read_bytes(), name.split("/")[0], other.split("/")[0],
+                                          functools.partial(tar_gz, npm_github() / tgz_name(other, version)))
 
 
 # Testing.
@@ -532,8 +566,7 @@ def publish(live):
         fail("npm is not in PATH. Nothing was handed to it")
     if program and npm_version(program) < NPM:
         fail(f"npm has to be {'.'.join(map(str, NPM))} or newer, because older ones cannot stage a package")
-    # Without a tag of its own, a preview would become what `npm install` gets.
-    tag = "preview" if is_preview(version) else "latest"
+    tag = npm_tag(version)
     waiting, unknown, refused = False, [], []
     for name, path in files.items():
         command = ["stage", "publish", str(path), "--access", "public", "--tag", tag]
@@ -570,6 +603,17 @@ def publish(live):
         print(f"all packages of {version} are on npm already")
 
 
+def npm_tag(version):
+    """Without a tag of its own, a preview would become what `npm install` gets."""
+    return "preview" if is_preview(version) else "latest"
+
+
+def publish_on_github(live):
+    version = current_version()
+    files = {name: npm_github() / tgz_name(name, version) for name in github_names().values()}
+    registries.publish_github(files, version, npm_tag(version), live, obstacles(version))
+
+
 def main(args):
     if args == ["check"]:
         check()
@@ -589,6 +633,12 @@ def main(args):
         draft("--yes" in args)
     elif args in (["publish"], ["publish", "--yes"]):
         publish("--yes" in args)
+    elif args in (["github"], ["github", "--yes"]):
+        publish_on_github("--yes" in args)
+    elif args in (["crates"], ["crates", "--yes"]):
+        registries.publish_crates(ROOT, "--yes" in args, obstacles(current_version()))
+    elif args[:1] == ["test-crates"] and len(args) <= 2:
+        registries.test_crates(ROOT, current_version(), *args[1:])
     else:
         sys.exit(__doc__.strip())
 

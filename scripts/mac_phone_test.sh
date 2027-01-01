@@ -66,7 +66,7 @@ END
 fi
 
 cargo build --locked -p auris-phone --target-dir target/host
-cargo build --locked -p auris --example phone_stand_in --features connect --target-dir target/host
+cargo build --locked -p auris-os --example phone_stand_in --features connect --target-dir target/host
 "$phone" --stand-in "$stand_in"
 # The light, its lease and the state, and 200 broken connections.
 "$phone" --breaks 200 --stand-in "$stand_in" | tail -3

@@ -1,11 +1,12 @@
 [package]
 name = "auris-connect"
-description = "Carries the messages of auris-protocol over Bluetooth. Programs use it through the auris package"
+description = "Carries the messages of auris-protocol over Bluetooth. Programs use it through the auris package. Not reviewed by an outside expert yet"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-publish.workspace = true
+repository.workspace = true
+publish = ["crates-io"]
 
 [lib]
 # How it works with phones is tested with the auris package, which has the decorators.

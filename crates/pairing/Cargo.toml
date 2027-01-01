@@ -1,11 +1,12 @@
 [package]
 name = "auris-pairing"
-description = "Who may pair with a device, how often a label code may be tried, and which phones are known"
+description = "Who may pair with a device, how often a label code may be tried, and which phones are known. Not reviewed by an outside expert yet"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-publish.workspace = true
+repository.workspace = true
+publish = ["crates-io"]
 
 [dependencies]
 auris-boot.workspace = true

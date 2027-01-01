@@ -90,7 +90,7 @@ fn project(name: &str, layout: &FlashLayout) -> PathBuf {
     write(
         "metadata.json",
         &format!(
-            r#"{{"packages":[{{"id":"device","name":"device","version":"0.1.0","targets":[{{"kind":["bin"],"name":"device"}}]}},{{"id":"auris","name":"auris","version":"0.0.0","source":null,"manifest_path":"{system}/crates/auris/Cargo.toml"}}],"resolve":{{"root":"device","nodes":[]}},"target_directory":"{here}/target"}}"#,
+            r#"{{"packages":[{{"id":"device","name":"device","version":"0.1.0","targets":[{{"kind":["bin"],"name":"device"}}]}},{{"id":"auris","name":"auris-os","version":"0.0.0","source":null,"manifest_path":"{system}/crates/auris/Cargo.toml"}}],"resolve":{{"root":"device","nodes":[]}},"target_directory":"{here}/target"}}"#,
         ),
     );
     write(
