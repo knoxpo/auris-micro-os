@@ -195,6 +195,7 @@ They need a browser with JavaScript.
 - [Auris Marketplace: coming soon](https://auris.knoxpo.com/marketplace): One place to find packages for Auris, and to bring them to your devices. Coming soon.
 - [How Auris compares: Ariel OS, Embassy, FreeRTOS, ESP-IDF, Zephyr and Arduino](https://auris.knoxpo.com/compare): Auris Micro OS beside other systems for small devices: the kernels, the hardware, radio, updates and tools, and when to take which.
 - [Install Auris: the command for macOS, Linux and Windows](https://auris.knoxpo.com/install): How to get the auris command with one line, on macOS, Linux and Windows.
+- [About Auris: the vision, the name and the plan](https://auris.knoxpo.com/about): Why Auris exists, what Adaptive Unified Runtime for Integrated Systems means, how the vision becomes work, and how to contribute or support it.
 
 ## Optional
 
