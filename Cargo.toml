@@ -119,6 +119,22 @@ heapless = "=0.9.4"
 static_cell = "=2.1.1"
 trouble-host = { version = "=0.7.0", default-features = false, features = ["central", "default-packet-pool-mtu-255", "derive", "gatt", "peripheral", "security"] }
 
+# Tests cut the power at every step of an update and check signatures again and again. Without optimisation these
+# take ten times as long. The checks for overflow and the debug assertions stay on. Not auris-chip-esp32:
+# a build of it without optimisation has to stop, and scripts/check.sh tests that.
+[profile.dev.package]
+auris-boot.opt-level = 1
+auris-ota.opt-level = 1
+auris-ota-link.opt-level = 1
+auris-signature.opt-level = 1
+auris-storage.opt-level = 1
+crypto-bigint.opt-level = 1
+ecdsa.opt-level = 1
+elliptic-curve.opt-level = 1
+p256.opt-level = 1
+primeorder.opt-level = 1
+sha2.opt-level = 1
+
 [profile.release]
 debug = 2
 opt-level = "s"
