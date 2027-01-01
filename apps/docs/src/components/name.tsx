@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react';
-import { Section } from '@/components/product';
+import { Link } from 'react-router';
+import { aboutPage } from '@/data/products';
+import { Section } from './product';
 
 /** What the letters of the name stand for, from the brand guide. */
-function Meaning() {
+export function Meaning() {
   return (
     <span className="au-meaning">
       {['Adaptive', 'Unified', 'Runtime', 'for', 'Integrated', 'Systems'].map((word) =>
@@ -144,7 +146,7 @@ const words: Array<[letters: string, word: string, text: string, picture: ReactN
   ],
 ];
 
-const reasons = [
+export const reasons = [
   [
     'Why it exists',
     'The code of a product is often small. The work below it is not: reacting in time, updating safely, and saying what went wrong. Every team builds that again.',
@@ -159,25 +161,42 @@ const reasons = [
   ],
 ];
 
+/** The words of the name, each with a picture. */
+export function Words() {
+  return (
+    <ul className="au-name-words">
+      {words.map(([letters, word, text, picture]) => (
+        <li key={word}>
+          <svg viewBox="0 0 240 150" aria-hidden="true">
+            {picture}
+          </svg>
+          <h3>
+            <span aria-hidden="true">{letters}</span>
+            {word}
+          </h3>
+          <p>{text}</p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** Why Auris has its name, and what it is for. */
 export function Name() {
   return (
-    <Section title="What Auris stands for" text={<Meaning />}>
+    <Section
+      title="What Auris stands for"
+      text={
+        <>
+          <Meaning />
+          <Link to={aboutPage.url} className="mt-2 block w-fit">
+            More about Auris
+          </Link>
+        </>
+      }
+    >
       <div className="au-name">
-        <ul className="au-name-words">
-          {words.map(([letters, word, text, picture]) => (
-            <li key={word}>
-              <svg viewBox="0 0 240 150" aria-hidden="true">
-                {picture}
-              </svg>
-              <h3>
-                <span aria-hidden="true">{letters}</span>
-                {word}
-              </h3>
-              <p>{text}</p>
-            </li>
-          ))}
-        </ul>
+        <Words />
         <dl className="au-name-reasons">
           {reasons.map(([title, text]) => (
             <div key={title}>

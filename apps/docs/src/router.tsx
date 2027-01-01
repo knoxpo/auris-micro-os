@@ -5,6 +5,7 @@ import { createBrowserRouter, Navigate, Outlet, ScrollRestoration, useLocation }
 import { moved } from '@/data/products';
 import { base } from '@/lib/base';
 import type { Data } from '@/lib/model';
+import About from '@/pages/about';
 import Compare from '@/pages/compare';
 import Docs from '@/pages/docs/docs';
 import { Search } from '@/pages/docs/search';
@@ -63,6 +64,7 @@ export const createRouter = (data: Data) =>
           { path: '/os', element: <Os /> },
           { path: '/packages', element: <Packages /> },
           { path: '/marketplace', element: <Marketplace /> },
+          { path: '/about', element: <About phases={data.roadmap} /> },
           { path: '/compare', element: <Compare /> },
           { path: '/install', element: <Install /> },
           { path: '/roadmap', element: <Roadmap phases={data.roadmap} /> },

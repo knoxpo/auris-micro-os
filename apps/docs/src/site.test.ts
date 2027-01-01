@@ -12,13 +12,13 @@ import { beginLink, comeBack, fromDevice, fromPhone, leave } from '@/lib/link';
 import { groups, systems } from '@/data/compare';
 import { drawing } from '@/components/logo';
 import { downloads, release, ways as installs } from '@/data/install';
-import { comparePage, domains, installPage, moved, parts, products, roadmapPage } from '@/data/products';
+import { aboutPage, comparePage, domains, installPage, moved, parts, products, roadmapPage } from '@/data/products';
 import { after, begin, press, running, step } from '@/lib/scheduler';
 import { afterCut, phases } from '@/lib/update';
 import { compared, programSize, variants } from '@/data/variants';
 
 test('every link of the home and product pages leads somewhere', async () => {
-  const known = new Set<string>(['/', '/docs/changelog', comparePage.url, installPage.url, roadmapPage.url, ...products.map(({ url }) => url)]);
+  const known = new Set<string>(['/', '/docs/changelog', comparePage.url, installPage.url, roadmapPage.url, aboutPage.url, ...products.map(({ url }) => url)]);
   // Every address is in the list as text, however deep its folder is.
   for (const [, page] of JSON.stringify(meta.modules).matchAll(/[[,]"([a-z][a-z0-9/-]*)"(?=[,\]])/g))
     known.add(`/docs/${page}`.replace(/\/index$/, ''));

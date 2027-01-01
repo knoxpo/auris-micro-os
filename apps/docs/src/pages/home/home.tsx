@@ -11,7 +11,7 @@ import type { Outlets } from '@/lib/lanes';
 import { besides, systems } from '@/data/compare';
 import { ModuleMark } from '@/components/marks';
 import { Command, Section, SiteLayout } from '@/components/product';
-import { Name } from './name';
+import { Name } from '@/components/name';
 import { ProfilePanel } from '@/components/profiles';
 import { type ProductName, products, repository } from '@/data/products';
 

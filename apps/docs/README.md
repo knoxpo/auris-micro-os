@@ -125,6 +125,15 @@ today, at the last phase that was started, and plays a round of five acts (the k
 
 A card is dim until Auris reaches its branch. Then the current runs from the traces to the card, and the card gets bright.
 
+## The about page
+
+`/about` has the vision, the name, the plan, and the ways to take part. The vision and the words of the name are in
+`src/components/name.tsx`, and the home page shows them too. `src/data/about.ts` says which phases of the roadmap
+build each promise. Their states come from the roadmap, but read the words again when a phase moves on.
+
+Donations are closed there until Knoxpo has a page on GitHub Sponsors. Once GitHub shows it, set `support.open` to
+true. Then also add `.github/FUNDING.yml` with `github: knoxpo`, for the button on GitHub.
+
 ## Figures and demos
 
 A fence named `layers` or `steps` makes a figure. `# * Name` highlights a group:

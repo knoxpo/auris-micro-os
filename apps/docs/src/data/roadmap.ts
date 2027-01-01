@@ -118,7 +118,7 @@ export function phasesOf(markdown: string): Phase[] {
   }
   const order = journey.map(({ id }): string => id);
   for (const { id, items } of phases) {
-    if (!order.includes(id)) throw new Error(`docs/roadmap.md has the phase ${id}, and src/roadmap.ts does not`);
+    if (!order.includes(id)) throw new Error(`docs/roadmap.md has the phase ${id}, and src/data/roadmap.ts does not`);
     if (!items.length) throw new Error(`The phase ${id} in docs/roadmap.md has no items`);
   }
   const missing = order.filter((id) => !phases.some((phase) => phase.id === id));

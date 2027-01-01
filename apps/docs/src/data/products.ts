@@ -123,6 +123,13 @@ export const installPage = {
     'How to get the auris command with one line, on macOS, Linux and Windows.',
 };
 
+export const aboutPage = {
+  url: '/about',
+  title: 'About Auris: the vision, the name and the plan',
+  description:
+    'Why Auris exists, what Adaptive Unified Runtime for Integrated Systems means, how the vision becomes work, and how to contribute or support it.',
+};
+
 export const roadmapPage = {
   url: '/roadmap',
   title: 'Auris roadmap: what is done, and what comes next',

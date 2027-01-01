@@ -210,6 +210,7 @@ const columns: Array<[title: string, links: Array<[label: string, url: string]>]
   [
     'Project',
     [
+      ['About', '/about'],
       ['GitHub', repository],
       ['Changelog', '/docs/changelog'],
       ['Roadmap', '/roadmap'],
