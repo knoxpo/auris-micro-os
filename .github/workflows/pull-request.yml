@@ -25,6 +25,8 @@ jobs:
           # The merge of the pull request and its two parents. The first one is main.
           fetch-depth: 2
       - id: parts
+        # With this line, GitHub also stops if the first command of a pipe fails. An empty list would skip every part.
+        shell: bash
         run: |
           changed=$(git diff --name-only --no-renames HEAD^1 HEAD)
           parts=$(scripts/check.sh --affected <<<"$changed" | jq -Rnc '[inputs]')
