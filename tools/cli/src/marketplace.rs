@@ -1218,8 +1218,8 @@ mod tests {
                 };
                 let text: DocumentMut = text.parse().unwrap();
                 let name = text["package"]["name"].as_str().unwrap();
-                // `auris-phone` is only for tests, so no project gets it.
-                if !["auris-cli", "auris-pack", "auris-phone"].contains(&name) {
+                // The two of the phone are only for tests, so no project gets them.
+                if !["auris-cli", "auris-pack", "auris-phone", "auris-phone-app"].contains(&name) {
                     names.extend(["-p".to_owned(), name.to_owned()]);
                 }
             }

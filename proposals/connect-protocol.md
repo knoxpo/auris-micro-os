@@ -769,9 +769,10 @@ ends in time meanwhile. In the first version it did not: the program went round 
 once completely: it gets its role, and compares the state. It did so after 2,400 disconnects in the emulator and 900 on an ESP32, and the heap
 stayed the same. [All numbers](../benchmarks/connect-reconnect-esp32.txt).
 
-**C-01 is still not reached.** It needs a real phone with an app, over the radio of a board. No test here has seen lost packets of a real
-radio, a phone that walks away until its connection times out, how iOS and Android treat an app in the background, or flash that is written while the radio
-works.
+**With an iPhone over the radio**, 200 breaks [passed in one run](../benchmarks/connect-iphone-a824060a.txt): by the phone, by the device, and by a reset of the device.
+
+**C-01 is still not reached.** Nobody has walked away yet until the connection times out, and the memory was not measured over many breaks
+without a reset. An app in the background gets no answers from iOS, and Android was not tried.
 
 ## Examples in bytes
 

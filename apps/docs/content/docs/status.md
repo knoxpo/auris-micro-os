@@ -88,7 +88,7 @@ An iPhone paired with the [`bluetooth` example](connect/first-connection.md) on 
 
 ## What does not exist yet
 
-- **An app for phones, and pairing tried with a real phone.** The `auris` package has [Bluetooth](connect/device.md) with the feature `bluetooth`, and [pairing with the code on the label](connect/pairing.md) with the feature `connect`. The pairing was tried only with simulated phones: on a computer, in the emulator and on the ESP32 without the radio. No outside expert has reviewed it, so do not rely on it.
+- **An app for phones.** The `auris` package has [Bluetooth](connect/device.md) with the feature `bluetooth`, and [pairing with the code on the label](connect/pairing.md) with the feature `connect`. The pairing was tried with simulated phones, and over Bluetooth with one iPhone and [a test app](../../../../docs/iphone-as-phone.md). No outside expert has reviewed it, so do not rely on it.
 - **A number for the current in sleep.** [Deep sleep](sdk/sleep.md), [light sleep](sdk/light-sleep.md) and [sleep by itself](sdk/sleep-schedules.md) work [on the ESP32](../../../../benchmarks/sleep-esp32.txt), with nothing wired to it. Nobody has measured how much current they need, and no test ran for a night.
 - **The time of day from a phone or a network.** [The clock](sdk/clock.md) takes it from the cable, which works on the ESP32, and is ready for others.
 - **Updates from a phone or a network.** Signed updates work [over the USB cable](ota/cable.md).

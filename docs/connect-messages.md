@@ -12,9 +12,9 @@ schema can still change until the security review.
 proof. Until then a device answers Hello and the proof, and refuses everything else. It also sends no state and no telemetry, and gives no
 lease. After the proof every message is [sealed](../proposals/connect-sealing.md), both ways.
 
-**No outside expert has reviewed the proofs or the sealing, so do not rely on them.** No real phone has tried
-anything here. It was tested with simulated phones and without the radio: on a computer, in the emulator, and in part
-[on the ESP32](../benchmarks/connect-reconnect-esp32.txt).
+**No outside expert has reviewed the proofs or the sealing, so do not rely on them.** One iPhone has
+[tried it over Bluetooth](../benchmarks/connect-iphone-a824060a.txt), with a test app. The other tests have simulated phones and no radio: on a
+computer, in the emulator, and in part [on the ESP32](../benchmarks/connect-reconnect-esp32.txt).
 
 ## The schema
 
@@ -288,8 +288,8 @@ The role in `Connection::new` is only what Welcome tells the app, and allows not
 
 ## In the app
 
-There is no app yet. [A Mac can play the phone](mac-as-phone.md) for tests with the example `connect`, but that has not run
-over Bluetooth yet.
+There is no app for a product yet. For tests with the example `connect`, [a Mac](mac-as-phone.md) or [an iPhone](iphone-as-phone.md)
+can play the phone. Both have passed over Bluetooth.
 
 `crates/protocol/dart` has `auris_protocol.dart`, written by hand, and `auris_messages.dart`, made from the
 schema of Auris. They need no package. `Session` gives each request its number and finds the reply, and

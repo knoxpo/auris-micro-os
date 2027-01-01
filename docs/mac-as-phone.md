@@ -1,6 +1,6 @@
 # A Mac plays the phone
 
-There is no app for Auris Connect yet. So a program on a Mac plays the phone, and talks over Bluetooth with a real ESP32 that runs the example `connect`. It is a **test tool**. It is no app, and no part of a product.
+There is no app for a product with Auris Connect yet. So a program on a Mac plays the phone, and talks over Bluetooth with a real ESP32 that runs the example `connect`. It is a **test tool**. It is no app, and no part of a product.
 
 **A run over Bluetooth passed on 31 December 2026**, with all seven parts, on an ESP32 of revision 3.1. It was one Mac and one board. An earlier try had ended with "Encryption is insufficient". What the test does without Bluetooth is [below](#what-was-tested-without-bluetooth).
 
@@ -57,7 +57,7 @@ If the board starts again at any other time than after the reset, the test fails
 
 The wrong code comes before the right one for a reason: the board does not take a label code from a phone that it knows as its owner.
 
-**What it does not show:** two phones at once, a phone in the hand of a person, iPhone and Android, somebody who changes messages on the way, a restart of the board while it knows a phone, state and leases, and how far the radio reaches.
+**What it does not show:** two phones at once, Android, somebody who changes messages on the way, and how far the radio reaches. [The test with an iPhone](iphone-as-phone.md) also has a restart of the board while it knows the phone, state and leases.
 
 ## If it fails
 

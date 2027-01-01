@@ -49,7 +49,7 @@ const AURIS: &[&str] = &[
     "auris-boot", "auris-bootloader-esp32", "auris-c", "auris-chip-esp32", "auris-cli", "auris-clock",
     "auris-connect", "auris-crash", "auris-device", "auris-ds18b20", "auris-gpio-button", "auris-gpio-led",
     "auris-kernel", "auris-kernel-esp32", "auris-link", "auris-log", "auris-macros", "auris-mock-indicator",
-    "auris-one-wire", "auris-ota", "auris-ota-link", "auris-pack", "auris-pairing", "auris-phone", "auris-power",
+    "auris-one-wire", "auris-ota", "auris-ota-link", "auris-pack", "auris-pairing", "auris-phone", "auris-phone-app", "auris-power",
     "auris-protocol", "auris-pwm-led", "auris-radio-esp32", "auris-runtime-esp32", "auris-schema", "auris-seal",
     "auris-shell", "auris-sht3x", "auris-signature", "auris-sleep", "auris-start-esp32", "auris-storage",
     "auris-supervisor", "auris-vl53l0x", "example-esp32-apps", "example-esp32-async-test",
