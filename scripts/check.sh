@@ -12,7 +12,8 @@ mkdir -p target/logs
 host() {
   cargo fmt --all --check &&
     cargo clippy --locked --all-targets --features auris-kernel/trace --target-dir target/host -- -D warnings &&
-    cargo test --locked --features auris-kernel/trace --target-dir target/host &&
+    # Goes on after a failure, so that one run shows every problem.
+    cargo test --locked --no-fail-fast --features auris-kernel/trace --target-dir target/host &&
     cargo test --locked -p auris-kernel --features near-wraps --target-dir target/host &&
     # Optimised, because only then what was moved away stays in memory, and a test looks for that.
     cargo test --locked --release -p auris-connect --target-dir target/host &&
@@ -65,7 +66,8 @@ host() {
     /usr/bin/python3 -I scripts/test_log_test.py &&
     /usr/bin/python3 -I scripts/stress_test.py &&
     /usr/bin/python3 -I scripts/power_cuts_test.py &&
-    /usr/bin/python3 -I scripts/cut_points_test.py
+    /usr/bin/python3 -I scripts/cut_points_test.py &&
+    /usr/bin/python3 -I scripts/pull_request_text_test.py
 }
 # Runs Cargo for the packages for the registry, which are not in the workspace and have their own Cargo.lock.
 # Usage: alone <command> <argument>...

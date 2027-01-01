@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "auris"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "auris-adc-voltage",
  "auris-crash",
@@ -25,11 +25,11 @@ dependencies = [
 
 [[package]]
 name = "auris-adc-voltage"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 
 [[package]]
 name = "auris-board"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "auris-clock",
  "auris-sleep",
@@ -38,14 +38,14 @@ dependencies = [
 
 [[package]]
 name = "auris-boot"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "sha2",
 ]
 
 [[package]]
 name = "auris-chip-esp32"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "auris-boot",
  "auris-one-wire",
@@ -55,7 +55,7 @@ dependencies = [
 
 [[package]]
 name = "auris-clock"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "auris-link",
  "auris-sleep",
@@ -63,7 +63,7 @@ dependencies = [
 
 [[package]]
 name = "auris-crash"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "auris-boot",
 ]
@@ -78,7 +78,7 @@ dependencies = [
 
 [[package]]
 name = "auris-ds18b20"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "auris-one-wire",
  "embedded-hal",
@@ -86,14 +86,14 @@ dependencies = [
 
 [[package]]
 name = "auris-gpio-button"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "embedded-hal",
 ]
 
 [[package]]
 name = "auris-gpio-led"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "auris-device",
  "embedded-hal",
@@ -101,11 +101,11 @@ dependencies = [
 
 [[package]]
 name = "auris-kernel"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 
 [[package]]
 name = "auris-kernel-esp32"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "auris-boot",
  "auris-chip-esp32",
@@ -119,14 +119,14 @@ dependencies = [
 
 [[package]]
 name = "auris-link"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "auris-boot",
 ]
 
 [[package]]
 name = "auris-macros"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "auris-board",
  "proc-macro2",
@@ -136,26 +136,26 @@ dependencies = [
 
 [[package]]
 name = "auris-one-wire"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 
 [[package]]
 name = "auris-power"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 
 [[package]]
 name = "auris-runtime-esp32"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "auris-chip-esp32",
 ]
 
 [[package]]
 name = "auris-sleep"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 
 [[package]]
 name = "auris-start-esp32"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "auris-boot",
  "auris-chip-esp32",
@@ -168,14 +168,14 @@ dependencies = [
 
 [[package]]
 name = "auris-supervisor"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "auris-kernel",
 ]
 
 [[package]]
 name = "auris-vl53l0x"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "embedded-hal",
 ]

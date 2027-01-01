@@ -7,8 +7,8 @@
                                        Once the release is out: put its date into CHANGELOG.md
 
 Both first check everything, show what they will do, and ask. Both can be started again at any
-point, and go on from there. They never merge, approve, publish a draft, handle a token, or delete a
-branch or a tag.
+point, and go on from there. They never merge, approve, handle a token, or delete a branch or a tag.
+The workflow makes the release public once you approve its last job.
 """
 import datetime, itertools, json, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
@@ -145,6 +145,12 @@ def find_branch(name, late=lambda commit: []):
             return branch, ours, theirs, opened[0] if opened else None
 
 
+def request(what, why):
+    """The text of a pull request, with the parts that pull_request_text.py asks for."""
+    return (f"## What\n\n{what}\n\n## Why\n\n{why}\n\n## How it was tested\n\n"
+            "`scripts/release.sh` made this change. The checks of this pull request test it.")
+
+
 def propose(name, title, body, change, steps, files, late=lambda commit: [], show=lambda commit: None):
     """Commits what `change` does to a copy of main, pushes it, and opens a pull request. Whatever an
     earlier start has done already is left out. `late` says what main has got since then that the
@@ -272,7 +278,8 @@ def prepare(version):
         print(f"\nThe text of the release will be:\n\n{changelog.notes(text_at(commit) if commit else new, version)}")
 
     url = propose(f"release/{version}", f"Prepare {version}",
-                  "The version, and its text in the change log. After the merge, `scripts/release.sh publish` makes the release.",
+                  request("The version, and its text in the change log.",
+                          "After the merge, `scripts/release.sh publish` makes the release."),
                   change, steps, ["CHANGELOG.md", "Cargo.toml", "Cargo.lock", "docs/install.md"],
                   came_later, show)
     print(f"""
@@ -308,9 +315,10 @@ def what_next(version, url, waiting=True):
     steps = []
     if waiting:
         steps.append(f"Wait for the builds, then approve the last job: {url}\n     "
-                     "*Review deployments*, `release`, *Approve and deploy*")
+                     "*Review deployments*, `release`, *Approve and deploy*. That makes the release public")
+    else:
+        steps.append(f"Publish the draft, which the workflow should have done: {REPOSITORY}/releases")
     steps += [
-        f"Read the draft, and publish it if it is not public yet: {REPOSITORY}/releases",
         "On npmjs.com, under *Staged Packages*, approve the packages of the systems, and `@auris-os/auris` last",
         "Delete the npm token, on npmjs.com and on GitHub",
         "Run `scripts/release.sh publish` again. It puts the date into the change log",
@@ -444,7 +452,8 @@ def finish(version, there):
     def change(copy):
         (copy / "CHANGELOG.md").write_bytes(changelog.with_status(text, version, line).encode())
 
-    url = propose(f"release/{version}-date", f"Say when {version} was released", f"{line} {there['url']}", change,
+    url = propose(f"release/{version}-date", f"Say when {version} was released",
+                  request(f"{line} {there['url']}", "The change log still says that it is not released."), change,
                   [f"Write \"{line}\" at {version} in CHANGELOG.md"], ["CHANGELOG.md"])
     print(f"""
 The pull request: {url}

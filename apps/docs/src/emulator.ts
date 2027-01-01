@@ -97,7 +97,7 @@ function files({ project, board }: Shell): Record<string, string> {
 
 /** What a board prints after a restart, before its first thread runs. */
 export const bootText = (crash?: string) =>
-  `Auris bootloader 0.1.0-preview.1, number 1\nslot A, version 0.1.0, Fallback${crash ? `\nlast crash: ${crash}` : ''}`;
+  `Auris bootloader 0.1.0-preview.2, number 1\nslot A, version 0.1.0, Fallback${crash ? `\nlast crash: ${crash}` : ''}`;
 
 /** Wrong usage, in the words of the real command. */
 class Refused extends Error {
@@ -292,7 +292,7 @@ export const built = (name: string, { program, seconds } = hello): Line[] => [
   line('Step 1 of 3  the program', 'step'),
   line(`   Compiling ${name} v0.1.0 (~/${name})\n    Finished \`release\` profile [optimized + debuginfo] target(s) in ${seconds[0]}s`, 'dim'),
   line('Step 2 of 3  the bootloader', 'step'),
-  line(`   Compiling auris-bootloader-esp32 v0.1.0-preview.1\n    Finished \`release\` profile [optimized + debuginfo] target(s) in ${seconds[1]}s`, 'dim'),
+  line(`   Compiling auris-bootloader-esp32 v0.1.0-preview.2\n    Finished \`release\` profile [optimized + debuginfo] target(s) in ${seconds[1]}s`, 'dim'),
   line('Step 3 of 3  checks and flash.bin', 'step'),
   line(
     `Built ${name} 0.1.0\n  profile     micro\n  target      ${TARGET}\n  program     ${program} of 704 KiB\n  bootloader  31 of 48 KiB\n  build ID    42aa695a3a9265e8\n  for flash   target/auris/flash.bin`,

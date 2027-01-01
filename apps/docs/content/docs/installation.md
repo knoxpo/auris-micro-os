@@ -8,20 +8,20 @@ code: [scripts/install.sh, scripts/install.ps1, tools/cli/src/setup.rs, docs/ins
 
 You need no copy of the repository. One line installs the `auris` command, and the command gets everything else.
 
-**The first preview is not out yet, so the lines of step 1 do not work today.** They will when it is on the [releases page](https://github.com/knoxpo/auris-micro-os/releases). Until then, [build the command yourself](contributing/setup.md).
+It is a preview. The [releases page](https://github.com/knoxpo/auris-micro-os/releases) shows every version.
 
 ## 1. Install the command
 
 On a Mac with Apple silicon, and on Linux:
 
 ```bash
-curl -fsSL https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.1/install.sh | sh
+curl -fsSL https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.2/install.sh | sh
 ```
 
 On Windows x64, in PowerShell:
 
 ```powershell
-irm https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.1/install.ps1 | iex
+irm https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.2/install.ps1 | iex
 ```
 
 Or with npm, on the same systems:

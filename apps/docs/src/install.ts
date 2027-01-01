@@ -4,7 +4,7 @@ import { repository } from './products';
  * The release that `/install` offers. Set `published` when its page on GitHub is public: then the
  * commands can be copied and the files can be loaded. `CHANGELOG.md` has the text of each release.
  */
-export const release = { version: '0.1.0-preview.1', published: false };
+export const release = { version: '0.1.0-preview.2', published: true };
 
 const files = `${repository}/releases/download/v${release.version}`;
 

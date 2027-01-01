@@ -29,7 +29,7 @@ auris flash --signed-start on
 The bootloader then says so at every start:
 
 ```text
-Auris bootloader 0.1.0-preview.1, number 1
+Auris bootloader 0.1.0-preview.2, number 1
 signed start is on, key 0c5f85ec
 slot A, version 0.1.0, Fallback
 ```

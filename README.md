@@ -110,15 +110,13 @@ with the radio hold Espressif's closed libraries, and
 To start a project of your own, you need no copy of this repository:
 
 ```bash
-curl -fsSL https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.1/install.sh | sh
+curl -fsSL https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.2/install.sh | sh
 auris setup                  # what is missing for the ESP32, and asks before it installs
 auris new                    # asks for name, profile and board
 cd device && auris flash --monitor
 ```
 
-The first preview is not out yet, so the first line does not work today. It will when the preview is on the
-[releases page](https://github.com/knoxpo/auris-micro-os/releases). Until then,
-[build the command yourself](apps/docs/content/docs/contributing/setup.md#build-the-command).
+This is a preview. The [releases page](https://github.com/knoxpo/auris-micro-os/releases) shows every version.
 [Installing](docs/install.md) has the line for Windows and npm, and what a preview means.
 
 `auris` alone shows a list of what you can do in the folder. In a terminal it asks for what is

@@ -1,7 +1,7 @@
 # Installing the `auris` command
 
-The [releases page](https://github.com/knoxpo/auris-micro-os/releases) shows what is out. If it is empty,
-nothing on this page can be installed yet: [build the command yourself](../apps/docs/content/docs/contributing/setup.md#build-the-command).
+The [releases page](https://github.com/knoxpo/auris-micro-os/releases) shows what is out. So far,
+there are only previews.
 
 ## Preview or normal release
 
@@ -11,8 +11,8 @@ normal release never bring one. The [change log](../CHANGELOG.md) says what each
 
 | | Preview | Normal release |
 |---|---|---|
-| macOS, Linux | `curl -fsSL https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.1/install.sh \| sh` | [Below](#with-the-install-script) |
-| Windows, in PowerShell | `irm https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.1/install.ps1 \| iex` | [Below](#with-the-install-script) |
+| macOS, Linux | `curl -fsSL https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.2/install.sh \| sh` | [Below](#with-the-install-script) |
+| Windows, in PowerShell | `irm https://github.com/knoxpo/auris-micro-os/releases/download/v0.1.0-preview.2/install.ps1 \| iex` | [Below](#with-the-install-script) |
 | npm | `npm install -g @auris-os/auris@preview` | `npm install -g @auris-os/auris` |
 
 The script on the page of a preview installs exactly that preview. For another one, put its version
