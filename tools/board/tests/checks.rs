@@ -691,6 +691,8 @@ fn the_target_file_and_the_drivers_agree_on_buses_and_the_adc() {
     assert_eq!(shared.pwm_outputs, usize::from(pwm::OUTPUTS));
     assert_eq!(shared.pwm_frequencies, usize::from(pwm::TIMERS));
     assert_eq!(shared.pulse_inputs, usize::from(pulse::INPUTS));
+    // `BitLine` has the whole of I2S1.
+    assert_eq!(shared.bit_outputs, 1);
 }
 
 /// The limits of the two drivers whose settings do not depend on a bus.

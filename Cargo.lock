@@ -92,6 +92,7 @@ dependencies = [
  "auris-pwm-led",
  "auris-rgb-led",
  "auris-sleep",
+ "auris-ws2812",
  "embedded-hal 1.0.0",
  "embedded-hal-async",
  "toml_edit",
@@ -122,6 +123,7 @@ name = "auris-chip-esp32"
 version = "0.1.0-preview.2"
 dependencies = [
  "auris-boot",
+ "auris-device",
  "auris-one-wire",
  "embedded-hal 1.0.0",
  "embedded-hal-async",
@@ -214,6 +216,7 @@ dependencies = [
  "auris-boot",
  "auris-chip-esp32",
  "auris-crash",
+ "auris-device",
  "auris-kernel",
  "auris-one-wire",
  "auris-runtime-esp32",
@@ -459,6 +462,13 @@ version = "0.1.0-preview.2"
 dependencies = [
  "auris-device",
  "embedded-hal 1.0.0",
+]
+
+[[package]]
+name = "auris-ws2812"
+version = "0.1.0-preview.2"
+dependencies = [
+ "auris-device",
 ]
 
 [[package]]
@@ -1145,6 +1155,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "example-esp32-lamp-pin"
+version = "0.1.0-preview.2"
+dependencies = [
+ "auris-os",
+]
+
+[[package]]
+name = "example-esp32-lamp-pwm"
+version = "0.1.0-preview.2"
+dependencies = [
+ "auris-os",
+ "auris-pwm-led",
+]
+
+[[package]]
+name = "example-esp32-lamp-strip"
+version = "0.1.0-preview.2"
+dependencies = [
+ "auris-os",
+ "auris-ws2812",
+]
+
+[[package]]
 name = "example-esp32-light-bh1750"
 version = "0.1.0-preview.2"
 dependencies = [
@@ -1211,6 +1244,7 @@ dependencies = [
  "auris-pwm-led",
  "auris-rgb-led",
  "auris-sht3x",
+ "auris-ws2812",
 ]
 
 [[package]]
@@ -1369,6 +1403,19 @@ dependencies = [
  "auris-kernel",
  "auris-kernel-esp32",
  "auris-runtime-esp32",
+]
+
+[[package]]
+name = "example-esp32-strip-test"
+version = "0.1.0-preview.2"
+dependencies = [
+ "auris-boot",
+ "auris-chip-esp32",
+ "auris-kernel",
+ "auris-kernel-esp32",
+ "auris-os",
+ "auris-radio-esp32",
+ "auris-ws2812",
 ]
 
 [[package]]

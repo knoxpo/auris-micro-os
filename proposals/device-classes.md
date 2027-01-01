@@ -653,6 +653,23 @@ was built, and not run.
 - The three outputs change one after the other, so for a moment there can be a colour in between.
 - Nothing corrects that the parts of an LED are not equally bright.
 
+### Step 5, the strip as built
+
+`auris-ws2812`, and for it the connection `bit-output` with the trait `BitOutput` of `auris-device`. The driver
+passes the common tests for a strip. On the ESP32, all bits for 300 LEDs were
+[read back from the pin](../benchmarks/led-strip-esp32.txt) inside the datasheet, also beside the radio and while flash is
+erased. `examples/lamp.rs` ran there with an LED on a pin, one on PWM and a strip as one light. **No real strip was
+connected.**
+
+- **The output is I2S1 with DMA,** and not SPI or the RMT as thought above. The RMT would have taken channels from pulse
+  inputs and 1-Wire, and the SPI driver has pauses. Nothing else in Auris uses the I2S. So decision 12 is not needed: a
+  board can have both 1-Wire buses and a strip.
+- A ring of 480 bytes is filled by an interrupt, which runs from RAM, also while flash is written. If it comes more than
+  520 us late, the frame ends with an error, the line rests, and the next call sends everything again.
+- The bytes of the driver are sent as they are, so 300 LEDs take 900 bytes and the ring.
+- **Two datasheets of the WS2812B disagree about the times,** and no time fits both. The option `timing` chooses.
+- In an async task, the other tasks of the same thread wait during a frame.
+
 ### Step 7 as built
 
 Four classes in `auris-device`: `sensor.temperature.v1`, `sensor.humidity.v1`, `sensor.climate.v1` and

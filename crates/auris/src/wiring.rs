@@ -275,6 +275,7 @@ impl DelayNs for Sleep<'_> {
 }
 
 // One file for each. What such a driver has for programs is public there and named here.
+mod bits;
 mod low_output;
 mod one_wire;
 mod outside;
@@ -283,6 +284,9 @@ mod pwm;
 mod spi;
 mod uart;
 
+#[cfg(feature = "async")]
+pub use bits::TaskBits;
+pub use bits::{BitPulses, ThreadBits};
 #[doc(hidden)]
 pub use low_output::__LowOutput;
 #[doc(hidden)]

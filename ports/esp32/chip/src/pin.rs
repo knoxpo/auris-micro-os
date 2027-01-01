@@ -271,12 +271,14 @@ mod registers {
         }
 
         /// An output that shows this signal of a peripheral from now on.
+        #[inline(always)]
         pub(crate) fn follow(self, signal: u32) {
             // SAFETY: only affects this pin.
             unsafe { reg::write(OUT_SOURCE + 4 * usize::from(self.0), signal) };
         }
 
         /// An output that shows what [`set`](Self::set) says again.
+        #[inline(always)]
         pub(crate) fn leave_peripheral(self) {
             self.follow(PLAIN_OUTPUT);
         }

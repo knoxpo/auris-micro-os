@@ -1,0 +1,21 @@
+[package]
+name = "example-esp32-strip-test"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT OR Apache-2.0"
+publish.workspace = true
+
+[[bin]]
+name = "example-esp32-strip-test"
+test = false
+bench = false
+
+[dependencies]
+auris = { workspace = true, features = ["esp32"] }
+auris-boot.workspace = true
+auris-chip-esp32.workspace = true
+auris-kernel.workspace = true
+auris-kernel-esp32.workspace = true
+auris-radio-esp32.workspace = true
+auris-ws2812.workspace = true

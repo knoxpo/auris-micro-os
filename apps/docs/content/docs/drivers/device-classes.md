@@ -57,7 +57,8 @@ The program behind `in_thread` sees only a light, and not which part it is. `boa
 | `light.v1` | `light::v1::Light` | On and off | `auris-gpio-led`, `auris-pwm-led`, `auris-rgb-led` |
 | `light.dim.v1` | `light::v1::Dim` | A brightness | `auris-pwm-led`, `auris-rgb-led` |
 | `light.color.v1` | `light::v1::Color` | A colour | `auris-rgb-led` |
-| `light.strip.v1`, `light.bank.v1` | `light::v1::Lights` | Many lights in a row, with or without colours | None yet |
+| `light.strip.v1` | `light::v1::Lights` | Many lights in a row, with colours | `auris-ws2812` |
+| `light.bank.v1` | `light::v1::Lights` | Many lights without | None yet |
 | `sensor.light.v1` | `light_sensor::v1::LightSensor` | One measurement of the light | `auris-bh1750`, `auris-veml7700` |
 | `sensor.light.continuous.v1` | `light_sensor::v1::ContinuousLight` | One measurement after the other | `auris-bh1750`, `auris-veml7700` |
 | `sensor.temperature.v1` | `temperature::v1::TemperatureSensor` | The temperature | `auris-ds18b20`, `auris-sht3x` |
@@ -120,6 +121,31 @@ signal(&cx, &mut mood)?;
 
 - `set_color` does not turn the light on. The light is white at the start.
 - 255 is all of a colour. The brightness makes all three darker together.
+
+## A strip of LEDs
+
+The driver `auris-ws2812` is for LEDs in a row on one wire. It is also a package that the project adds:
+
+```toml
+[devices.shelf]
+class = "light.strip.v1"
+driver = "auris-ws2812"
+bind = { data = 27 }
+leds = 60
+```
+
+```rust
+use auris::device::light::v1::{Lights, Rgb};
+
+let mut shelf = board.shelf.in_thread(&cx);
+wait(shelf.fill(Rgb::new(40, 20, 0)))?;
+wait(shelf.write(10, &[Rgb::new(0, 0, 255); 5]))?;
+```
+
+- `fill` gives all LEDs one colour, and `write` gives some of them their own, from a number on that counts from 0.
+- With `class = "light.v1"`, `"light.dim.v1"` or `"light.color.v1"`, the whole strip is one light, and fits the programs above.
+- [`examples/lamp.rs`](../../../../../examples/lamp.rs) blinks with any light. `examples/esp32/lamp-pin`, `lamp-pwm` and `lamp-strip` build it, and differ only in the board file and the driver.
+- [Its page](catalog/ws2812.md) shows how to connect one.
 
 ## A light sensor
 

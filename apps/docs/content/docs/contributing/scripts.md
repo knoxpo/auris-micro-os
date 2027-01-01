@@ -94,6 +94,8 @@ code:
 | `scripts/run.sh trial-test 180 "trial tests done"` | The self-test after an update, and the security epoch. Restarts four times |
 | `scripts/run.sh board-test 20 "board tests done"` | Tests the pins, bus and ADC of a [board module](../sdk/board-module.md), with nothing wired to the board |
 | `scripts/run.sh spi-test 30 "spi tests done"` | Tests [SPI](../sdk/devices.md#a-device-on-spi) with nothing wired to its pins |
+| `scripts/run.sh strip-test 120 "strip tests done"` | Sends frames for a [strip](../drivers/catalog/ws2812.md) of 300 LEDs and reads each bit back from the pin, also while flash is erased and while the radio works. Nothing may be wired to the board. It erases the test sector and writes the calibration of the radio |
+| `scripts/run.sh lamp-strip 20 "lamp done"` | One program for any light, here with a strip as one light. `lamp-pin` and `lamp-pwm` are the same program with an LED |
 | `scripts/run.sh onboard 120 "onboard: button ok"` | Tests the button and the light on the board. You press BOOT |
 | `scripts/run.sh bench 120 "bench: ok"` | Runs the [test bench](../../../../../docs/bench.md), which needs its parts |
 | `scripts/run.sh callback-test 30 "callback-test: ok"` | Tests what the radio driver does for the closed library |

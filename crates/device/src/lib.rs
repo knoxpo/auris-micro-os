@@ -20,6 +20,7 @@ use core::{
 
 use embedded_hal::{digital, i2c, pwm, spi};
 
+pub mod bit_output;
 #[cfg(any(test, feature = "simulated"))]
 pub mod check;
 pub mod climate;

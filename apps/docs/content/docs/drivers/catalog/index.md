@@ -14,6 +14,7 @@ Each driver has a page with the same steps: install it, connect the part, config
 | [Light](gpio-led.md) | `auris-gpio-led` | A pin | Nothing to do |
 | [Light with a brightness](pwm-led.md) | `auris-pwm-led` | PWM | `auris add` |
 | [RGB light](rgb-led.md) | `auris-rgb-led` | Three PWM outputs | `auris add` |
+| [LED strip WS2812](ws2812.md) | `auris-ws2812` | A pin, with an output that only one strip can have | `auris add` |
 | [Distance sensor VL53L0X](vl53l0x.md) | `auris-vl53l0x` | I2C | Nothing to do |
 | [Voltage](adc-voltage.md) | `auris-adc-voltage` | The ADC | Nothing to do |
 | [Temperature sensor DS18B20](ds18b20.md) | `auris-ds18b20` | 1-Wire | Nothing to do |

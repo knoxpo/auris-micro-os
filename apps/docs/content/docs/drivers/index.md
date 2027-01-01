@@ -43,6 +43,7 @@ The [board module](../sdk/board-module.md) puts them together. So the wiring can
 | [`auris-gpio-led`](catalog/gpio-led.md) | A light, on or off | A pin |
 | [`auris-pwm-led`](catalog/pwm-led.md) | A [light with a brightness](device-classes.md#a-light-with-a-brightness). The project has to add this package | A PWM output |
 | [`auris-rgb-led`](catalog/rgb-led.md) | A [light with a colour](device-classes.md#a-light-with-a-colour). The project has to add this package | Three PWM outputs |
+| [`auris-ws2812`](catalog/ws2812.md) | A [strip of LEDs](device-classes.md#a-strip-of-leds). The project has to add this package | A pin, for one strip |
 | [`auris-vl53l0x`](catalog/vl53l0x.md) | The distance sensor VL53L0X | I2C |
 | [`auris-adc-voltage`](catalog/adc-voltage.md) | A voltage, also behind two resistors | Readings of the ADC |
 | [`auris-ds18b20`](catalog/ds18b20.md) | The temperature sensor DS18B20 | 1-Wire |

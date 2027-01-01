@@ -14,6 +14,8 @@ use layout::FlashLayout;
 
 pub mod adc;
 #[cfg_attr(not(target_arch = "xtensa"), allow(dead_code))]
+pub mod bits;
+#[cfg_attr(not(target_arch = "xtensa"), allow(dead_code))]
 mod block;
 pub mod efuse;
 pub mod i2c;

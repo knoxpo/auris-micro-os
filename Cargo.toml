@@ -49,6 +49,7 @@ auris-gpio-button = { path = "drivers/gpio-button", version = "=0.1.0-preview.2"
 auris-gpio-led = { path = "drivers/gpio-led", version = "=0.1.0-preview.2" }
 auris-pwm-led = { path = "drivers/pwm-led", version = "=0.1.0-preview.2" }
 auris-rgb-led = { path = "drivers/rgb-led", version = "=0.1.0-preview.2" }
+auris-ws2812 = { path = "drivers/ws2812", version = "=0.1.0-preview.2" }
 auris-vl53l0x = { path = "drivers/vl53l0x", version = "=0.1.0-preview.2" }
 # Only for tests. No package that a program gets may depend on it, other than as a dev-dependency. It has
 # no version, so that Cargo leaves it out of what it publishes.

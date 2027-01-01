@@ -6,7 +6,7 @@ use auris_clock::{TimeOfDay, Times};
 
 use crate::{
     Board, Device, Outside, Power, Sleep,
-    check::{Bus, I2C_BUS},
+    check::{BITS, Bus, I2C_BUS},
     drivers::{I2C, SPI, UART},
     power::FIELD,
 };
@@ -298,6 +298,17 @@ fn outside_module(name: &str, place: &str, outside: &Outside) -> String {
             let _ = write!(
                 task_bind,
                 "\n                        {key}: ::auris::wiring::TaskBus::__new(self.{key}),"
+            );
+        } else if kind == BITS {
+            types += "\n        ::auris::wiring::ThreadBits<'a>,";
+            task_types += "\n                    ::auris::wiring::TaskBits<'a>,";
+            let _ = write!(
+                bind,
+                "\n                    {key}: self.{key}.in_thread(cx),"
+            );
+            let _ = write!(
+                task_bind,
+                "\n                        {key}: ::auris::wiring::TaskBits::__new(&mut self.{key}),"
             );
         } else {
             let _ = write!(types, "\n        &'a mut ::auris::wiring::{kind},");

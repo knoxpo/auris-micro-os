@@ -1,0 +1,12 @@
+# An LED on GPIO25, on or off.
+schema = 1
+
+[board]
+name = "An LED on a pin"
+target = "esp32-wroom-32"
+test_only = true
+
+[devices.lamp]
+class = "light.v1"
+driver = "auris-gpio-led"
+bind = { output = 25 }

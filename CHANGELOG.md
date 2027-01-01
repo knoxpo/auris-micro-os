@@ -22,6 +22,7 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 - Kinds of devices for temperature, humidity, both at once, and distance. The sensors DS18B20 and VL53L0X of a board file have `in_thread` for a program that takes any sensor of their kind, and `measure` stays as it was. Only simulated: no real sensor was connected. See [kinds of devices](apps/docs/content/docs/drivers/device-classes.md#a-temperature-or-a-distance).
 - The driver `auris-rgb-led`: a light with a colour on three PWM outputs, from the board file. Only simulated: no real light was connected. See [RGB light](apps/docs/content/docs/drivers/catalog/rgb-led.md).
+- The driver `auris-ws2812`: a strip of LEDs on one wire, from the board file, each with its own colour or all as one light. A driver from a package can use the new connection `bit-output`. On the ESP32, the pulses for 300 LEDs were read back from the pin and were right, also beside the radio. No real strip was connected. See [LED strip WS2812](apps/docs/content/docs/drivers/catalog/ws2812.md).
 
 ### Documentation
 

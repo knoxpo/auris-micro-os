@@ -44,6 +44,15 @@ pub fn color(cx: &ThreadCx, board: &mut Board) -> Result<(), Error> {
     Ok(())
 }
 
+pub fn strip(cx: &ThreadCx, board: &mut Board) -> Result<(), Error> {
+    use auris::device::light::v1::{Lights, Rgb};
+
+    let mut shelf = board.shelf.in_thread(&cx);
+    wait(shelf.fill(Rgb::new(40, 20, 0)))?;
+    wait(shelf.write(10, &[Rgb::new(0, 0, 255); 5]))?;
+    Ok(())
+}
+
 pub fn part(cx: &ThreadCx, board: &mut Board) -> Result<(), Error> {
     let mut part: board::lamp::Part = board.lamp.part_in_thread(&cx);
     signal(&cx, &mut part)?;

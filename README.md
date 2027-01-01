@@ -39,6 +39,7 @@ scripts/run.sh board-test 20 "board tests done"        # test the pins, bus and 
 scripts/run.sh spi-test 30 "spi tests done"            # test SPI, with nothing wired to its pins
 scripts/run.sh io-test 120 "io tests done"              # test all peripherals at once, with nothing wired
 scripts/run.sh radio-io-test 480 "radio io tests done"  # test them beside the radio, and what it loses
+scripts/run.sh strip-test 120 "strip tests done"       # read every bit for a strip of 300 LEDs back, also beside the radio
 scripts/run.sh panic-test 40 "panic tests done"         # panic with PWM on, and see that it stays off through the restart
 scripts/run.sh onboard 120 "onboard: button ok"        # the button and the light on the board; you press BOOT
 scripts/run.sh power 20 "power ready"                 # battery or mains, and whether there is enough

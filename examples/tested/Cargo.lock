@@ -27,6 +27,7 @@ name = "auris-chip-esp32"
 version = "0.1.0-preview.2"
 dependencies = [
  "auris-boot",
+ "auris-device",
  "auris-one-wire",
  "embedded-hal",
  "embedded-hal-async",
@@ -90,6 +91,7 @@ dependencies = [
  "auris-boot",
  "auris-chip-esp32",
  "auris-crash",
+ "auris-device",
  "auris-kernel",
  "auris-one-wire",
  "auris-runtime-esp32",

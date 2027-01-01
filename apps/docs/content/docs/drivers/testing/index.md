@@ -37,6 +37,7 @@ auris-device = { path = "../auris-micro-os/crates/device", features = ["simulate
 | [Light](../catalog/gpio-led.md) | Passes | `board-test` passes with nothing connected |
 | [Light with a brightness](../catalog/pwm-led.md) | Passes the checks for lights | Not run |
 | [RGB light](../catalog/rgb-led.md) | Passes the checks for lights | Not run |
+| [LED strip WS2812](../catalog/ws2812.md) | Passes the checks for strips | With nothing connected, all bits for 300 LEDs were [read back from the pin](../../../../../../benchmarks/led-strip-esp32.txt) and were right, also beside the radio and while flash was erased |
 | [VL53L0X](../catalog/vl53l0x.md) | Passes the checks for distance sensors | `board-test` passes with nothing connected |
 | [Voltage](../catalog/adc-voltage.md) | Passes | `board-test` passes with nothing connected |
 | [DS18B20](../catalog/ds18b20.md) | Passes the checks for temperature sensors | Read pretended sensors |

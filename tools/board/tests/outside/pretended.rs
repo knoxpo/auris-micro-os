@@ -37,7 +37,10 @@ pub mod wiring {
     use embedded_hal::{delay::DelayNs, digital, i2c, pwm};
 
     use super::{ThreadCx, log};
-    use crate::device::{Clock, Time};
+    use crate::device::{
+        Clock, Error, Time,
+        bit_output::{BitFormat, BitOutput},
+    };
 
     #[derive(Debug)]
     pub enum Pull {
@@ -222,6 +225,44 @@ pub mod wiring {
         fn set_duty_cycle(&mut self, duty: u16) -> Result<(), Infallible> {
             log(format!("GPIO{} is on for {duty}", self.0));
             Ok(())
+        }
+    }
+
+    #[derive(Debug)]
+    pub struct BitPulses(u8);
+
+    impl BitPulses {
+        pub fn new(pin: u8) -> Self {
+            log(format!("GPIO{pin} is for bits"));
+            Self(pin)
+        }
+        pub fn in_thread<'a>(&'a mut self, _cx: &'a ThreadCx) -> ThreadBits<'a> {
+            ThreadBits(self)
+        }
+    }
+
+    pub struct ThreadBits<'a>(&'a mut BitPulses);
+
+    impl BitOutput for ThreadBits<'_> {
+        async fn send_bits(&mut self, bytes: &[u8], format: &BitFormat) -> Result<(), Error> {
+            let (pin, rest_us) = (self.0.0, format.rest_us);
+            log(format!("GPIO{pin} sends {bytes:?}, rests {rest_us} us"));
+            Ok(())
+        }
+    }
+
+    pub struct TaskBits<'a>(&'a mut BitPulses);
+
+    impl<'a> TaskBits<'a> {
+        pub const fn __new(pulses: &'a mut BitPulses) -> Self {
+            Self(pulses)
+        }
+    }
+
+    impl BitOutput for TaskBits<'_> {
+        async fn send_bits(&mut self, bytes: &[u8], format: &BitFormat) -> Result<(), Error> {
+            log("in a task".into());
+            self.0.in_thread(&ThreadCx).send_bits(bytes, format).await
         }
     }
 }
