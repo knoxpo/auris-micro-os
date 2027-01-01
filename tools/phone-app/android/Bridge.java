@@ -39,6 +39,8 @@ public final class Bridge extends Activity {
   BluetoothGatt gatt;
   BluetoothGattCharacteristic request;
   boolean writes;
+  /** How often it may still try to connect after status 133. */
+  int again;
   /** The device whose keys the phone is removing. */
   BluetoothDevice forgets;
   int room;
@@ -118,6 +120,12 @@ public final class Bridge extends Activity {
 
   void obey(String line) {
     if (line.equals("connect") && state == State.IDLE) {
+      BluetoothDevice last = last();
+      if (last != null && last.getBondState() == BluetoothDevice.BOND_BONDED) {
+        // Without a search: Android allows an app only 5 of them in 30 seconds, and then finds nothing and does not say why.
+        join(last);
+        return;
+      }
       state = State.LOOKING;
       ScanFilter filter = new ScanFilter.Builder().setServiceUuid(new ParcelUuid(SERVICE)).build();
       ScanSettings fast = new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build();
@@ -180,15 +188,30 @@ public final class Bridge extends Activity {
     state = State.IDLE;
   }
 
+  /** The last device that this app was connected to, or null. */
+  BluetoothDevice last() {
+    String last = getPreferences(MODE_PRIVATE).getString("last", null);
+    return last == null ? null : getSystemService(BluetoothManager.class).getAdapter().getRemoteDevice(last);
+  }
+
+  void join(BluetoothDevice which) {
+    state = State.JOINING;
+    again = 3;
+    // The device itself waits 30 seconds for the encryption.
+    limit(45, "the device did not let this side in");
+    open(which);
+  }
+
+  void open(BluetoothDevice which) {
+    gatt = which.connectGatt(this, false, device, BluetoothDevice.TRANSPORT_LE, BluetoothDevice.PHY_LE_1M_MASK, main);
+  }
+
   final ScanCallback found = new ScanCallback() {
     @Override public void onScanResult(int type, ScanResult result) {
       if (state != State.LOOKING) return;
       scanner.stopScan(this);
-      state = State.JOINING;
-      // The device itself waits 30 seconds for the encryption.
-      limit(45, "the device did not let this side in");
       getPreferences(MODE_PRIVATE).edit().putString("last", result.getDevice().getAddress()).apply();
-      gatt = result.getDevice().connectGatt(Bridge.this, false, device, BluetoothDevice.TRANSPORT_LE, BluetoothDevice.PHY_LE_1M_MASK, main);
+      join(result.getDevice());
     }
 
     @Override public void onScanFailed(int error) { giveUp("the phone cannot look for devices, " + error); }
@@ -200,6 +223,14 @@ public final class Bridge extends Activity {
       if (now == BluetoothProfile.STATE_CONNECTED) {
         if (!of.requestMtu(247)) giveUp("the phone does not ask for longer packets");
       } else if (now == BluetoothProfile.STATE_DISCONNECTED) {
+        if (state == State.JOINING && status == 133 && request == null && again > 0) {
+          // Android says this for many faults, and an app is expected to try again.
+          again--;
+          say("note the phone did not connect, status 133, and tries again");
+          of.close();
+          main.postAtTime(() -> open(of.getDevice()), this, SystemClock.uptimeMillis() + 500);
+          return;
+        }
         if (state == State.JOINING) {
           giveUp("the connection ended, status " + status);
           return;
@@ -292,8 +323,7 @@ public final class Bridge extends Activity {
    * and Android would hold on to them. Android has no public way for it, so this is only right for a test.
    */
   void forget() {
-    String last = getPreferences(MODE_PRIVATE).getString("last", null);
-    BluetoothDevice which = last == null ? null : getSystemService(BluetoothManager.class).getAdapter().getRemoteDevice(last);
+    BluetoothDevice which = last();
     if (which == null || which.getBondState() == BluetoothDevice.BOND_NONE) {
       say("done");
       return;
