@@ -1,7 +1,7 @@
 # Proposal: several versions of the tools side by side
 
 Status: proposed on 29 December 2026. The owner agreed to all eight decisions below on 30 December 2026. Steps 1 and 2 are built.
-Step 2 was not tried with the real files yet. Step 3 is not built.
+Step 2 was tried with the real files on one Mac, and not on Linux or Windows. Step 3 is not built.
 [What was tried](#what-was-tried) was done by hand, on one Mac.
 
 Today there is one ESP32 compiler on a computer, the toolchain `esp` of rustup. If its version is not the one
