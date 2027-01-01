@@ -54,6 +54,7 @@ Each ends with `phone test done over the radio, all passed` or `phone test done,
 | `pair` | The [seven parts](mac-as-phone.md#what-each-part-shows) of the test with a Mac, from a factory reset on. The iPhone keeps its key in the key store of iOS |
 | `codes` | Three wrong codes for each press of the button, ten in a row. Then the board refuses the right code too, for a minute. The board starts again in the middle of that, and the whole minute has to begin anew. After it, the right code works |
 | `late` | The right code 63 seconds after the button. The board has to refuse it, although it knows the phone |
+| `reset` | After a factory reset, the key from before. The board has to refuse it. With the label code, the iPhone is the owner again. Remove "Lamp" in the Bluetooth settings first |
 | `light` | The app starts new and comes back with its stored key. The light needs a lease. It goes off when the lease ends by itself, and when the phone leaves |
 | `breaks` | The connection breaks again and again: by the phone, by the board, and by a restart of the board. In six of eight, something is being sent or changed. After each, the phone comes back, a request before its proof is refused, and the state is compared |
 | `steady` | The same without a reset of the board. So a small loss of memory at each break would add up, and show |
