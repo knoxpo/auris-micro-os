@@ -223,22 +223,22 @@ runs[0].update(status="completed", conclusion="failure")
 state(runs=runs)
 assert "Nothing was changed" in step("publish", answer="no\n", ends=1)
 assert "What you do next" in step("publish") and state()["asked"] == [*asked, "run rerun"]
-draft = dict(isDraft=True, isPrerelease=True, publishedAt=None, url="https://example.com/draft")
+draft = dict(isDraft=True, isPrerelease=False, publishedAt=None, url="https://example.com/draft")
 runs[0].update(conclusion="success")
 state(runs=runs, releases={f"v{FIRST}": draft})
 text = step("publish", answer="")
 assert "waits as a draft" in text and "Publish the draft" in text and "Correct this now" not in text, text
-state(releases={f"v{FIRST}": {**draft, "isPrerelease": False}})
+state(releases={f"v{FIRST}": {**draft, "isPrerelease": True}})
 text = step("publish", answer="")
-assert "does not have the mark *Set as a pre-release*" in text and "https://example.com/draft, *Edit*, tick" in text, text
+assert "has the mark *Set as a pre-release*" in text and "https://example.com/draft, *Edit*, untick" in text, text
 state(releases={f"v{FIRST}": draft})
 assert "waits as a draft" in step("prepare", SECOND, ends=1)
 
 # The release is out, so its date gets into the change log, by a pull request.
-out = dict(isDraft=False, isPrerelease=True, publishedAt="2027-01-05T12:00:00Z", url="https://example.com/out")
+out = dict(isDraft=False, isPrerelease=False, publishedAt="2027-01-05T12:00:00Z", url="https://example.com/out")
 # If npm refused the packages, that comes first. A no leads on to the date.
 runs[0].update(conclusion="failure")
-state(runs=runs, releases={f"v{FIRST}": {**out, "isPrerelease": False}})
+state(runs=runs, releases={f"v{FIRST}": {**out, "isPrerelease": True}})
 text = step("publish", answer="no\nno\n", ends=1)
 assert "Correct this now" in text and "did not succeed" in text and "https://example.com/runs/1" in text, text
 assert text.index("Start the jobs that failed again") < text.index("Write \"Released 5 January 2027.\""), text
