@@ -454,7 +454,8 @@ import os, signal, sys, time
 how = sys.argv[1]
 if how == "echo": print(sys.argv[2:], sys.stdin.read()); sys.exit(4)
 if how == "kill": os.kill(os.getpid(), signal.SIGTERM)
-if how == "monitor": signal.signal(signal.SIGINT, lambda *_: (print("bye"), sys.exit(0)))
+# Not with print: the key may come while the line below is still printing, and Python refuses a print inside a print.
+if how == "monitor": signal.signal(signal.SIGINT, lambda *_: (os.write(1, b"bye"), os._exit(0)))
 print("ready", os.getpid(), flush=True)
 time.sleep(15)
 '''.encode()
