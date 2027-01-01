@@ -194,7 +194,7 @@ fn compile(
     release_shell::check_features(&Packages::new(&metadata))?;
     // Only a release asks, so this comes before the old build goes away.
     let mut chosen = None;
-    if release && Packages::new(&metadata).has_feature("auris", "shell") {
+    if release && Packages::new(&metadata).has_feature(packages::SYSTEM, "shell") {
         let shell = release_shell::choose(project)?;
         for name in release_shell::features(shell) {
             arguments.extend(["--features".into(), format!("auris/{name}")]);

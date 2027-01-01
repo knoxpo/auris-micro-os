@@ -3,27 +3,6 @@
 version = 4
 
 [[package]]
-name = "auris"
-version = "0.1.0-preview.2"
-dependencies = [
- "auris-adc-voltage",
- "auris-crash",
- "auris-device",
- "auris-ds18b20",
- "auris-gpio-button",
- "auris-gpio-led",
- "auris-kernel",
- "auris-macros",
- "auris-one-wire",
- "auris-power",
- "auris-start-esp32",
- "auris-supervisor",
- "auris-vl53l0x",
- "embedded-hal",
- "embedded-io",
-]
-
-[[package]]
 name = "auris-adc-voltage"
 version = "0.1.0-preview.2"
 
@@ -137,6 +116,27 @@ dependencies = [
 [[package]]
 name = "auris-one-wire"
 version = "0.1.0-preview.2"
+
+[[package]]
+name = "auris-os"
+version = "0.1.0-preview.2"
+dependencies = [
+ "auris-adc-voltage",
+ "auris-crash",
+ "auris-device",
+ "auris-ds18b20",
+ "auris-gpio-button",
+ "auris-gpio-led",
+ "auris-kernel",
+ "auris-macros",
+ "auris-one-wire",
+ "auris-power",
+ "auris-start-esp32",
+ "auris-supervisor",
+ "auris-vl53l0x",
+ "embedded-hal",
+ "embedded-io",
+]
 
 [[package]]
 name = "auris-power"
@@ -254,7 +254,7 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 name = "example-tested"
 version = "0.1.0"
 dependencies = [
- "auris",
+ "auris-os",
 ]
 
 [[package]]

@@ -1,9 +1,9 @@
 #!/bin/bash
 # Tests on the host, builds for RISC-V and the ESP32, builds a new project, adds a package from a
 # marketplace and runs it in the emulator, if that is installed, compiles the `auris` command
-# for other systems, and tests the installers with stand-ins, side by side.
+# for other systems, builds from the packed crates, and tests the installers with stand-ins, side by side.
 # With names of parts, only those, one after the other: host riscv esp32 lite_1m lite_512k nano signing
-# own_code project driver_pages registry hosts installers
+# own_code project driver_pages registry hosts crates installers
 # Never touches a board.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -23,20 +23,20 @@ host() {
     cargo test --locked -p auris-ota -p auris-ota-link --features auris-chip-esp32/lite-1m --target-dir target/host &&
     cargo test --locked -p auris-ota -p auris-ota-link --features auris-chip-esp32/lite-512k --target-dir target/host &&
     # The `auris` package once more with async tasks, the log and pretended devices, which are off in the runs above.
-    cargo clippy --locked -p auris --all-targets --features async,log,simulated --target-dir target/host -- -D warnings &&
-    cargo test --locked -p auris --features async,log,simulated --target-dir target/host &&
+    cargo clippy --locked -p auris-os --all-targets --features async,log,simulated --target-dir target/host -- -D warnings &&
+    cargo test --locked -p auris-os --features async,log,simulated --target-dir target/host &&
     # And with commands of a program, which are off there too.
-    cargo clippy --locked -p auris --all-targets --features shell --target-dir target/host -- -D warnings &&
-    cargo test --locked -p auris --features shell --target-dir target/host &&
+    cargo clippy --locked -p auris-os --all-targets --features shell --target-dir target/host -- -D warnings &&
+    cargo test --locked -p auris-os --features shell --target-dir target/host &&
     # And with light and deep sleep.
-    cargo clippy --locked -p auris --all-targets --features light-sleep --target-dir target/host -- -D warnings &&
-    cargo test --locked -p auris --features light-sleep --target-dir target/host &&
+    cargo clippy --locked -p auris-os --all-targets --features light-sleep --target-dir target/host -- -D warnings &&
+    cargo test --locked -p auris-os --features light-sleep --target-dir target/host &&
     # And with the time of day.
-    cargo clippy --locked -p auris --all-targets --features clock --target-dir target/host -- -D warnings &&
-    cargo test --locked -p auris --features clock --target-dir target/host &&
+    cargo clippy --locked -p auris-os --all-targets --features clock --target-dir target/host -- -D warnings &&
+    cargo test --locked -p auris-os --features clock --target-dir target/host &&
     # And with both, for schedules.
-    cargo clippy --locked -p auris --all-targets --features light-sleep,schedule --target-dir target/host -- -D warnings &&
-    cargo test --locked -p auris --features light-sleep,schedule --target-dir target/host &&
+    cargo clippy --locked -p auris-os --all-targets --features light-sleep,schedule --target-dir target/host -- -D warnings &&
+    cargo test --locked -p auris-os --features light-sleep,schedule --target-dir target/host &&
     # Alone, because another package can switch on features of syn that this one forgot to ask for.
     cargo build --locked -p auris-macros --target-dir target/host &&
     /usr/bin/python3 -I scripts/mistakes_test.py target/host &&
@@ -74,7 +74,7 @@ release_mode() {
   if LC_ALL=C grep -aoF -m1 -e "$PWD" -e "$HOME" "$auris"; then echo "it has a path of this computer"; return 1; fi
   rm -rf "$work/device"
   (cd "$work" && "$auris" new device --profile micro --target esp32-wroom-32) || return
-  grep -F 'auris = { git = "https://github.com/knoxpo/auris-micro-os", tag = "v'"$version"'", ' "$work/device/Cargo.toml" ||
+  grep -F 'auris = { package = "auris-os", git = "https://github.com/knoxpo/auris-micro-os", tag = "v'"$version"'", ' "$work/device/Cargo.toml" ||
     { echo "wrong dependency"; return 1; }
   grep -xF 'auris-device = { git = "https://github.com/knoxpo/auris-micro-os", tag = "v'"$version"'" }' "$work/device/Cargo.toml" ||
     { echo "wrong entry for auris-device"; return 1; }
@@ -85,7 +85,7 @@ release_mode() {
 }
 riscv() {
   # Nothing that is only for tests may reach a program. `simulated` is the feature of the pretended devices.
-  if cargo tree --locked -p auris --features esp32 -e normal,features --target xtensa-esp32-none-elf |
+  if cargo tree --locked -p auris-os --features esp32 -e normal,features --target xtensa-esp32-none-elf |
     grep -E 'auris-mock|feature "simulated"'; then
     echo "a part that is only for tests is in the auris package"
     return 1
@@ -294,6 +294,12 @@ hosts() {
   done
 }
 
+# Programs that have nothing but the crates as they go to crates.io.
+crates() {
+  /usr/bin/python3 -I scripts/release.py test-crates &&
+    /usr/bin/python3 -I scripts/release.py test-crates "$ESP"
+}
+
 installers() {
   scripts/install_test.sh && /usr/bin/python3 -I scripts/release_test.py &&
     /usr/bin/python3 -I scripts/release_steps_test.py
@@ -329,6 +335,7 @@ esp32 lite_1m lite_512k nano signing own_code
 project driver_pages
 registry
 hosts
+crates
 installers"
 # Reads names of changed files and prints the parts that these can affect, one per line. GitHub makes a job of
 # each one, so a new part runs there too. Only what is named here leaves parts out. Who reads a page or the change

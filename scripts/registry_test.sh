@@ -158,7 +158,7 @@ diff "$work/before/Cargo.toml" Cargo.toml | grep '^[<>]' >"$work/diff" || true
 
 # A project whose Auris is from before auris-device: a version 1 driver is added, and no entry is written.
 mkdir -p "$work/old-auris/crates/auris/src"
-printf '[package]\nname = "auris"\nversion = "0.0.1"\nedition = "2024"\n[features]\nesp32 = []\n' >"$work/old-auris/crates/auris/Cargo.toml"
+printf '[package]\nname = "auris-os"\nversion = "0.0.1"\nedition = "2024"\n[features]\nesp32 = []\n' >"$work/old-auris/crates/auris/Cargo.toml"
 echo '#![no_std]' >"$work/old-auris/crates/auris/src/lib.rs"
 (cd "$work" && "$auris" new old --profile micro --target esp32-wroom-32 --os-path "$repo")
 (

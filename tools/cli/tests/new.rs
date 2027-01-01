@@ -123,7 +123,9 @@ fn creates_a_project() {
     let manifest = read(&project, "Cargo.toml");
     let package = Path::new(REPOSITORY).join("crates/auris");
     let package = package.canonicalize().unwrap();
-    let auris = format!("auris = {{ path = {package:?}, features = [\"esp32\"] }}\n");
+    let auris = format!(
+        "auris = {{ package = \"auris-os\", path = {package:?}, features = [\"esp32\"] }}\n"
+    );
     for part in [
         "[package]\nname = \"device\"\nversion = \"0.1.0\"\n",
         "\n[workspace]\n\n",

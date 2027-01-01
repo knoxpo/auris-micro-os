@@ -13,6 +13,8 @@ use crate::{add::CRATES_IO, new::BUILT_FROM, output::Failure, toolchain::Built};
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The version before the first release.
 const UNRELEASED: &str = "0.0.0";
+/// The package that programs use. In their Cargo.toml it is called `auris`.
+pub const SYSTEM: &str = "auris-os";
 const RADIO_DRIVER: &str = "auris-radio-esp32";
 /// The closed radio libraries, and all that the radio driver may use from Espressif.
 const RADIO_LIBRARIES: &str = "esp-wifi-sys-esp32";
@@ -106,7 +108,7 @@ impl<'a> Packages<'a> {
 
     /// Finds the source of Auris, and makes sure that this command belongs to it.
     pub fn system(&self) -> Result<System, Failure> {
-        let mut found = self.all().filter(|p| text(p, "name") == "auris");
+        let mut found = self.all().filter(|p| text(p, "name") == SYSTEM);
         let (Some(auris), None) = (found.next(), found.next()) else {
             return Err(Failure::failed(
                 "the project has to use the auris package, and only one version of it. Compare [dependencies] in Cargo.toml with a new project from `auris new`",
@@ -134,7 +136,7 @@ impl<'a> Packages<'a> {
     /// [patch] can put any package in the place of one of those, so only what is from crates.io or the
     /// repository of Auris counts.
     pub fn brought_by_auris(&self) -> HashSet<&'a str> {
-        let Some(auris) = self.by_name("auris") else {
+        let Some(auris) = self.by_name(SYSTEM) else {
             return HashSet::new();
         };
         let folder = system_folder(auris);
@@ -240,17 +242,24 @@ impl<'a> Packages<'a> {
                     continue;
                 };
                 let mut asked = Vec::new();
+                let of_package = |d: &&Value| text(d, "name") == name;
+                // Features use the name in the Cargo.toml of the user: `auris` for `auris-os`.
+                let called = |of: &str| {
+                    let mut names = list(user, "dependencies").filter(of_package);
+                    names.any(|d| d["rename"].as_str().unwrap_or(name) == of)
+                };
                 // A feature of the user can ask as well, such as "name/feature" or "name?/feature".
                 let active = list(user_node, "features").filter_map(Value::as_str);
                 for setting in active.flat_map(|f| strings(&mut list(&user["features"], f))) {
                     if let Some((of, feature)) = setting.split_once('/')
-                        && of.trim_end_matches('?') == name
+                        && called(of.trim_end_matches('?'))
                     {
                         asked.push(feature.to_owned());
                     }
                 }
                 let asks = list(user, "dependencies")
-                    .filter(|d| text(d, "name") == name && d["kind"].is_null());
+                    .filter(of_package)
+                    .filter(|d| d["kind"].is_null());
                 for dependency in asks {
                     if dependency["uses_default_features"] == true
                         && !package["features"]["default"].is_null()
@@ -444,7 +453,7 @@ mod tests {
         json!({
             "packages": [
                 package("device", "/os/crates-not", None),
-                package("auris", "/os/crates", None),
+                package("auris-os", "/os/crates", None),
                 package("auris-radio-esp32", "/os/ports/esp32", None),
                 package("driver", "/home", Some("https://github.com/someone/esp-driver")),
                 package("tests", "/home", None),
@@ -458,12 +467,12 @@ mod tests {
             ],
             "resolve": {"root": "device", "nodes": [
                 node("device", &[
-                    ("auris", None),
+                    ("auris-os", None),
                     ("auris-radio-esp32", None),
                     ("driver", None),
                     ("tests", Some("dev")),
                 ]),
-                node("auris", &[("esp-hal", None), ("esp-sync", Some("build"))]),
+                node("auris-os", &[("esp-hal", None), ("esp-sync", Some("build"))]),
                 node("auris-radio-esp32", &[
                     ("esp-wifi-sys-esp32", None),
                     ("esp-radio", None),
@@ -495,12 +504,12 @@ mod tests {
 
     #[test]
     fn espressif_packages_are_found() {
-        let all = "auris driver tests esp-hal esp-radio esp-config printing esp-sync esp32";
+        let all = "auris-os driver tests esp-hal esp-radio esp-config printing esp-sync esp32";
         assert_eq!(
             found(&format!("{WITH_RADIO} {all}"), "/os"),
             [
                 "esp-config from esp-wifi-sys-esp32",
-                "esp-hal from auris",
+                "esp-hal from auris-os",
                 "esp-radio from auris-radio-esp32",
                 "printing from driver"
             ]
@@ -520,8 +529,8 @@ mod tests {
     #[test]
     fn packages_that_were_not_compiled_for_the_chip_do_not_count() {
         assert_eq!(
-            found("device auris esp-hal driver", "/os"),
-            ["esp-hal from auris"]
+            found("device auris-os esp-hal driver", "/os"),
+            ["esp-hal from auris-os"]
         );
     }
 
@@ -547,7 +556,7 @@ mod tests {
     #[test]
     fn a_package_says_who_asked_for_its_features() {
         let mut metadata = metadata();
-        let kernel = json!({"name": "auris", "kind": null, "uses_default_features": true, "features": ["esp32"]});
+        let kernel = json!({"name": "auris-os", "rename": "auris", "kind": null, "uses_default_features": true, "features": ["esp32"]});
         metadata["packages"][0]["dependencies"] = json!([kernel]);
         metadata["packages"][1]["features"] = json!({"default": []});
         metadata["packages"][0]["features"] =
@@ -560,8 +569,8 @@ mod tests {
         metadata["packages"][0]["targets"] = json!([library, program("my-device")]);
         metadata["resolve"]["nodes"][1]["features"] = json!(["default", "esp32"]);
         let built = Built {
-            for_chip: ["device", "auris"].map(str::to_owned).into(),
-            with_c: ["auris".to_owned()].into(),
+            for_chip: ["device", "auris-os"].map(str::to_owned).into(),
+            with_c: ["auris-os".to_owned()].into(),
             program: PathBuf::new(),
         };
         let found = Packages::new(&metadata).compiled(&built, Path::new("/os"));
@@ -570,7 +579,7 @@ mod tests {
         assert_eq!(
             found[0],
             Package {
-                name: "auris".into(),
+                name: "auris-os".into(),
                 version: "1.0.0".into(),
                 crate_names: text(&["auris_x"]),
                 auris: true,
@@ -650,25 +659,25 @@ mod tests {
     #[test]
     fn a_feature_belongs_to_one_package() {
         let metadata = json!({
-            "packages": [package("auris", "/os", None), package("driver", "/home", None)],
+            "packages": [package("auris-os", "/os", None), package("driver", "/home", None)],
             "resolve": {"nodes": [
-                {"id": "auris", "features": ["esp32", "shell"]},
+                {"id": "auris-os", "features": ["esp32", "shell"]},
                 {"id": "driver", "features": ["shell-off"]},
             ]},
         });
         let packages = Packages::new(&metadata);
         assert!(
-            packages.has_feature("auris", "shell") && packages.has_feature("driver", "shell-off")
+            packages.has_feature(SYSTEM, "shell") && packages.has_feature("driver", "shell-off")
         );
         assert!(
-            !packages.has_feature("auris", "shell-off") && !packages.has_feature("none", "shell")
+            !packages.has_feature(SYSTEM, "shell-off") && !packages.has_feature("none", "shell")
         );
         assert!(release_shell::check_features(&packages).is_ok());
-        for package in ["auris", "auris-start-esp32"] {
+        for package in ["auris-os", "auris-start-esp32"] {
             let mut metadata = metadata.clone();
             metadata["packages"][1] = self::package(package, "/os", None);
             metadata["resolve"]["nodes"][1]["id"] = package.into();
-            if package == "auris" {
+            if package == "auris-os" {
                 metadata["resolve"]["nodes"][0]["features"] = json!([]);
             }
             let refused = release_shell::check_features(&Packages::new(&metadata)).unwrap_err();

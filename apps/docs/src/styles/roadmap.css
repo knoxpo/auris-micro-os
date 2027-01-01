@@ -378,6 +378,9 @@
 .au-journey {
   --au-bus: 16rem;
   position: relative;
+  /* The reading line: how far down the window the light gets. roadmap.tsx reads it from here. It does
+     not move when a phone hides its address bar, and neither does Auris. */
+  scroll-margin-top: 50svh;
   /* Another order must not move the page. */
   overflow-anchor: none;
 }
@@ -688,7 +691,7 @@ li:not([data-powered]) .au-journey-bar i {
   box-shadow: 0 0 2rem color-mix(in oklab, var(--color-fd-primary) 35%, transparent);
 }
 
-/* On a narrow screen the circuit is at the left edge, and Auris rides in a strip below the header. */
+/* On a narrow screen the circuit is at the left edge. */
 @media (max-width: 60rem) {
   .au-journey {
     --au-bus: 2.5rem;
@@ -700,6 +703,38 @@ li:not([data-powered]) .au-journey-bar i {
   .au-journey-lead {
     height: 4rem;
   }
+  .au-journey > ol > li {
+    grid-template-columns: var(--au-bus) minmax(0, 1fr);
+    padding-block: 1.25rem;
+  }
+  .au-journey > ol > li:first-of-type {
+    padding-top: 2rem;
+  }
+  .au-journey-trace {
+    width: 20px;
+    margin: 0;
+  }
+  /* Only the first part of a branch has room: from the outer trace to the edge of the card. */
+  .au-journey :is(.au-journey-branch, li[data-side="left"] > .au-journey-branch) {
+    right: auto;
+    left: 19px;
+    width: calc(var(--au-bus) - 19px);
+    transform: none;
+  }
+  .au-journey :is(.au-journey-card, li[data-side="left"] > .au-journey-card) {
+    grid-column: 2;
+    min-width: 0;
+    padding: 1.25rem;
+  }
+  li[data-side="left"]:not([data-seen]) > .au-journey-card {
+    transform: translateX(2.5rem) scale(0.97);
+  }
+  .au-journey-here p {
+    grid-column: 2;
+  }
+}
+/* On a tablet Auris rides in a strip below the header. */
+@media (min-width: 48rem) and (max-width: 60rem) {
   .au-journey-rail {
     inset: 0 -1.25rem;
     width: auto;
@@ -730,34 +765,46 @@ li:not([data-powered]) .au-journey-bar i {
   .au-journey > ol {
     padding-top: 5rem;
   }
-  .au-journey > ol > li {
-    grid-template-columns: var(--au-bus) minmax(0, 1fr);
-    padding-block: 1.25rem;
+}
+/* On a phone Auris rides on the traces, as on a wide screen, and the light ends at its middle. */
+@media (max-width: 47.99rem) {
+  .au-journey {
+    --au-bus: 3.5rem;
+    /* From the top of its drawing to the middle of its body. */
+    --au-middle: 41px;
   }
-  .au-journey > ol > li:first-of-type {
-    padding-top: 2rem;
-  }
+  /* The middle of the traces is 18px from the edge, and so is the middle of Auris. */
   .au-journey-trace {
-    width: 20px;
+    margin-left: 8px;
+  }
+  .au-journey :is(.au-journey-branch, li[data-side="left"] > .au-journey-branch) {
+    left: 27px;
+    width: calc(var(--au-bus) - 27px);
+  }
+  .au-journey-rail {
+    inset: calc(-1 * var(--au-middle)) auto -50px -26px;
+    width: 88px;
     margin: 0;
   }
-  /* Only the first part of a branch has room: from the outer trace to the edge of the card. */
-  .au-journey :is(.au-journey-branch, li[data-side="left"] > .au-journey-branch) {
-    right: auto;
-    left: 19px;
-    width: calc(var(--au-bus) - 19px);
-    transform: none;
+  .au-journey-rail > div {
+    top: calc(50svh - var(--au-middle));
+    padding: 0;
   }
-  .au-journey :is(.au-journey-card, li[data-side="left"] > .au-journey-card) {
-    grid-column: 2;
-    min-width: 0;
-    padding: 1.25rem;
-  }
-  li[data-side="left"]:not([data-seen]) > .au-journey-card {
-    transform: translateX(2.5rem) scale(0.97);
-  }
-  .au-journey-here p {
-    grid-column: 2;
+  /* The lines keep their width at any size. At this one, lines for a big drawing would run together. */
+  .au-journey-rail .au-growing {
+    :is(g:not([data-planned]) > :is(path, rect, circle):not([class]), .pack, .wire) {
+      stroke-width: 1;
+    }
+    :is(.shield, .tick) {
+      stroke-width: 1.5;
+    }
+    .cell {
+      stroke-width: 0.5;
+    }
+    [data-planned] > :is(path, rect, circle) {
+      stroke-width: 1;
+      stroke-dasharray: 2 1.5;
+    }
   }
 }
 @media (prefers-reduced-motion: reduce) {

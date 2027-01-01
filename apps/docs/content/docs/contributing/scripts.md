@@ -62,6 +62,7 @@ code:
 | `driver_pages` | Follows the page of each driver, and makes new drivers |
 | `registry` | Runs `scripts/registry_test.sh` |
 | `hosts` | Compiles the `auris` command for Windows and Linux |
+| `crates` | Builds programs that have nothing but the crates as they go to crates.io |
 | `installers` | Tests the installers and the release scripts with stand-ins |
 
 They run side by side. Only those that share a folder for builds take turns: `esp32` to `own_code`, and `project` and `driver_pages`. The output of each is in `target/logs`.
