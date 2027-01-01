@@ -1,0 +1,44 @@
+# An Android phone plays the phone
+
+A small test app on an Android phone talks over Bluetooth with a real ESP32 that runs the example `connect`. It is a **test tool**, and no app for a product. The app has only the radio. The phone side of the protocol runs on the computer and talks with the app over the USB cable, and its keys are only in the memory of the computer. It is the same Rust code as in [the test with an iPhone](iphone-as-phone.md).
+
+**No outside expert has reviewed the pairing or the sealing.** A run that passes shows that both sides understand each other. It does not show that somebody else cannot break in.
+
+## Before you start
+
+- A Mac. Nobody has tried it on Linux.
+- From the Android SDK: `platform-tools`, `build-tools` and a platform, in the folder that `ANDROID_HOME` names. And a JDK of version 17 or newer, in `JAVA_HOME`.
+- A phone with Android 12 or newer on the USB cable, with USB debugging turned on. The phone asks whether it may trust this computer. **Turn USB debugging off again after the tests,** because a trusted computer can control the phone.
+- An ESP32 on the USB cable, for tests only. **Every test erases its program and its phones.**
+- No other device with Auris Connect that is switched on nearby.
+
+## The steps
+
+Keep the phone unlocked and beside the board. Nobody has to touch it: the script presses "Pair" in the question of Android about `Lamp`, and nothing else.
+
+```sh
+scripts/android_phone.sh install
+scripts/android_phone.sh pair
+scripts/android_phone.sh codes
+scripts/android_phone.sh breaks 200
+```
+
+[The page about the iPhone](iphone-as-phone.md#what-each-test-shows) says what each test shows. Here `breaks` also pairs first, and restarts the board after every eighth break.
+
+On 1 January 2027 all of them passed with one phone. [The numbers](../benchmarks/connect-android-4fd6dc92.txt).
+
+## What an app for Android has to do
+
+The test found these. They hold for each app, and not only for this one:
+
+- **Connect to a known device without a search.** Android allows an app 5 searches in 30 seconds. After that it finds nothing, and does not say why.
+- **Try again after status 133.** It came at 59 of about 200 connections, and never more than three times in a row.
+- **Remove old Bluetooth keys.** After a factory reset of the device, Android offers its old keys and waits for half a minute. Android has no public way for an app to remove them, so a real app has to send the person to the Bluetooth settings. This test uses a way that is not public.
+
+## If it fails
+
+| The line has | What it can mean |
+|---|---|
+| `asks whether this computer may use USB debugging` | Unlock the phone, and answer its question |
+| `no device with Auris Connect is near` | The board is not there, or the app has searched too often. Wait for half a minute |
+| `wrong code 1: the device refused with Some(Blocked)` | The board still refuses because of a run that stopped before its end. Neither a restart nor a factory reset changes that. Wait for the time in the line, or erase the settings of the test board |

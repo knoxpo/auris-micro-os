@@ -1,0 +1,1749 @@
+An Android phone pairs with the ESP32, tries many wrong codes, and comes back after 200 breaks. 1 January 2027, the end after midnight.
+Galaxy S10+ (SM-G975F) with Android 12. ESP32 of revision 3.1, with the example `connect`. Over Bluetooth
+The app on the phone, tools/phone-app/android, has only the radio. The phone side of the protocol, with its keys, ran on a Mac on the USB cable
+So this does NOT show how an Android phone calculates a proof, how long that takes there, or how it keeps a key
+board: the example as at commit 74a32671, settings profile micro. app: the first run with eed714cc, the second with 0c54f783, the third with 4fd6dc92
+One phone and one board. NO OUTSIDE EXPERT HAS REVIEWED THE PAIRING OR THE SEALING. How to repeat it: docs/android-as-phone.md
+
+PAIRING, scripts/android_phone.sh pair: passed in the first run
+All seven parts: a wrong code, the right one, read and write with a seal, coming back with the stored key, and an app that has lost its key
+
+WRONG CODES, scripts/android_phone.sh codes: passed in the fifth run
+Ten wrong codes in a row, each refused. After every three, the right code was refused too, until the button was pressed again
+After the tenth, the right code was refused for 59 seconds. A press of the button did not change that
+A restart of the board in the middle: 51 seconds were left 11 seconds after it, so the whole minute had begun again
+After the wait the right code worked, and the phone became the owner
+The four runs before it failed in the test and not in the board: nobody accepted the pairing within 30 seconds. Twice the phone kept its old
+Bluetooth keys and waited for half a minute, and one of these had all ten wrong codes refused before. And once the board still refused
+because of an earlier run, also after a factory reset, as it should. Its settings were then erased
+
+200 BREAKS, scripts/android_phone.sh breaks 200: passed in the second run, with 25 restarts of the board
+50 by the phone, with a command on its way         25 by the phone, with the state on its way
+50 by the board, after an old message came again   25 by the phone, in the middle of its proof
+25 by the phone, with nothing on its way           25 by a restart of the board
+The state was right after each. Each request before the proof was refused with NotProved
+seconds for one break and the way back: fastest 2.1, median 3.1, slowest 8.4
+heap of the radio: 11,216 bytes in 198 of 206 readings and 11,240 in the others, at most 11,344, of 49,152
+59 times Android said "status 133" when the app connected. It tried again after half a second, at most three times in a row, and every connection
+then worked. Three is also the most that the app tries, so there was no reserve. Nobody has looked at why it comes so often with this phone
+The first run failed at the 13th break: the app searched for the board each time, and Android allows an app 5 searches in 30 seconds. Now it
+connects to a known device without a search
+
+NOT TRIED: an Android phone out of reach, a restart of the phone, one that is a user and not the owner, two phones at once, other Android phones
+
+THE LOGS. Left out: what the board prints at its start, and the lines about each new connection
+
+pairing
+23:28:07 connect, build 74a3267126a7
+23:28:32 1. A device that knows nobody
+23:28:32 holding BOOT through the cable for 10 seconds, so that the device forgets all phones
+23:28:32   device | a new phone can pair for 60 seconds
+23:28:44 ok   the device has started again after BOOT was held
+23:28:44 2. The first connection, before any proof
+23:28:44   device | a new phone can pair for 60 seconds
+23:29:16 ok   read the versions: Auris Connect 1.0, and messages of the product 1.1. This is not sealed yet
+23:29:16 ok   the device does not know this phone
+23:29:16 ok   asking who the device is, without a proof: refused with NotProved
+23:29:16 ok   giving it a name, without a proof: refused with NotProved
+23:29:16 3. A wrong label code
+23:29:17 ok   the app sees from the answer that the codes differ
+23:29:17   device | Refused(NotProved)
+23:29:17 ok   an app that goes on all the same: refused with NotProved
+23:29:17 4. The right label code
+23:29:17   device | a new phone can pair for 60 seconds
+23:29:18 ok   the device has shown that it knows the label code
+23:29:18   device | Paired(Owner)
+23:29:18 ok   this phone is the owner. The device said so in a sealed message
+23:29:18 ok   so no older owner was left
+23:29:18 5. Read and write, sealed
+23:29:19 ok   it is the lamp of the example
+23:29:19 ok   its firmware is 0.0.1
+23:29:19 ok   it has no name
+23:29:19   device | Renamed
+23:29:19 ok   it has taken a new name, and gives it back
+23:29:19 ok   a command for the light, without a lease: refused with NeedsLease
+23:29:20   device | the connection has ended: Disconnected(Reason(19))
+23:29:20 ok   the phone has left
+23:29:20 6. The same phone comes back, without the button and without the label
+23:29:20   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11352 }
+23:29:22 ok   Bluetooth has used the stored keys, so the device knows the phone
+23:29:22   device | CameBack(Owner)
+23:29:22 ok   both have shown the key from the first time, and the phone is the owner again
+23:29:22 ok   the name is still there
+23:29:23   device | the connection has ended: Disconnected(Reason(19))
+23:29:23 ok   the phone has left
+23:29:23 7. The owner's app has lost its key, and tries the label code
+23:29:23   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11352 }
+23:29:23   device | a new phone can pair for 60 seconds
+23:29:25 ok   the device still knows the phone by its Bluetooth keys
+23:29:25   device | Refused(OwnersPlace)
+23:29:25 ok   the label code for the place of the owner: refused with OwnersPlace
+23:29:26   device | the connection has ended: Disconnected(Reason(19))
+23:29:26   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11352 }
+23:29:27 phone test done over the radio, all passed
+
+wrong codes
+23:39:47 connect, build eed714cc6b6b-dirty
+23:40:12 1. Ten wrong codes in one connection
+23:40:12 holding BOOT through the cable for 10 seconds, so that the device forgets all phones
+23:40:12   device | a new phone can pair for 60 seconds
+23:40:24 ok   the device has started again after BOOT was held
+23:40:24   device | a new phone can pair for 60 seconds
+23:40:30 ok   read the versions: Auris Connect 1.0, and messages of the product 1.1. This is not sealed yet
+23:40:30 ok   the device does not know this phone
+23:40:31   device | Refused(NotProved)
+23:40:31 ok   wrong code 1: refused with NotProved
+23:40:31   device | Refused(NotProved)
+23:40:32 ok   wrong code 2: refused with NotProved
+23:40:32   device | Refused(NotProved)
+23:40:32 ok   wrong code 3: refused with NotProved
+23:40:32   device | Refused(Closed)
+23:40:32 ok   the right code after 3 wrong ones, without a new press: refused with Closed
+23:40:33   device | a new phone can pair for 60 seconds
+23:40:33   device | Refused(NotProved)
+23:40:33 ok   wrong code 4: refused with NotProved
+23:40:34   device | Refused(NotProved)
+23:40:34 ok   wrong code 5: refused with NotProved
+23:40:35   device | Refused(NotProved)
+23:40:35 ok   wrong code 6: refused with NotProved
+23:40:35   device | Refused(Closed)
+23:40:35 ok   the right code after 6 wrong ones, without a new press: refused with Closed
+23:40:35   device | a new phone can pair for 60 seconds
+23:40:36   device | Refused(NotProved)
+23:40:36 ok   wrong code 7: refused with NotProved
+23:40:37   device | Refused(NotProved)
+23:40:37 ok   wrong code 8: refused with NotProved
+23:40:38   device | Refused(NotProved)
+23:40:38 ok   wrong code 9: refused with NotProved
+23:40:38   device | Refused(Closed)
+23:40:38 ok   the right code after 9 wrong ones, without a new press: refused with Closed
+23:40:38   device | a new phone can pair for 60 seconds
+23:40:39   device | Refused(NotProved)
+23:40:39 ok   wrong code 10: refused with NotProved
+23:40:39 2. The device has to wait
+23:40:39   device | Refused(Blocked { wait_ms: 59318 })
+23:40:39 ok   the right code: refused with Blocked, for 59318 ms
+23:40:39   device | a new phone can pair for 60 seconds
+23:40:39 ok   somebody has pressed the button again
+23:40:39   device | Refused(Blocked { wait_ms: 59074 })
+23:40:39 ok   the right code: refused with Blocked, for 59074 ms
+23:40:39 ok   the wait is not longer than a minute
+23:40:39 ok   asking who the device is, without a proof: refused with NotProved
+23:40:39 ok   a command for the light, without a proof: refused with NotProved
+23:40:41   device | Refused(Blocked { wait_ms: 56735 })
+23:40:41 ok   the right code: refused with Blocked, for 56735 ms
+23:40:43   device | Refused(Blocked { wait_ms: 54541 })
+23:40:44 ok   the right code: refused with Blocked, for 54541 ms
+23:40:46   device | Refused(Blocked { wait_ms: 52444 })
+23:40:46 ok   the right code: refused with Blocked, for 52444 ms
+23:40:48   device | Refused(Blocked { wait_ms: 50348 })
+23:40:48 ok   the right code: refused with Blocked, for 50348 ms
+23:40:50   device | Refused(Blocked { wait_ms: 48252 })
+23:40:50 ok   the right code: refused with Blocked, for 48252 ms
+23:40:52   device | Refused(Blocked { wait_ms: 46106 })
+23:40:52 ok   the right code: refused with Blocked, for 46106 ms
+23:40:54   device | Refused(Blocked { wait_ms: 43962 })
+23:40:54 ok   the right code: refused with Blocked, for 43962 ms
+23:40:56   device | Refused(Blocked { wait_ms: 41866 })
+23:40:56 ok   the right code: refused with Blocked, for 41866 ms
+23:40:58   device | Refused(Blocked { wait_ms: 39769 })
+23:40:58 ok   the right code: refused with Blocked, for 39769 ms
+23:40:58 3. A restart in the middle of the wait
+23:41:03      bridge: the connection ended, status 0
+23:41:03   device | a new phone can pair for 60 seconds
+23:41:09   device | Refused(Blocked { wait_ms: 51020 })
+23:41:10 ok   the right code: refused with Blocked, for 51020 ms
+23:41:10 ok   the whole wait has started again
+23:41:10 4. The right code after the wait
+23:42:02   device | a new phone can pair for 60 seconds
+23:42:02 ok   the device has shown that it knows the label code
+23:42:02   device | Paired(Owner)
+23:42:03 ok   this phone is the owner. The device said so in a sealed message
+23:42:04   device | the connection has ended: Disconnected(Reason(19))
+23:42:04   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11344 }
+23:42:04 ok   the phone has left
+23:42:05 phone test done over the radio, all passed
+
+200 breaks
+23:46:00 connect, build 0c54f783cc1c-dirty
+23:46:25 1. A device that knows nobody
+23:46:25 holding BOOT through the cable for 10 seconds, so that the device forgets all phones
+23:46:25   device | a new phone can pair for 60 seconds
+23:46:37 ok   the device has started again after BOOT was held
+23:46:37 2. The first connection, before any proof
+23:46:37   device | a new phone can pair for 60 seconds
+23:46:43 ok   read the versions: Auris Connect 1.0, and messages of the product 1.1. This is not sealed yet
+23:46:43 ok   the device does not know this phone
+23:46:44 ok   asking who the device is, without a proof: refused with NotProved
+23:46:44 ok   giving it a name, without a proof: refused with NotProved
+23:46:44 3. A wrong label code
+23:46:45 ok   the app sees from the answer that the codes differ
+23:46:45   device | Refused(NotProved)
+23:46:45 ok   an app that goes on all the same: refused with NotProved
+23:46:45 4. The right label code
+23:46:45   device | a new phone can pair for 60 seconds
+23:46:45 ok   the device has shown that it knows the label code
+23:46:45   device | Paired(Owner)
+23:46:46 ok   this phone is the owner. The device said so in a sealed message
+23:46:46 ok   so no older owner was left
+23:46:46 5. Read and write, sealed
+23:46:46 ok   it is the lamp of the example
+23:46:46 ok   its firmware is 0.0.1
+23:46:46 ok   it has no name
+23:46:46   device | Renamed
+23:46:46 ok   it has taken a new name, and gives it back
+23:46:46 ok   a command for the light, without a lease: refused with NeedsLease
+23:46:47   device | the connection has ended: Disconnected(Reason(19))
+23:46:47 ok   the phone has left
+23:46:47 6. The same phone comes back, without the button and without the label
+23:46:47   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11344 }
+23:46:48 ok   Bluetooth has used the stored keys, so the device knows the phone
+23:46:49   device | CameBack(Owner)
+23:46:49 ok   both have shown the key from the first time, and the phone is the owner again
+23:46:49 ok   the name is still there
+23:46:50   device | the connection has ended: Disconnected(Reason(19))
+23:46:50 ok   the phone has left
+23:46:50 7. The owner's app has lost its key, and tries the label code
+23:46:50   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11344 }
+23:46:50   device | a new phone can pair for 60 seconds
+23:46:51      bridge: the phone did not connect, status 133, and tries again
+23:46:52 ok   the device still knows the phone by its Bluetooth keys
+23:46:52   device | Refused(OwnersPlace)
+23:46:52 ok   the label code for the place of the owner: refused with OwnersPlace
+23:46:54   device | the connection has ended: Disconnected(Reason(19))
+23:46:54 The phone comes back with its stored key
+23:46:54   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11344 }
+23:46:54      bridge: the phone did not connect, status 133, and tries again
+23:46:56 ok   a request without a proof: refused with NotProved
+23:46:56   device | CameBack(Owner)
+23:46:57 ok   both have shown the stored key, and the phone is the owner
+23:46:57 ok   the device has the ID that was stored with the key
+23:46:57 ok   the phone has the whole state, and the light is off
+23:46:57 ok   without the lease, the light cannot be changed
+23:46:57   device | the light is at 50%
+23:46:57 ok   with the lease, the light is at 50%, and the state says so
+23:46:58   device | the light is off, because the lease has ended: Time
+23:46:58 ok   the lease has ended by itself after a second, and the light went off
+23:46:58   device | the light is at 80%
+23:46:59   device | the connection has ended: Disconnected(Reason(19))
+23:46:59 ok   the phone has left while the light was at 80%
+23:46:59   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11344 }
+23:46:59   device | the light is off, because the lease has ended: Connection
+23:47:01 ok   a request without a proof: refused with NotProved
+23:47:01   device | CameBack(Owner)
+23:47:01 ok   the light is off, and only that came as a change
+23:47:02   device | the connection has ended: Disconnected(Reason(19))
+23:47:02   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11344 }
+23:47:03 ok   a request without a proof: refused with NotProved
+23:47:04   device | CameBack(Owner)
+23:47:04   device | the light is at 1%
+23:47:04   device | the light is at 2%
+23:47:05   device | the connection has ended: Disconnected(Reason(19))
+23:47:05 ok   break 1 of 200: Command, 3.1 s
+23:47:05   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11344 }
+23:47:05   device | the light is off, because the lease has ended: Connection
+23:47:07 ok   a request without a proof: refused with NotProved
+23:47:07   device | CameBack(Owner)
+23:47:07   device | the light is at 2%
+23:47:07   device | the light is at 3%
+23:47:07   device | the connection has ended: Broken
+23:47:07   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11344 }
+23:47:07   device | the light is off, because the lease has ended: Connection
+23:47:07      bridge: the connection ended, status 0
+23:47:07 ok   break 2 of 200: Replay, 2.3 s
+23:47:09 ok   a request without a proof: refused with NotProved
+23:47:09   device | CameBack(Owner)
+23:47:10   device | the light is at 3%
+23:47:11   device | the connection has ended: Disconnected(Reason(19))
+23:47:11 ok   break 3 of 200: Sync, 3.6 s
+23:47:11   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11344 }
+23:47:11   device | the light is off, because the lease has ended: Connection
+23:47:11      bridge: the phone did not connect, status 133, and tries again
+23:47:14 ok   a request without a proof: refused with NotProved
+23:47:14   device | CameBack(Owner)
+23:47:14   device | the light is at 4%
+23:47:14   device | the light is at 5%
+23:47:14   device | the connection has ended: Broken
+23:47:14   device | memory of the radio: HeapUse { size: 49152, used: 11240, most: 11344 }
+23:47:14   device | the light is off, because the lease has ended: Connection
+23:47:14      bridge: the connection ended, status 0
+23:47:15 ok   break 4 of 200: Replay, 3.5 s
+23:47:15      bridge: the phone did not connect, status 133, and tries again
+23:47:17 ok   a request without a proof: refused with NotProved
+23:47:17   device | CameBack(Owner)
+23:47:18   device | the connection has ended: Disconnected(Reason(19))
+23:47:18   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11344 }
+23:47:21   device | the connection has ended: Disconnected(Reason(19))
+23:47:21 ok   break 5 of 200: Proof, 6.6 s
+23:47:21   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11344 }
+23:47:23 ok   a request without a proof: refused with NotProved
+23:47:23   device | CameBack(Owner)
+23:47:24   device | the connection has ended: Disconnected(Reason(19))
+23:47:24 ok   break 6 of 200: Quiet, 2.9 s
+23:47:24   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11344 }
+23:47:24      bridge: the phone did not connect, status 133, and tries again
+23:47:26 ok   a request without a proof: refused with NotProved
+23:47:26   device | CameBack(Owner)
+23:47:27   device | the light is at 7%
+23:47:27   device | the light is at 8%
+23:47:28   device | the connection has ended: Disconnected(Reason(19))
+23:47:28 ok   break 7 of 200: Command, 3.9 s
+23:47:28   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11344 }
+23:47:28   device | the light is off, because the lease has ended: Connection
+23:47:29 ok   a request without a proof: refused with NotProved
+23:47:29   device | CameBack(Owner)
+23:47:30   device | the light is at 8%
+23:47:35      bridge: the connection ended, status 0
+23:47:35 ok   break 8 of 200: Restart, 7.2 s
+23:47:37 ok   a request without a proof: refused with NotProved
+23:47:37   device | CameBack(Owner)
+23:47:37   device | the light is at 9%
+23:47:37   device | the light is at 10%
+23:47:38   device | the connection has ended: Disconnected(Reason(19))
+23:47:38 ok   break 9 of 200: Command, 3.1 s
+23:47:38   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:47:38   device | the light is off, because the lease has ended: Connection
+23:47:39      bridge: the phone did not connect, status 133, and tries again
+23:47:41 ok   a request without a proof: refused with NotProved
+23:47:41   device | CameBack(Owner)
+23:47:42   device | the light is at 10%
+23:47:42   device | the light is at 11%
+23:47:42   device | the connection has ended: Broken
+23:47:42   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:47:42   device | the light is off, because the lease has ended: Connection
+23:47:42      bridge: the connection ended, status 0
+23:47:42 ok   break 10 of 200: Replay, 3.9 s
+23:47:44 ok   a request without a proof: refused with NotProved
+23:47:44   device | CameBack(Owner)
+23:47:45   device | the light is at 11%
+23:47:46   device | the connection has ended: Disconnected(Reason(19))
+23:47:46 ok   break 11 of 200: Sync, 3.6 s
+23:47:46   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:47:46   device | the light is off, because the lease has ended: Connection
+23:47:47 ok   a request without a proof: refused with NotProved
+23:47:47   device | CameBack(Owner)
+23:47:48   device | the light is at 12%
+23:47:48   device | the light is at 13%
+23:47:48   device | the connection has ended: Broken
+23:47:48   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:47:48   device | the light is off, because the lease has ended: Connection
+23:47:48      bridge: the connection ended, status 0
+23:47:48 ok   break 12 of 200: Replay, 2.3 s
+23:47:49 ok   a request without a proof: refused with NotProved
+23:47:49   device | CameBack(Owner)
+23:47:51   device | the connection has ended: Disconnected(Reason(19))
+23:47:51   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:47:51      bridge: the phone did not connect, status 133, and tries again
+23:47:54   device | the connection has ended: Disconnected(Reason(19))
+23:47:54 ok   break 13 of 200: Proof, 5.8 s
+23:47:54   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:47:55 ok   a request without a proof: refused with NotProved
+23:47:55   device | CameBack(Owner)
+23:47:56   device | the connection has ended: Disconnected(Reason(19))
+23:47:56 ok   break 14 of 200: Quiet, 2.7 s
+23:47:56   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:47:58 ok   a request without a proof: refused with NotProved
+23:47:58   device | CameBack(Owner)
+23:47:58   device | the light is at 15%
+23:47:58   device | the light is at 16%
+23:47:59   device | the connection has ended: Disconnected(Reason(19))
+23:47:59 ok   break 15 of 200: Command, 2.9 s
+23:47:59   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:47:59   device | the light is off, because the lease has ended: Connection
+23:48:01 ok   a request without a proof: refused with NotProved
+23:48:01   device | CameBack(Owner)
+23:48:02   device | the light is at 16%
+23:48:07      bridge: the connection ended, status 0
+23:48:07 ok   break 16 of 200: Restart, 7.4 s
+23:48:07      bridge: the phone did not connect, status 133, and tries again
+23:48:09 ok   a request without a proof: refused with NotProved
+23:48:10   device | CameBack(Owner)
+23:48:10   device | the light is at 17%
+23:48:10   device | the light is at 18%
+23:48:11   device | the connection has ended: Disconnected(Reason(19))
+23:48:11 ok   break 17 of 200: Command, 4.3 s
+23:48:11   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:48:11   device | the light is off, because the lease has ended: Connection
+23:48:13 ok   a request without a proof: refused with NotProved
+23:48:13   device | CameBack(Owner)
+23:48:13   device | the light is at 18%
+23:48:13   device | the light is at 19%
+23:48:13   device | the connection has ended: Broken
+23:48:13   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:48:13   device | the light is off, because the lease has ended: Connection
+23:48:14      bridge: the connection ended, status 0
+23:48:14 ok   break 18 of 200: Replay, 2.5 s
+23:48:15 ok   a request without a proof: refused with NotProved
+23:48:15   device | CameBack(Owner)
+23:48:15   device | the light is at 19%
+23:48:17   device | the connection has ended: Disconnected(Reason(19))
+23:48:17 ok   break 19 of 200: Sync, 3.2 s
+23:48:17   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:48:17   device | the light is off, because the lease has ended: Connection
+23:48:18 ok   a request without a proof: refused with NotProved
+23:48:19   device | CameBack(Owner)
+23:48:19   device | the light is at 20%
+23:48:19   device | the light is at 21%
+23:48:19   device | the connection has ended: Broken
+23:48:19   device | memory of the radio: HeapUse { size: 49152, used: 11240, most: 11328 }
+23:48:19   device | the light is off, because the lease has ended: Connection
+23:48:19      bridge: the connection ended, status 0
+23:48:19 ok   break 20 of 200: Replay, 2.6 s
+23:48:21 ok   a request without a proof: refused with NotProved
+23:48:21   device | CameBack(Owner)
+23:48:22   device | the connection has ended: Disconnected(Reason(19))
+23:48:22   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:48:24   device | the connection has ended: Disconnected(Reason(19))
+23:48:24 ok   break 21 of 200: Proof, 5.0 s
+23:48:24   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:48:26 ok   a request without a proof: refused with NotProved
+23:48:26   device | CameBack(Owner)
+23:48:27   device | the connection has ended: Disconnected(Reason(19))
+23:48:27 ok   break 22 of 200: Quiet, 2.7 s
+23:48:27   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:48:28 ok   a request without a proof: refused with NotProved
+23:48:29   device | CameBack(Owner)
+23:48:29   device | the light is at 23%
+23:48:29   device | the light is at 24%
+23:48:30   device | the connection has ended: Disconnected(Reason(19))
+23:48:30 ok   break 23 of 200: Command, 3.1 s
+23:48:30   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:48:30   device | the light is off, because the lease has ended: Connection
+23:48:32 ok   a request without a proof: refused with NotProved
+23:48:32   device | CameBack(Owner)
+23:48:32   device | the light is at 24%
+23:48:37      bridge: the connection ended, status 0
+23:48:37 ok   break 24 of 200: Restart, 7.3 s
+23:48:39 ok   a request without a proof: refused with NotProved
+23:48:39   device | CameBack(Owner)
+23:48:39   device | the light is at 25%
+23:48:39   device | the light is at 26%
+23:48:40   device | the connection has ended: Disconnected(Reason(19))
+23:48:40 ok   break 25 of 200: Command, 2.7 s
+23:48:40   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:48:40   device | the light is off, because the lease has ended: Connection
+23:48:42 ok   a request without a proof: refused with NotProved
+23:48:42   device | CameBack(Owner)
+23:48:42   device | the light is at 26%
+23:48:43   device | the light is at 27%
+23:48:43   device | the connection has ended: Broken
+23:48:43   device | memory of the radio: HeapUse { size: 49152, used: 11240, most: 11328 }
+23:48:43   device | the light is off, because the lease has ended: Connection
+23:48:43      bridge: the connection ended, status 0
+23:48:43 ok   break 26 of 200: Replay, 2.7 s
+23:48:44 ok   a request without a proof: refused with NotProved
+23:48:44   device | CameBack(Owner)
+23:48:44   device | the light is at 27%
+23:48:46   device | the connection has ended: Disconnected(Reason(19))
+23:48:46 ok   break 27 of 200: Sync, 2.8 s
+23:48:46   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:48:46   device | the light is off, because the lease has ended: Connection
+23:48:47 ok   a request without a proof: refused with NotProved
+23:48:47   device | CameBack(Owner)
+23:48:47   device | the light is at 28%
+23:48:48   device | the light is at 29%
+23:48:48   device | the connection has ended: Broken
+23:48:48   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:48:48   device | the light is off, because the lease has ended: Connection
+23:48:48      bridge: the connection ended, status 0
+23:48:48 ok   break 28 of 200: Replay, 2.3 s
+23:48:48      bridge: the phone did not connect, status 133, and tries again
+23:48:50 ok   a request without a proof: refused with NotProved
+23:48:50   device | CameBack(Owner)
+23:48:51   device | the connection has ended: Disconnected(Reason(19))
+23:48:51   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:48:54   device | the connection has ended: Disconnected(Reason(19))
+23:48:54 ok   break 29 of 200: Proof, 6.1 s
+23:48:54   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:48:55 ok   a request without a proof: refused with NotProved
+23:48:55   device | CameBack(Owner)
+23:48:56   device | the connection has ended: Disconnected(Reason(19))
+23:48:56 ok   break 30 of 200: Quiet, 2.5 s
+23:48:56   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:48:58 ok   a request without a proof: refused with NotProved
+23:48:58   device | CameBack(Owner)
+23:48:58   device | the light is at 31%
+23:48:58   device | the light is at 32%
+23:48:59   device | the connection has ended: Disconnected(Reason(19))
+23:48:59 ok   break 31 of 200: Command, 2.7 s
+23:48:59   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:48:59   device | the light is off, because the lease has ended: Connection
+23:49:00 ok   a request without a proof: refused with NotProved
+23:49:01   device | CameBack(Owner)
+23:49:01   device | the light is at 32%
+23:49:06      bridge: the connection ended, status 0
+23:49:06 ok   break 32 of 200: Restart, 7.0 s
+23:49:07      bridge: the phone did not connect, status 133, and tries again
+23:49:08 ok   a request without a proof: refused with NotProved
+23:49:09   device | CameBack(Owner)
+23:49:09   device | the light is at 33%
+23:49:09   device | the light is at 34%
+23:49:10   device | the connection has ended: Disconnected(Reason(19))
+23:49:10 ok   break 33 of 200: Command, 3.8 s
+23:49:10   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:49:10   device | the light is off, because the lease has ended: Connection
+23:49:12 ok   a request without a proof: refused with NotProved
+23:49:12   device | CameBack(Owner)
+23:49:12   device | the light is at 34%
+23:49:12   device | the light is at 35%
+23:49:12   device | the connection has ended: Broken
+23:49:12   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:49:12   device | the light is off, because the lease has ended: Connection
+23:49:12      bridge: the connection ended, status 0
+23:49:12 ok   break 34 of 200: Replay, 2.4 s
+23:49:14 ok   a request without a proof: refused with NotProved
+23:49:14   device | CameBack(Owner)
+23:49:14   device | the light is at 35%
+23:49:15   device | the connection has ended: Disconnected(Reason(19))
+23:49:15 ok   break 35 of 200: Sync, 2.9 s
+23:49:15   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:49:15   device | the light is off, because the lease has ended: Connection
+23:49:17 ok   a request without a proof: refused with NotProved
+23:49:17   device | CameBack(Owner)
+23:49:18   device | the light is at 36%
+23:49:18   device | the light is at 37%
+23:49:18   device | the connection has ended: Broken
+23:49:18   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:49:18   device | the light is off, because the lease has ended: Connection
+23:49:18      bridge: the connection ended, status 0
+23:49:18 ok   break 36 of 200: Replay, 2.7 s
+23:49:19 ok   a request without a proof: refused with NotProved
+23:49:19   device | CameBack(Owner)
+23:49:21   device | the connection has ended: Disconnected(Reason(19))
+23:49:21   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:49:21      bridge: the phone did not connect, status 133, and tries again
+23:49:24   device | the connection has ended: Disconnected(Reason(19))
+23:49:24 ok   break 37 of 200: Proof, 6.4 s
+23:49:24   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:49:26 ok   a request without a proof: refused with NotProved
+23:49:26   device | CameBack(Owner)
+23:49:28   device | the connection has ended: Disconnected(Reason(19))
+23:49:28 ok   break 38 of 200: Quiet, 3.1 s
+23:49:28   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:49:29 ok   a request without a proof: refused with NotProved
+23:49:29   device | CameBack(Owner)
+23:49:30   device | the light is at 39%
+23:49:30   device | the light is at 40%
+23:49:31   device | the connection has ended: Disconnected(Reason(19))
+23:49:31 ok   break 39 of 200: Command, 3.2 s
+23:49:31   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:49:31   device | the light is off, because the lease has ended: Connection
+23:49:32 ok   a request without a proof: refused with NotProved
+23:49:32   device | CameBack(Owner)
+23:49:33   device | the light is at 40%
+23:49:38      bridge: the connection ended, status 0
+23:49:38 ok   break 40 of 200: Restart, 6.9 s
+23:49:39 ok   a request without a proof: refused with NotProved
+23:49:39   device | CameBack(Owner)
+23:49:40   device | the light is at 41%
+23:49:40   device | the light is at 42%
+23:49:41   device | the connection has ended: Disconnected(Reason(19))
+23:49:41 ok   break 41 of 200: Command, 3.1 s
+23:49:41   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:49:41   device | the light is off, because the lease has ended: Connection
+23:49:42 ok   a request without a proof: refused with NotProved
+23:49:42   device | CameBack(Owner)
+23:49:42   device | the light is at 42%
+23:49:43   device | the light is at 43%
+23:49:43   device | the connection has ended: Broken
+23:49:43   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:49:43   device | the light is off, because the lease has ended: Connection
+23:49:43      bridge: the connection ended, status 0
+23:49:43 ok   break 42 of 200: Replay, 2.1 s
+23:49:44 ok   a request without a proof: refused with NotProved
+23:49:44   device | CameBack(Owner)
+23:49:45   device | the light is at 43%
+23:49:46   device | the connection has ended: Disconnected(Reason(19))
+23:49:46 ok   break 43 of 200: Sync, 3.1 s
+23:49:46   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:49:46   device | the light is off, because the lease has ended: Connection
+23:49:47      bridge: the phone did not connect, status 133, and tries again
+23:49:48      bridge: the phone did not connect, status 133, and tries again
+23:49:49 ok   a request without a proof: refused with NotProved
+23:49:50   device | CameBack(Owner)
+23:49:50   device | the light is at 44%
+23:49:50   device | the light is at 45%
+23:49:50   device | the connection has ended: Broken
+23:49:50   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:49:50   device | the light is off, because the lease has ended: Connection
+23:49:50      bridge: the connection ended, status 0
+23:49:50 ok   break 44 of 200: Replay, 4.3 s
+23:49:52 ok   a request without a proof: refused with NotProved
+23:49:52   device | CameBack(Owner)
+23:49:53   device | the connection has ended: Disconnected(Reason(19))
+23:49:53   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:49:56   device | the connection has ended: Disconnected(Reason(19))
+23:49:56 ok   break 45 of 200: Proof, 5.3 s
+23:49:56   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:49:57 ok   a request without a proof: refused with NotProved
+23:49:57   device | CameBack(Owner)
+23:49:58   device | the connection has ended: Disconnected(Reason(19))
+23:49:58 ok   break 46 of 200: Quiet, 2.8 s
+23:49:58   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:50:00 ok   a request without a proof: refused with NotProved
+23:50:00   device | CameBack(Owner)
+23:50:00   device | the light is at 47%
+23:50:00   device | the light is at 48%
+23:50:01   device | the connection has ended: Disconnected(Reason(19))
+23:50:01 ok   break 47 of 200: Command, 2.9 s
+23:50:01   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:50:01   device | the light is off, because the lease has ended: Connection
+23:50:03 ok   a request without a proof: refused with NotProved
+23:50:03   device | CameBack(Owner)
+23:50:03   device | the light is at 48%
+23:50:08      bridge: the connection ended, status 0
+23:50:08 ok   break 48 of 200: Restart, 7.0 s
+23:50:09      bridge: the phone did not connect, status 133, and tries again
+23:50:11 ok   a request without a proof: refused with NotProved
+23:50:11   device | CameBack(Owner)
+23:50:11   device | the light is at 49%
+23:50:11   device | the light is at 50%
+23:50:13   device | the connection has ended: Disconnected(Reason(19))
+23:50:13 ok   break 49 of 200: Command, 4.2 s
+23:50:13   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:50:13   device | the light is off, because the lease has ended: Connection
+23:50:14 ok   a request without a proof: refused with NotProved
+23:50:14   device | CameBack(Owner)
+23:50:15   device | the light is at 50%
+23:50:15   device | the light is at 51%
+23:50:15   device | the connection has ended: Broken
+23:50:15   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:50:15   device | the light is off, because the lease has ended: Connection
+23:50:15      bridge: the connection ended, status 0
+23:50:15 ok   break 50 of 200: Replay, 2.5 s
+23:50:16      bridge: the phone did not connect, status 133, and tries again
+23:50:17 ok   a request without a proof: refused with NotProved
+23:50:18   device | CameBack(Owner)
+23:50:18   device | the light is at 51%
+23:50:19   device | the connection has ended: Disconnected(Reason(19))
+23:50:19 ok   break 51 of 200: Sync, 4.2 s
+23:50:19   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:50:19   device | the light is off, because the lease has ended: Connection
+23:50:21 ok   a request without a proof: refused with NotProved
+23:50:21   device | CameBack(Owner)
+23:50:21   device | the light is at 52%
+23:50:21   device | the light is at 53%
+23:50:21   device | the connection has ended: Broken
+23:50:21   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:50:21   device | the light is off, because the lease has ended: Connection
+23:50:22      bridge: the connection ended, status 0
+23:50:22 ok   break 52 of 200: Replay, 2.3 s
+23:50:22      bridge: the phone did not connect, status 133, and tries again
+23:50:24      bridge: the phone did not connect, status 133, and tries again
+23:50:25 ok   a request without a proof: refused with NotProved
+23:50:25   device | CameBack(Owner)
+23:50:27   device | the connection has ended: Disconnected(Reason(19))
+23:50:27   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:50:29   device | the connection has ended: Disconnected(Reason(19))
+23:50:29 ok   break 53 of 200: Proof, 7.4 s
+23:50:29   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:50:30 ok   a request without a proof: refused with NotProved
+23:50:31   device | CameBack(Owner)
+23:50:32   device | the connection has ended: Disconnected(Reason(19))
+23:50:32 ok   break 54 of 200: Quiet, 2.8 s
+23:50:32   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:50:32      bridge: the phone did not connect, status 133, and tries again
+23:50:34 ok   a request without a proof: refused with NotProved
+23:50:34   device | CameBack(Owner)
+23:50:34   device | the light is at 55%
+23:50:35   device | the light is at 56%
+23:50:36   device | the connection has ended: Disconnected(Reason(19))
+23:50:36 ok   break 55 of 200: Command, 3.9 s
+23:50:36   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:50:36   device | the light is off, because the lease has ended: Connection
+23:50:37 ok   a request without a proof: refused with NotProved
+23:50:37   device | CameBack(Owner)
+23:50:38   device | the light is at 56%
+23:50:43      bridge: the connection ended, status 0
+23:50:43 ok   break 56 of 200: Restart, 7.1 s
+23:50:44 ok   a request without a proof: refused with NotProved
+23:50:44   device | CameBack(Owner)
+23:50:44   device | the light is at 57%
+23:50:44   device | the light is at 58%
+23:50:46   device | the connection has ended: Disconnected(Reason(19))
+23:50:46 ok   break 57 of 200: Command, 2.7 s
+23:50:46   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:50:46   device | the light is off, because the lease has ended: Connection
+23:50:46      bridge: the phone did not connect, status 133, and tries again
+23:50:48 ok   a request without a proof: refused with NotProved
+23:50:48   device | CameBack(Owner)
+23:50:49   device | the light is at 58%
+23:50:49   device | the light is at 59%
+23:50:49   device | the connection has ended: Broken
+23:50:49   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:50:49   device | the light is off, because the lease has ended: Connection
+23:50:49      bridge: the connection ended, status 0
+23:50:49 ok   break 58 of 200: Replay, 3.6 s
+23:50:50 ok   a request without a proof: refused with NotProved
+23:50:50   device | CameBack(Owner)
+23:50:51   device | the light is at 59%
+23:50:52   device | the connection has ended: Disconnected(Reason(19))
+23:50:52 ok   break 59 of 200: Sync, 2.8 s
+23:50:52   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:50:52   device | the light is off, because the lease has ended: Connection
+23:50:53 ok   a request without a proof: refused with NotProved
+23:50:53   device | CameBack(Owner)
+23:50:54   device | the light is at 60%
+23:50:54   device | the light is at 61%
+23:50:54   device | the connection has ended: Broken
+23:50:54   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:50:54   device | the light is off, because the lease has ended: Connection
+23:50:54      bridge: the connection ended, status 0
+23:50:54 ok   break 60 of 200: Replay, 2.3 s
+23:50:55 ok   a request without a proof: refused with NotProved
+23:50:56   device | CameBack(Owner)
+23:50:57   device | the connection has ended: Disconnected(Reason(19))
+23:50:57   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:50:59   device | the connection has ended: Disconnected(Reason(19))
+23:50:59 ok   break 61 of 200: Proof, 5.1 s
+23:50:59   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:51:00      bridge: the phone did not connect, status 133, and tries again
+23:51:02 ok   a request without a proof: refused with NotProved
+23:51:02   device | CameBack(Owner)
+23:51:03   device | the connection has ended: Disconnected(Reason(19))
+23:51:03 ok   break 62 of 200: Quiet, 4.0 s
+23:51:03   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:51:05 ok   a request without a proof: refused with NotProved
+23:51:05   device | CameBack(Owner)
+23:51:05   device | the light is at 63%
+23:51:06   device | the light is at 64%
+23:51:07   device | the connection has ended: Disconnected(Reason(19))
+23:51:07 ok   break 63 of 200: Command, 3.3 s
+23:51:07   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:51:07   device | the light is off, because the lease has ended: Connection
+23:51:08 ok   a request without a proof: refused with NotProved
+23:51:08   device | CameBack(Owner)
+23:51:09   device | the light is at 64%
+23:51:14      bridge: the connection ended, status 0
+23:51:14 ok   break 64 of 200: Restart, 7.4 s
+23:51:15 ok   a request without a proof: refused with NotProved
+23:51:15   device | CameBack(Owner)
+23:51:16   device | the light is at 65%
+23:51:16   device | the light is at 66%
+23:51:17   device | the connection has ended: Disconnected(Reason(19))
+23:51:17 ok   break 65 of 200: Command, 2.9 s
+23:51:17   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:51:17   device | the light is off, because the lease has ended: Connection
+23:51:18      bridge: the phone did not connect, status 133, and tries again
+23:51:20 ok   a request without a proof: refused with NotProved
+23:51:20   device | CameBack(Owner)
+23:51:20   device | the light is at 66%
+23:51:21   device | the light is at 67%
+23:51:21   device | the connection has ended: Broken
+23:51:21   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:51:21   device | the light is off, because the lease has ended: Connection
+23:51:21      bridge: the connection ended, status 0
+23:51:21 ok   break 66 of 200: Replay, 3.9 s
+23:51:21      bridge: the phone did not connect, status 133, and tries again
+23:51:23 ok   a request without a proof: refused with NotProved
+23:51:23   device | CameBack(Owner)
+23:51:24   device | the light is at 67%
+23:51:25   device | the connection has ended: Disconnected(Reason(19))
+23:51:25 ok   break 67 of 200: Sync, 4.1 s
+23:51:25   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:51:25   device | the light is off, because the lease has ended: Connection
+23:51:27 ok   a request without a proof: refused with NotProved
+23:51:27   device | CameBack(Owner)
+23:51:27   device | the light is at 68%
+23:51:27   device | the light is at 69%
+23:51:27   device | the connection has ended: Broken
+23:51:27   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:51:27   device | the light is off, because the lease has ended: Connection
+23:51:28      bridge: the connection ended, status 0
+23:51:28 ok   break 68 of 200: Replay, 2.7 s
+23:51:28      bridge: the phone did not connect, status 133, and tries again
+23:51:30 ok   a request without a proof: refused with NotProved
+23:51:30   device | CameBack(Owner)
+23:51:31   device | the connection has ended: Disconnected(Reason(19))
+23:51:31   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:51:32      bridge: the phone did not connect, status 133, and tries again
+23:51:35   device | the connection has ended: Disconnected(Reason(19))
+23:51:35 ok   break 69 of 200: Proof, 7.6 s
+23:51:35   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:51:36 ok   a request without a proof: refused with NotProved
+23:51:37   device | CameBack(Owner)
+23:51:38   device | the connection has ended: Disconnected(Reason(19))
+23:51:38 ok   break 70 of 200: Quiet, 2.8 s
+23:51:38   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:51:39 ok   a request without a proof: refused with NotProved
+23:51:39   device | CameBack(Owner)
+23:51:40   device | the light is at 71%
+23:51:40   device | the light is at 72%
+23:51:41   device | the connection has ended: Disconnected(Reason(19))
+23:51:41 ok   break 71 of 200: Command, 2.9 s
+23:51:41   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:51:41   device | the light is off, because the lease has ended: Connection
+23:51:41      bridge: the phone did not connect, status 133, and tries again
+23:51:43 ok   a request without a proof: refused with NotProved
+23:51:43   device | CameBack(Owner)
+23:51:44   device | the light is at 72%
+23:51:49      bridge: the connection ended, status 0
+23:51:49 ok   break 72 of 200: Restart, 8.1 s
+23:51:50 ok   a request without a proof: refused with NotProved
+23:51:50   device | CameBack(Owner)
+23:51:51   device | the light is at 73%
+23:51:51   device | the light is at 74%
+23:51:52   device | the connection has ended: Disconnected(Reason(19))
+23:51:52 ok   break 73 of 200: Command, 2.8 s
+23:51:52   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:51:52   device | the light is off, because the lease has ended: Connection
+23:51:53 ok   a request without a proof: refused with NotProved
+23:51:53   device | CameBack(Owner)
+23:51:54   device | the light is at 74%
+23:51:54   device | the light is at 75%
+23:51:54   device | the connection has ended: Broken
+23:51:54   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:51:54   device | the light is off, because the lease has ended: Connection
+23:51:54      bridge: the connection ended, status 0
+23:51:54 ok   break 74 of 200: Replay, 2.4 s
+23:51:55 ok   a request without a proof: refused with NotProved
+23:51:56   device | CameBack(Owner)
+23:51:56   device | the light is at 75%
+23:51:57   device | the connection has ended: Disconnected(Reason(19))
+23:51:57 ok   break 75 of 200: Sync, 3.0 s
+23:51:57   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:51:57   device | the light is off, because the lease has ended: Connection
+23:51:59 ok   a request without a proof: refused with NotProved
+23:51:59   device | CameBack(Owner)
+23:51:59   device | the light is at 76%
+23:51:59   device | the light is at 77%
+23:51:59   device | the connection has ended: Broken
+23:51:59   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:51:59   device | the light is off, because the lease has ended: Connection
+23:51:59      bridge: the connection ended, status 0
+23:52:00 ok   break 76 of 200: Replay, 2.3 s
+23:52:01 ok   a request without a proof: refused with NotProved
+23:52:01   device | CameBack(Owner)
+23:52:02   device | the connection has ended: Disconnected(Reason(19))
+23:52:02   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:52:05   device | the connection has ended: Disconnected(Reason(19))
+23:52:05 ok   break 77 of 200: Proof, 5.4 s
+23:52:05   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:52:07 ok   a request without a proof: refused with NotProved
+23:52:07   device | CameBack(Owner)
+23:52:08   device | the connection has ended: Disconnected(Reason(19))
+23:52:08 ok   break 78 of 200: Quiet, 3.6 s
+23:52:08   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:52:10 ok   a request without a proof: refused with NotProved
+23:52:10   device | CameBack(Owner)
+23:52:10   device | the light is at 79%
+23:52:10   device | the light is at 80%
+23:52:11   device | the connection has ended: Disconnected(Reason(19))
+23:52:11 ok   break 79 of 200: Command, 3.0 s
+23:52:11   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:52:11   device | the light is off, because the lease has ended: Connection
+23:52:13 ok   a request without a proof: refused with NotProved
+23:52:13   device | CameBack(Owner)
+23:52:13   device | the light is at 80%
+23:52:18      bridge: the connection ended, status 0
+23:52:19 ok   break 80 of 200: Restart, 7.0 s
+23:52:19      bridge: the phone did not connect, status 133, and tries again
+23:52:21 ok   a request without a proof: refused with NotProved
+23:52:22   device | CameBack(Owner)
+23:52:22   device | the light is at 81%
+23:52:22   device | the light is at 82%
+23:52:23   device | the connection has ended: Disconnected(Reason(19))
+23:52:23 ok   break 81 of 200: Command, 4.7 s
+23:52:23   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:52:23   device | the light is off, because the lease has ended: Connection
+23:52:24      bridge: the phone did not connect, status 133, and tries again
+23:52:26 ok   a request without a proof: refused with NotProved
+23:52:26   device | CameBack(Owner)
+23:52:27   device | the light is at 82%
+23:52:27   device | the light is at 83%
+23:52:27   device | the connection has ended: Broken
+23:52:27   device | memory of the radio: HeapUse { size: 49152, used: 11240, most: 11328 }
+23:52:27   device | the light is off, because the lease has ended: Connection
+23:52:27      bridge: the connection ended, status 0
+23:52:27 ok   break 82 of 200: Replay, 3.8 s
+23:52:28 ok   a request without a proof: refused with NotProved
+23:52:28   device | CameBack(Owner)
+23:52:28   device | the light is at 83%
+23:52:30   device | the connection has ended: Disconnected(Reason(19))
+23:52:30 ok   break 83 of 200: Sync, 2.7 s
+23:52:30   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:52:30   device | the light is off, because the lease has ended: Connection
+23:52:30      bridge: the phone did not connect, status 133, and tries again
+23:52:32 ok   a request without a proof: refused with NotProved
+23:52:33   device | CameBack(Owner)
+23:52:33   device | the light is at 84%
+23:52:33   device | the light is at 85%
+23:52:33   device | the connection has ended: Broken
+23:52:33   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:52:33   device | the light is off, because the lease has ended: Connection
+23:52:33      bridge: the connection ended, status 0
+23:52:33 ok   break 84 of 200: Replay, 3.6 s
+23:52:34      bridge: the phone did not connect, status 133, and tries again
+23:52:36 ok   a request without a proof: refused with NotProved
+23:52:36   device | CameBack(Owner)
+23:52:37   device | the connection has ended: Disconnected(Reason(19))
+23:52:38   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:52:38      bridge: the phone did not connect, status 133, and tries again
+23:52:41   device | the connection has ended: Disconnected(Reason(19))
+23:52:41 ok   break 85 of 200: Proof, 8.1 s
+23:52:41   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:52:43 ok   a request without a proof: refused with NotProved
+23:52:43   device | CameBack(Owner)
+23:52:44   device | the connection has ended: Disconnected(Reason(19))
+23:52:44 ok   break 86 of 200: Quiet, 3.0 s
+23:52:44   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:52:45      bridge: the phone did not connect, status 133, and tries again
+23:52:47 ok   a request without a proof: refused with NotProved
+23:52:47   device | CameBack(Owner)
+23:52:48   device | the light is at 87%
+23:52:48   device | the light is at 88%
+23:52:49   device | the connection has ended: Disconnected(Reason(19))
+23:52:49 ok   break 87 of 200: Command, 4.6 s
+23:52:49   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:52:49   device | the light is off, because the lease has ended: Connection
+23:52:50 ok   a request without a proof: refused with NotProved
+23:52:50   device | CameBack(Owner)
+23:52:51   device | the light is at 88%
+23:52:56      bridge: the connection ended, status 0
+23:52:56 ok   break 88 of 200: Restart, 6.8 s
+23:52:57 ok   a request without a proof: refused with NotProved
+23:52:57   device | CameBack(Owner)
+23:52:57   device | the light is at 89%
+23:52:58   device | the light is at 90%
+23:52:59   device | the connection has ended: Disconnected(Reason(19))
+23:52:59 ok   break 89 of 200: Command, 3.0 s
+23:52:59   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:52:59   device | the light is off, because the lease has ended: Connection
+23:53:00 ok   a request without a proof: refused with NotProved
+23:53:00   device | CameBack(Owner)
+23:53:00   device | the light is at 90%
+23:53:00   device | the light is at 91%
+23:53:01   device | the connection has ended: Broken
+23:53:01   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:53:01   device | the light is off, because the lease has ended: Connection
+23:53:01      bridge: the connection ended, status 0
+23:53:01 ok   break 90 of 200: Replay, 2.1 s
+23:53:02 ok   a request without a proof: refused with NotProved
+23:53:02   device | CameBack(Owner)
+23:53:02   device | the light is at 91%
+23:53:04   device | the connection has ended: Disconnected(Reason(19))
+23:53:04 ok   break 91 of 200: Sync, 2.9 s
+23:53:04   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:53:04   device | the light is off, because the lease has ended: Connection
+23:53:05 ok   a request without a proof: refused with NotProved
+23:53:05   device | CameBack(Owner)
+23:53:06   device | the light is at 92%
+23:53:06   device | the light is at 93%
+23:53:06   device | the connection has ended: Broken
+23:53:06   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:53:06   device | the light is off, because the lease has ended: Connection
+23:53:06      bridge: the connection ended, status 0
+23:53:06 ok   break 92 of 200: Replay, 2.5 s
+23:53:08 ok   a request without a proof: refused with NotProved
+23:53:08   device | CameBack(Owner)
+23:53:09   device | the connection has ended: Disconnected(Reason(19))
+23:53:09   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:53:12   device | the connection has ended: Disconnected(Reason(19))
+23:53:12 ok   break 93 of 200: Proof, 5.4 s
+23:53:12   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:53:13 ok   a request without a proof: refused with NotProved
+23:53:13   device | CameBack(Owner)
+23:53:14   device | the connection has ended: Disconnected(Reason(19))
+23:53:14 ok   break 94 of 200: Quiet, 2.5 s
+23:53:14   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:53:15      bridge: the phone did not connect, status 133, and tries again
+23:53:16 ok   a request without a proof: refused with NotProved
+23:53:17   device | CameBack(Owner)
+23:53:17   device | the light is at 95%
+23:53:17   device | the light is at 96%
+23:53:18   device | the connection has ended: Disconnected(Reason(19))
+23:53:18 ok   break 95 of 200: Command, 4.1 s
+23:53:18   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:53:18   device | the light is off, because the lease has ended: Connection
+23:53:20 ok   a request without a proof: refused with NotProved
+23:53:20   device | CameBack(Owner)
+23:53:20   device | the light is at 96%
+23:53:25      bridge: the connection ended, status 0
+23:53:25 ok   break 96 of 200: Restart, 7.1 s
+23:53:26      bridge: the phone did not connect, status 133, and tries again
+23:53:27 ok   a request without a proof: refused with NotProved
+23:53:28   device | CameBack(Owner)
+23:53:28   device | the light is at 97%
+23:53:28   device | the light is at 98%
+23:53:29   device | the connection has ended: Disconnected(Reason(19))
+23:53:29 ok   break 97 of 200: Command, 4.0 s
+23:53:29   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:53:29   device | the light is off, because the lease has ended: Connection
+23:53:30 ok   a request without a proof: refused with NotProved
+23:53:31   device | CameBack(Owner)
+23:53:31   device | the light is at 98%
+23:53:31   device | the light is at 99%
+23:53:31   device | the connection has ended: Broken
+23:53:31   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:53:31   device | the light is off, because the lease has ended: Connection
+23:53:31      bridge: the connection ended, status 0
+23:53:31 ok   break 98 of 200: Replay, 2.2 s
+23:53:33 ok   a request without a proof: refused with NotProved
+23:53:33   device | CameBack(Owner)
+23:53:33   device | the light is at 99%
+23:53:34   device | the connection has ended: Disconnected(Reason(19))
+23:53:34 ok   break 99 of 200: Sync, 3.0 s
+23:53:34   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:53:34   device | the light is off, because the lease has ended: Connection
+23:53:36 ok   a request without a proof: refused with NotProved
+23:53:36   device | CameBack(Owner)
+23:53:36   device | the light is at 1%
+23:53:36   device | the light is at 2%
+23:53:37   device | the connection has ended: Broken
+23:53:37   device | memory of the radio: HeapUse { size: 49152, used: 11240, most: 11328 }
+23:53:37   device | the light is off, because the lease has ended: Connection
+23:53:37      bridge: the connection ended, status 0
+23:53:37 ok   break 100 of 200: Replay, 2.4 s
+23:53:37      bridge: the phone did not connect, status 133, and tries again
+23:53:39 ok   a request without a proof: refused with NotProved
+23:53:39   device | CameBack(Owner)
+23:53:41   device | the connection has ended: Disconnected(Reason(19))
+23:53:41   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:53:41      bridge: the phone did not connect, status 133, and tries again
+23:53:44   device | the connection has ended: Disconnected(Reason(19))
+23:53:44 ok   break 101 of 200: Proof, 7.2 s
+23:53:44   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:53:46 ok   a request without a proof: refused with NotProved
+23:53:46   device | CameBack(Owner)
+23:53:47   device | the connection has ended: Disconnected(Reason(19))
+23:53:47 ok   break 102 of 200: Quiet, 3.0 s
+23:53:47   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:53:48 ok   a request without a proof: refused with NotProved
+23:53:49   device | CameBack(Owner)
+23:53:49   device | the light is at 4%
+23:53:49   device | the light is at 5%
+23:53:50   device | the connection has ended: Disconnected(Reason(19))
+23:53:50 ok   break 103 of 200: Command, 3.3 s
+23:53:50   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:53:50   device | the light is off, because the lease has ended: Connection
+23:53:52 ok   a request without a proof: refused with NotProved
+23:53:52   device | CameBack(Owner)
+23:53:52   device | the light is at 5%
+23:53:58      bridge: the connection ended, status 0
+23:53:58 ok   break 104 of 200: Restart, 7.4 s
+23:53:59 ok   a request without a proof: refused with NotProved
+23:53:59   device | CameBack(Owner)
+23:53:59   device | the light is at 6%
+23:53:59   device | the light is at 7%
+23:54:00   device | the connection has ended: Disconnected(Reason(19))
+23:54:00 ok   break 105 of 200: Command, 2.8 s
+23:54:00   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:54:00   device | the light is off, because the lease has ended: Connection
+23:54:01      bridge: the phone did not connect, status 133, and tries again
+23:54:03 ok   a request without a proof: refused with NotProved
+23:54:03   device | CameBack(Owner)
+23:54:03   device | the light is at 7%
+23:54:04   device | the light is at 8%
+23:54:04   device | the connection has ended: Broken
+23:54:04   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:54:04   device | the light is off, because the lease has ended: Connection
+23:54:04      bridge: the connection ended, status 0
+23:54:04 ok   break 106 of 200: Replay, 3.4 s
+23:54:05 ok   a request without a proof: refused with NotProved
+23:54:05   device | CameBack(Owner)
+23:54:06   device | the light is at 8%
+23:54:07   device | the connection has ended: Disconnected(Reason(19))
+23:54:07 ok   break 107 of 200: Sync, 3.0 s
+23:54:07   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:54:07   device | the light is off, because the lease has ended: Connection
+23:54:09 ok   a request without a proof: refused with NotProved
+23:54:09   device | CameBack(Owner)
+23:54:09   device | the light is at 9%
+23:54:09   device | the light is at 10%
+23:54:09   device | the connection has ended: Broken
+23:54:09   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:54:09   device | the light is off, because the lease has ended: Connection
+23:54:09      bridge: the connection ended, status 0
+23:54:10 ok   break 108 of 200: Replay, 2.7 s
+23:54:11 ok   a request without a proof: refused with NotProved
+23:54:11   device | CameBack(Owner)
+23:54:12   device | the connection has ended: Disconnected(Reason(19))
+23:54:12   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:54:15   device | the connection has ended: Disconnected(Reason(19))
+23:54:15 ok   break 109 of 200: Proof, 5.2 s
+23:54:15   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:54:16 ok   a request without a proof: refused with NotProved
+23:54:16   device | CameBack(Owner)
+23:54:17   device | the connection has ended: Disconnected(Reason(19))
+23:54:17 ok   break 110 of 200: Quiet, 2.7 s
+23:54:17   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:54:18      bridge: the phone did not connect, status 133, and tries again
+23:54:20      bridge: the phone did not connect, status 133, and tries again
+23:54:21      bridge: the phone did not connect, status 133, and tries again
+23:54:22 ok   a request without a proof: refused with NotProved
+23:54:23   device | CameBack(Owner)
+23:54:23   device | the light is at 12%
+23:54:23   device | the light is at 13%
+23:54:24   device | the connection has ended: Disconnected(Reason(19))
+23:54:24 ok   break 111 of 200: Command, 6.6 s
+23:54:24   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:54:24   device | the light is off, because the lease has ended: Connection
+23:54:25 ok   a request without a proof: refused with NotProved
+23:54:26   device | CameBack(Owner)
+23:54:26   device | the light is at 13%
+23:54:31      bridge: the connection ended, status 0
+23:54:31 ok   break 112 of 200: Restart, 7.0 s
+23:54:31      bridge: the phone did not connect, status 133, and tries again
+23:54:33      bridge: the phone did not connect, status 133, and tries again
+23:54:35 ok   a request without a proof: refused with NotProved
+23:54:35   device | CameBack(Owner)
+23:54:35   device | the light is at 14%
+23:54:35   device | the light is at 15%
+23:54:36   device | the connection has ended: Disconnected(Reason(19))
+23:54:36 ok   break 113 of 200: Command, 5.4 s
+23:54:36   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:54:36   device | the light is off, because the lease has ended: Connection
+23:54:38 ok   a request without a proof: refused with NotProved
+23:54:38   device | CameBack(Owner)
+23:54:39   device | the light is at 15%
+23:54:39   device | the light is at 16%
+23:54:39   device | the connection has ended: Broken
+23:54:39   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:54:39   device | the light is off, because the lease has ended: Connection
+23:54:39      bridge: the connection ended, status 0
+23:54:39 ok   break 114 of 200: Replay, 2.6 s
+23:54:40 ok   a request without a proof: refused with NotProved
+23:54:40   device | CameBack(Owner)
+23:54:41   device | the light is at 16%
+23:54:42   device | the connection has ended: Disconnected(Reason(19))
+23:54:42 ok   break 115 of 200: Sync, 2.8 s
+23:54:42   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:54:42   device | the light is off, because the lease has ended: Connection
+23:54:43 ok   a request without a proof: refused with NotProved
+23:54:43   device | CameBack(Owner)
+23:54:44   device | the light is at 17%
+23:54:44   device | the light is at 18%
+23:54:44   device | the connection has ended: Broken
+23:54:44   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:54:44   device | the light is off, because the lease has ended: Connection
+23:54:44      bridge: the connection ended, status 0
+23:54:44 ok   break 116 of 200: Replay, 2.3 s
+23:54:45 ok   a request without a proof: refused with NotProved
+23:54:45   device | CameBack(Owner)
+23:54:47   device | the connection has ended: Disconnected(Reason(19))
+23:54:47   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:54:49   device | the connection has ended: Disconnected(Reason(19))
+23:54:49 ok   break 117 of 200: Proof, 5.2 s
+23:54:49   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:54:50 ok   a request without a proof: refused with NotProved
+23:54:51   device | CameBack(Owner)
+23:54:52   device | the connection has ended: Disconnected(Reason(19))
+23:54:52 ok   break 118 of 200: Quiet, 2.6 s
+23:54:52   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:54:53 ok   a request without a proof: refused with NotProved
+23:54:53   device | CameBack(Owner)
+23:54:54   device | the light is at 20%
+23:54:54   device | the light is at 21%
+23:54:55   device | the connection has ended: Disconnected(Reason(19))
+23:54:55 ok   break 119 of 200: Command, 3.2 s
+23:54:55   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:54:55   device | the light is off, because the lease has ended: Connection
+23:54:56      bridge: the phone did not connect, status 133, and tries again
+23:54:58 ok   a request without a proof: refused with NotProved
+23:54:58   device | CameBack(Owner)
+23:54:58   device | the light is at 21%
+23:55:03      bridge: the connection ended, status 0
+23:55:03 ok   break 120 of 200: Restart, 8.4 s
+23:55:05 ok   a request without a proof: refused with NotProved
+23:55:05   device | CameBack(Owner)
+23:55:05   device | the light is at 22%
+23:55:05   device | the light is at 23%
+23:55:06   device | the connection has ended: Disconnected(Reason(19))
+23:55:06 ok   break 121 of 200: Command, 2.7 s
+23:55:06   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:55:06   device | the light is off, because the lease has ended: Connection
+23:55:08 ok   a request without a proof: refused with NotProved
+23:55:08   device | CameBack(Owner)
+23:55:08   device | the light is at 23%
+23:55:08   device | the light is at 24%
+23:55:08   device | the connection has ended: Broken
+23:55:08   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:55:08   device | the light is off, because the lease has ended: Connection
+23:55:08      bridge: the connection ended, status 0
+23:55:08 ok   break 122 of 200: Replay, 2.2 s
+23:55:10 ok   a request without a proof: refused with NotProved
+23:55:10   device | CameBack(Owner)
+23:55:10   device | the light is at 24%
+23:55:11   device | the connection has ended: Disconnected(Reason(19))
+23:55:11 ok   break 123 of 200: Sync, 2.9 s
+23:55:11   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:55:11   device | the light is off, because the lease has ended: Connection
+23:55:13 ok   a request without a proof: refused with NotProved
+23:55:13   device | CameBack(Owner)
+23:55:13   device | the light is at 25%
+23:55:13   device | the light is at 26%
+23:55:13   device | the connection has ended: Broken
+23:55:13   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:55:13   device | the light is off, because the lease has ended: Connection
+23:55:14      bridge: the connection ended, status 0
+23:55:14 ok   break 124 of 200: Replay, 2.3 s
+23:55:14      bridge: the phone did not connect, status 133, and tries again
+23:55:16 ok   a request without a proof: refused with NotProved
+23:55:16   device | CameBack(Owner)
+23:55:17   device | the connection has ended: Disconnected(Reason(19))
+23:55:17   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:55:19   device | the connection has ended: Disconnected(Reason(19))
+23:55:19 ok   break 125 of 200: Proof, 5.8 s
+23:55:19   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:55:20      bridge: the phone did not connect, status 133, and tries again
+23:55:22 ok   a request without a proof: refused with NotProved
+23:55:22   device | CameBack(Owner)
+23:55:23   device | the connection has ended: Disconnected(Reason(19))
+23:55:23 ok   break 126 of 200: Quiet, 3.9 s
+23:55:23   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:55:24      bridge: the phone did not connect, status 133, and tries again
+23:55:26 ok   a request without a proof: refused with NotProved
+23:55:26   device | CameBack(Owner)
+23:55:26   device | the light is at 28%
+23:55:26   device | the light is at 29%
+23:55:27   device | the connection has ended: Disconnected(Reason(19))
+23:55:27 ok   break 127 of 200: Command, 4.3 s
+23:55:27   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:55:28   device | the light is off, because the lease has ended: Connection
+23:55:30 ok   a request without a proof: refused with NotProved
+23:55:30   device | CameBack(Owner)
+23:55:30   device | the light is at 29%
+23:55:35      bridge: the connection ended, status 0
+23:55:35 ok   break 128 of 200: Restart, 7.9 s
+23:55:37 ok   a request without a proof: refused with NotProved
+23:55:37   device | CameBack(Owner)
+23:55:37   device | the light is at 30%
+23:55:38   device | the light is at 31%
+23:55:39   device | the connection has ended: Disconnected(Reason(19))
+23:55:39 ok   break 129 of 200: Command, 3.2 s
+23:55:39   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:55:39   device | the light is off, because the lease has ended: Connection
+23:55:40 ok   a request without a proof: refused with NotProved
+23:55:40   device | CameBack(Owner)
+23:55:41   device | the light is at 31%
+23:55:41   device | the light is at 32%
+23:55:41   device | the connection has ended: Broken
+23:55:41   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:55:41   device | the light is off, because the lease has ended: Connection
+23:55:41      bridge: the connection ended, status 0
+23:55:41 ok   break 130 of 200: Replay, 2.4 s
+23:55:42 ok   a request without a proof: refused with NotProved
+23:55:42   device | CameBack(Owner)
+23:55:43   device | the light is at 32%
+23:55:44   device | the connection has ended: Disconnected(Reason(19))
+23:55:44 ok   break 131 of 200: Sync, 2.9 s
+23:55:44   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:55:44   device | the light is off, because the lease has ended: Connection
+23:55:44      bridge: the phone did not connect, status 133, and tries again
+23:55:46 ok   a request without a proof: refused with NotProved
+23:55:46   device | CameBack(Owner)
+23:55:47   device | the light is at 33%
+23:55:47   device | the light is at 34%
+23:55:47   device | the connection has ended: Broken
+23:55:47   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:55:47   device | the light is off, because the lease has ended: Connection
+23:55:47      bridge: the connection ended, status 0
+23:55:47 ok   break 132 of 200: Replay, 3.2 s
+23:55:48 ok   a request without a proof: refused with NotProved
+23:55:48   device | CameBack(Owner)
+23:55:50   device | the connection has ended: Disconnected(Reason(19))
+23:55:50   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:55:52   device | the connection has ended: Disconnected(Reason(19))
+23:55:52 ok   break 133 of 200: Proof, 5.0 s
+23:55:52   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:55:53 ok   a request without a proof: refused with NotProved
+23:55:54   device | CameBack(Owner)
+23:55:55   device | the connection has ended: Disconnected(Reason(19))
+23:55:55 ok   break 134 of 200: Quiet, 2.8 s
+23:55:55   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:55:55      bridge: the phone did not connect, status 133, and tries again
+23:55:57      bridge: the phone did not connect, status 133, and tries again
+23:55:59 ok   a request without a proof: refused with NotProved
+23:55:59   device | CameBack(Owner)
+23:55:59   device | the light is at 36%
+23:55:59   device | the light is at 37%
+23:56:00   device | the connection has ended: Disconnected(Reason(19))
+23:56:00 ok   break 135 of 200: Command, 5.5 s
+23:56:00   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:56:00   device | the light is off, because the lease has ended: Connection
+23:56:02 ok   a request without a proof: refused with NotProved
+23:56:02   device | CameBack(Owner)
+23:56:02   device | the light is at 37%
+23:56:08      bridge: the connection ended, status 0
+23:56:08 ok   break 136 of 200: Restart, 7.3 s
+23:56:09 ok   a request without a proof: refused with NotProved
+23:56:09   device | CameBack(Owner)
+23:56:09   device | the light is at 38%
+23:56:09   device | the light is at 39%
+23:56:10   device | the connection has ended: Disconnected(Reason(19))
+23:56:10 ok   break 137 of 200: Command, 2.8 s
+23:56:10   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:56:10   device | the light is off, because the lease has ended: Connection
+23:56:12 ok   a request without a proof: refused with NotProved
+23:56:12   device | CameBack(Owner)
+23:56:13   device | the light is at 39%
+23:56:13   device | the light is at 40%
+23:56:13   device | the connection has ended: Broken
+23:56:13   device | memory of the radio: HeapUse { size: 49152, used: 11240, most: 11328 }
+23:56:13   device | the light is off, because the lease has ended: Connection
+23:56:13      bridge: the connection ended, status 0
+23:56:13 ok   break 138 of 200: Replay, 2.7 s
+23:56:15 ok   a request without a proof: refused with NotProved
+23:56:15   device | CameBack(Owner)
+23:56:15   device | the light is at 40%
+23:56:16   device | the connection has ended: Disconnected(Reason(19))
+23:56:16 ok   break 139 of 200: Sync, 3.2 s
+23:56:16   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:56:16   device | the light is off, because the lease has ended: Connection
+23:56:17      bridge: the phone did not connect, status 133, and tries again
+23:56:19 ok   a request without a proof: refused with NotProved
+23:56:19   device | CameBack(Owner)
+23:56:19   device | the light is at 41%
+23:56:20   device | the light is at 42%
+23:56:20   device | the connection has ended: Broken
+23:56:20   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:56:20   device | the light is off, because the lease has ended: Connection
+23:56:20      bridge: the connection ended, status 0
+23:56:20 ok   break 140 of 200: Replay, 3.5 s
+23:56:21 ok   a request without a proof: refused with NotProved
+23:56:21   device | CameBack(Owner)
+23:56:22   device | the connection has ended: Disconnected(Reason(19))
+23:56:22   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:56:25   device | the connection has ended: Disconnected(Reason(19))
+23:56:25 ok   break 141 of 200: Proof, 5.0 s
+23:56:25   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:56:26      bridge: the phone did not connect, status 133, and tries again
+23:56:28 ok   a request without a proof: refused with NotProved
+23:56:28   device | CameBack(Owner)
+23:56:29   device | the connection has ended: Disconnected(Reason(19))
+23:56:29 ok   break 142 of 200: Quiet, 4.4 s
+23:56:29   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:56:30 ok   a request without a proof: refused with NotProved
+23:56:30   device | CameBack(Owner)
+23:56:31   device | the light is at 44%
+23:56:31   device | the light is at 45%
+23:56:32   device | the connection has ended: Disconnected(Reason(19))
+23:56:32 ok   break 143 of 200: Command, 2.7 s
+23:56:32   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:56:32   device | the light is off, because the lease has ended: Connection
+23:56:33 ok   a request without a proof: refused with NotProved
+23:56:34   device | CameBack(Owner)
+23:56:34   device | the light is at 45%
+23:56:39      bridge: the connection ended, status 0
+23:56:39 ok   break 144 of 200: Restart, 7.1 s
+23:56:40 ok   a request without a proof: refused with NotProved
+23:56:40   device | CameBack(Owner)
+23:56:41   device | the light is at 46%
+23:56:41   device | the light is at 47%
+23:56:42   device | the connection has ended: Disconnected(Reason(19))
+23:56:42 ok   break 145 of 200: Command, 2.9 s
+23:56:42   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:56:42   device | the light is off, because the lease has ended: Connection
+23:56:43 ok   a request without a proof: refused with NotProved
+23:56:44   device | CameBack(Owner)
+23:56:44   device | the light is at 47%
+23:56:44   device | the light is at 48%
+23:56:44   device | the connection has ended: Broken
+23:56:44   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:56:44   device | the light is off, because the lease has ended: Connection
+23:56:44      bridge: the connection ended, status 0
+23:56:44 ok   break 146 of 200: Replay, 2.4 s
+23:56:46 ok   a request without a proof: refused with NotProved
+23:56:46   device | CameBack(Owner)
+23:56:46   device | the light is at 48%
+23:56:47   device | the connection has ended: Disconnected(Reason(19))
+23:56:47 ok   break 147 of 200: Sync, 3.0 s
+23:56:47   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:56:47   device | the light is off, because the lease has ended: Connection
+23:56:49 ok   a request without a proof: refused with NotProved
+23:56:49   device | CameBack(Owner)
+23:56:49   device | the light is at 49%
+23:56:49   device | the light is at 50%
+23:56:49   device | the connection has ended: Broken
+23:56:50   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:56:50   device | the light is off, because the lease has ended: Connection
+23:56:50      bridge: the connection ended, status 0
+23:56:50 ok   break 148 of 200: Replay, 2.4 s
+23:56:50      bridge: the phone did not connect, status 133, and tries again
+23:56:52 ok   a request without a proof: refused with NotProved
+23:56:52   device | CameBack(Owner)
+23:56:53   device | the connection has ended: Disconnected(Reason(19))
+23:56:53   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:56:56   device | the connection has ended: Disconnected(Reason(19))
+23:56:56 ok   break 149 of 200: Proof, 6.1 s
+23:56:56   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:56:57 ok   a request without a proof: refused with NotProved
+23:56:57   device | CameBack(Owner)
+23:56:58   device | the connection has ended: Disconnected(Reason(19))
+23:56:58 ok   break 150 of 200: Quiet, 2.7 s
+23:56:58   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:57:00 ok   a request without a proof: refused with NotProved
+23:57:00   device | CameBack(Owner)
+23:57:00   device | the light is at 52%
+23:57:00   device | the light is at 53%
+23:57:01   device | the connection has ended: Disconnected(Reason(19))
+23:57:01   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:57:01 ok   break 151 of 200: Command, 2.7 s
+23:57:01   device | the light is off, because the lease has ended: Connection
+23:57:03 ok   a request without a proof: refused with NotProved
+23:57:03   device | CameBack(Owner)
+23:57:03   device | the light is at 53%
+23:57:08      bridge: the connection ended, status 0
+23:57:09 ok   break 152 of 200: Restart, 7.4 s
+23:57:09      bridge: the phone did not connect, status 133, and tries again
+23:57:11 ok   a request without a proof: refused with NotProved
+23:57:11   device | CameBack(Owner)
+23:57:12   device | the light is at 54%
+23:57:12   device | the light is at 55%
+23:57:13   device | the connection has ended: Disconnected(Reason(19))
+23:57:13   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:57:13 ok   break 153 of 200: Command, 4.3 s
+23:57:13   device | the light is off, because the lease has ended: Connection
+23:57:15 ok   a request without a proof: refused with NotProved
+23:57:15   device | CameBack(Owner)
+23:57:15   device | the light is at 55%
+23:57:15   device | the light is at 56%
+23:57:15   device | the connection has ended: Broken
+23:57:15   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:57:15   device | the light is off, because the lease has ended: Connection
+23:57:15      bridge: the connection ended, status 0
+23:57:15 ok   break 154 of 200: Replay, 2.5 s
+23:57:17 ok   a request without a proof: refused with NotProved
+23:57:17   device | CameBack(Owner)
+23:57:17   device | the light is at 56%
+23:57:18   device | the connection has ended: Disconnected(Reason(19))
+23:57:18 ok   break 155 of 200: Sync, 2.8 s
+23:57:18   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:57:18   device | the light is off, because the lease has ended: Connection
+23:57:20 ok   a request without a proof: refused with NotProved
+23:57:20   device | CameBack(Owner)
+23:57:20   device | the light is at 57%
+23:57:20   device | the light is at 58%
+23:57:20   device | the connection has ended: Broken
+23:57:20   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:57:20   device | the light is off, because the lease has ended: Connection
+23:57:20      bridge: the connection ended, status 0
+23:57:20 ok   break 156 of 200: Replay, 2.2 s
+23:57:22 ok   a request without a proof: refused with NotProved
+23:57:22   device | CameBack(Owner)
+23:57:23   device | the connection has ended: Disconnected(Reason(19))
+23:57:23   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:57:26   device | the connection has ended: Disconnected(Reason(19))
+23:57:26 ok   break 157 of 200: Proof, 5.5 s
+23:57:26   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:57:26      bridge: the phone did not connect, status 133, and tries again
+23:57:28 ok   a request without a proof: refused with NotProved
+23:57:28   device | CameBack(Owner)
+23:57:29   device | the connection has ended: Disconnected(Reason(19))
+23:57:29 ok   break 158 of 200: Quiet, 3.5 s
+23:57:29   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:57:31 ok   a request without a proof: refused with NotProved
+23:57:31   device | CameBack(Owner)
+23:57:31   device | the light is at 60%
+23:57:31   device | the light is at 61%
+23:57:32   device | the connection has ended: Disconnected(Reason(19))
+23:57:32 ok   break 159 of 200: Command, 2.9 s
+23:57:32   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:57:32   device | the light is off, because the lease has ended: Connection
+23:57:34 ok   a request without a proof: refused with NotProved
+23:57:34   device | CameBack(Owner)
+23:57:34   device | the light is at 61%
+23:57:40      bridge: the connection ended, status 0
+23:57:40 ok   break 160 of 200: Restart, 7.3 s
+23:57:40      bridge: the phone did not connect, status 133, and tries again
+23:57:42 ok   a request without a proof: refused with NotProved
+23:57:42   device | CameBack(Owner)
+23:57:42   device | the light is at 62%
+23:57:43   device | the light is at 63%
+23:57:44   device | the connection has ended: Disconnected(Reason(19))
+23:57:44 ok   break 161 of 200: Command, 4.0 s
+23:57:44   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:57:44   device | the light is off, because the lease has ended: Connection
+23:57:45 ok   a request without a proof: refused with NotProved
+23:57:45   device | CameBack(Owner)
+23:57:46   device | the light is at 63%
+23:57:46   device | the light is at 64%
+23:57:46   device | the connection has ended: Broken
+23:57:46   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:57:46   device | the light is off, because the lease has ended: Connection
+23:57:46      bridge: the connection ended, status 0
+23:57:46 ok   break 162 of 200: Replay, 2.3 s
+23:57:47 ok   a request without a proof: refused with NotProved
+23:57:47   device | CameBack(Owner)
+23:57:48   device | the light is at 64%
+23:57:49   device | the connection has ended: Disconnected(Reason(19))
+23:57:49 ok   break 163 of 200: Sync, 2.9 s
+23:57:49   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:57:49   device | the light is off, because the lease has ended: Connection
+23:57:51 ok   a request without a proof: refused with NotProved
+23:57:51   device | CameBack(Owner)
+23:57:51   device | the light is at 65%
+23:57:51   device | the light is at 66%
+23:57:51   device | the connection has ended: Broken
+23:57:51   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:57:51   device | the light is off, because the lease has ended: Connection
+23:57:51      bridge: the connection ended, status 0
+23:57:51 ok   break 164 of 200: Replay, 2.4 s
+23:57:53 ok   a request without a proof: refused with NotProved
+23:57:53   device | CameBack(Owner)
+23:57:54   device | the connection has ended: Disconnected(Reason(19))
+23:57:54   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:57:54      bridge: the phone did not connect, status 133, and tries again
+23:57:58   device | the connection has ended: Disconnected(Reason(19))
+23:57:58 ok   break 165 of 200: Proof, 6.3 s
+23:57:58   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:57:59 ok   a request without a proof: refused with NotProved
+23:57:59   device | CameBack(Owner)
+23:58:00   device | the connection has ended: Disconnected(Reason(19))
+23:58:00 ok   break 166 of 200: Quiet, 2.7 s
+23:58:00   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:58:02 ok   a request without a proof: refused with NotProved
+23:58:02   device | CameBack(Owner)
+23:58:02   device | the light is at 68%
+23:58:02   device | the light is at 69%
+23:58:03   device | the connection has ended: Disconnected(Reason(19))
+23:58:03 ok   break 167 of 200: Command, 2.9 s
+23:58:03   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:58:03   device | the light is off, because the lease has ended: Connection
+23:58:04 ok   a request without a proof: refused with NotProved
+23:58:05   device | CameBack(Owner)
+23:58:05   device | the light is at 69%
+23:58:10      bridge: the connection ended, status 0
+23:58:10 ok   break 168 of 200: Restart, 6.9 s
+23:58:11 ok   a request without a proof: refused with NotProved
+23:58:12   device | CameBack(Owner)
+23:58:12   device | the light is at 70%
+23:58:12   device | the light is at 71%
+23:58:13   device | the connection has ended: Disconnected(Reason(19))
+23:58:13 ok   break 169 of 200: Command, 3.2 s
+23:58:13   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:58:13   device | the light is off, because the lease has ended: Connection
+23:58:15 ok   a request without a proof: refused with NotProved
+23:58:15   device | CameBack(Owner)
+23:58:15   device | the light is at 71%
+23:58:15   device | the light is at 72%
+23:58:15   device | the connection has ended: Broken
+23:58:15   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:58:15   device | the light is off, because the lease has ended: Connection
+23:58:16      bridge: the connection ended, status 0
+23:58:16 ok   break 170 of 200: Replay, 2.4 s
+23:58:16      bridge: the phone did not connect, status 133, and tries again
+23:58:18 ok   a request without a proof: refused with NotProved
+23:58:18   device | CameBack(Owner)
+23:58:18   device | the light is at 72%
+23:58:20   device | the connection has ended: Disconnected(Reason(19))
+23:58:20 ok   break 171 of 200: Sync, 4.0 s
+23:58:20   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:58:20   device | the light is off, because the lease has ended: Connection
+23:58:21 ok   a request without a proof: refused with NotProved
+23:58:21   device | CameBack(Owner)
+23:58:22   device | the light is at 73%
+23:58:22   device | the light is at 74%
+23:58:22   device | the connection has ended: Broken
+23:58:22   device | memory of the radio: HeapUse { size: 49152, used: 11240, most: 11328 }
+23:58:22   device | the light is off, because the lease has ended: Connection
+23:58:22      bridge: the connection ended, status 0
+23:58:22 ok   break 172 of 200: Replay, 2.3 s
+23:58:23 ok   a request without a proof: refused with NotProved
+23:58:23   device | CameBack(Owner)
+23:58:25   device | the connection has ended: Disconnected(Reason(19))
+23:58:25   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:58:27   device | the connection has ended: Disconnected(Reason(19))
+23:58:27 ok   break 173 of 200: Proof, 5.6 s
+23:58:27   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:58:29 ok   a request without a proof: refused with NotProved
+23:58:29   device | CameBack(Owner)
+23:58:30   device | the connection has ended: Disconnected(Reason(19))
+23:58:30 ok   break 174 of 200: Quiet, 2.7 s
+23:58:30   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:58:31 ok   a request without a proof: refused with NotProved
+23:58:31   device | CameBack(Owner)
+23:58:32   device | the light is at 76%
+23:58:32   device | the light is at 77%
+23:58:33   device | the connection has ended: Disconnected(Reason(19))
+23:58:33 ok   break 175 of 200: Command, 2.8 s
+23:58:33   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:58:33   device | the light is off, because the lease has ended: Connection
+23:58:35 ok   a request without a proof: refused with NotProved
+23:58:35   device | CameBack(Owner)
+23:58:35   device | the light is at 77%
+23:58:40      bridge: the connection ended, status 0
+23:58:40 ok   break 176 of 200: Restart, 7.2 s
+23:58:41      bridge: the phone did not connect, status 133, and tries again
+23:58:42 ok   a request without a proof: refused with NotProved
+23:58:42   device | CameBack(Owner)
+23:58:43   device | the light is at 78%
+23:58:43   device | the light is at 79%
+23:58:44   device | the connection has ended: Disconnected(Reason(19))
+23:58:44 ok   break 177 of 200: Command, 3.8 s
+23:58:44   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:58:44   device | the light is off, because the lease has ended: Connection
+23:58:46 ok   a request without a proof: refused with NotProved
+23:58:46   device | CameBack(Owner)
+23:58:46   device | the light is at 79%
+23:58:46   device | the light is at 80%
+23:58:47   device | the connection has ended: Broken
+23:58:47   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:58:47   device | the light is off, because the lease has ended: Connection
+23:58:47      bridge: the connection ended, status 0
+23:58:47 ok   break 178 of 200: Replay, 2.7 s
+23:58:48 ok   a request without a proof: refused with NotProved
+23:58:48   device | CameBack(Owner)
+23:58:48   device | the light is at 80%
+23:58:50   device | the connection has ended: Disconnected(Reason(19))
+23:58:50 ok   break 179 of 200: Sync, 2.8 s
+23:58:50   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:58:50   device | the light is off, because the lease has ended: Connection
+23:58:51 ok   a request without a proof: refused with NotProved
+23:58:51   device | CameBack(Owner)
+23:58:52   device | the light is at 81%
+23:58:52   device | the light is at 82%
+23:58:52   device | the connection has ended: Broken
+23:58:52   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:58:52   device | the light is off, because the lease has ended: Connection
+23:58:52      bridge: the connection ended, status 0
+23:58:52 ok   break 180 of 200: Replay, 2.4 s
+23:58:53 ok   a request without a proof: refused with NotProved
+23:58:53   device | CameBack(Owner)
+23:58:55   device | the connection has ended: Disconnected(Reason(19))
+23:58:55   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:58:57   device | the connection has ended: Disconnected(Reason(19))
+23:58:57 ok   break 181 of 200: Proof, 5.3 s
+23:58:57   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:58:58      bridge: the phone did not connect, status 133, and tries again
+23:59:00 ok   a request without a proof: refused with NotProved
+23:59:00   device | CameBack(Owner)
+23:59:01   device | the connection has ended: Disconnected(Reason(19))
+23:59:01 ok   break 182 of 200: Quiet, 3.9 s
+23:59:01   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:59:02 ok   a request without a proof: refused with NotProved
+23:59:02   device | CameBack(Owner)
+23:59:03   device | the light is at 84%
+23:59:03   device | the light is at 85%
+23:59:04   device | the connection has ended: Disconnected(Reason(19))
+23:59:04 ok   break 183 of 200: Command, 2.8 s
+23:59:04   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:59:04   device | the light is off, because the lease has ended: Connection
+23:59:05 ok   a request without a proof: refused with NotProved
+23:59:05   device | CameBack(Owner)
+23:59:06   device | the light is at 85%
+23:59:11      bridge: the connection ended, status 0
+23:59:11 ok   break 184 of 200: Restart, 7.0 s
+23:59:12 ok   a request without a proof: refused with NotProved
+23:59:12   device | CameBack(Owner)
+23:59:13   device | the light is at 86%
+23:59:13   device | the light is at 87%
+23:59:14   device | the connection has ended: Disconnected(Reason(19))
+23:59:14 ok   break 185 of 200: Command, 3.0 s
+23:59:14   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:59:14   device | the light is off, because the lease has ended: Connection
+23:59:16 ok   a request without a proof: refused with NotProved
+23:59:16   device | CameBack(Owner)
+23:59:17   device | the light is at 87%
+23:59:17   device | the light is at 88%
+23:59:17   device | the connection has ended: Broken
+23:59:17   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:59:17   device | the light is off, because the lease has ended: Connection
+23:59:17      bridge: the connection ended, status 0
+23:59:17 ok   break 186 of 200: Replay, 3.1 s
+23:59:18 ok   a request without a proof: refused with NotProved
+23:59:18   device | CameBack(Owner)
+23:59:19   device | the light is at 88%
+23:59:20   device | the connection has ended: Disconnected(Reason(19))
+23:59:20   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:59:20 ok   break 187 of 200: Sync, 2.8 s
+23:59:20   device | the light is off, because the lease has ended: Connection
+23:59:22 ok   a request without a proof: refused with NotProved
+23:59:22   device | CameBack(Owner)
+23:59:22   device | the light is at 89%
+23:59:22   device | the light is at 90%
+23:59:22   device | the connection has ended: Broken
+23:59:22   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:59:22   device | the light is off, because the lease has ended: Connection
+23:59:23      bridge: the connection ended, status 0
+23:59:23 ok   break 188 of 200: Replay, 2.8 s
+23:59:24 ok   a request without a proof: refused with NotProved
+23:59:24   device | CameBack(Owner)
+23:59:25   device | the connection has ended: Disconnected(Reason(19))
+23:59:25   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:59:27   device | the connection has ended: Disconnected(Reason(19))
+23:59:28 ok   break 189 of 200: Proof, 4.9 s
+23:59:28   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:59:29 ok   a request without a proof: refused with NotProved
+23:59:29   device | CameBack(Owner)
+23:59:30   device | the connection has ended: Disconnected(Reason(19))
+23:59:30 ok   break 190 of 200: Quiet, 2.9 s
+23:59:30   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:59:32 ok   a request without a proof: refused with NotProved
+23:59:32   device | CameBack(Owner)
+23:59:32   device | the light is at 92%
+23:59:32   device | the light is at 93%
+23:59:33   device | the connection has ended: Disconnected(Reason(19))
+23:59:33 ok   break 191 of 200: Command, 3.0 s
+23:59:33   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:59:33   device | the light is off, because the lease has ended: Connection
+23:59:35 ok   a request without a proof: refused with NotProved
+23:59:35   device | CameBack(Owner)
+23:59:36   device | the light is at 93%
+23:59:41      bridge: the connection ended, status 0
+23:59:41 ok   break 192 of 200: Restart, 7.3 s
+23:59:42 ok   a request without a proof: refused with NotProved
+23:59:42   device | CameBack(Owner)
+23:59:43   device | the light is at 94%
+23:59:43   device | the light is at 95%
+23:59:44   device | the connection has ended: Disconnected(Reason(19))
+23:59:44 ok   break 193 of 200: Command, 3.1 s
+23:59:44   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:59:44   device | the light is off, because the lease has ended: Connection
+23:59:45 ok   a request without a proof: refused with NotProved
+23:59:45   device | CameBack(Owner)
+23:59:46   device | the light is at 95%
+23:59:46   device | the light is at 96%
+23:59:46   device | the connection has ended: Broken
+23:59:46   device | memory of the radio: HeapUse { size: 49152, used: 11240, most: 11328 }
+23:59:46   device | the light is off, because the lease has ended: Connection
+23:59:46      bridge: the connection ended, status 0
+23:59:46 ok   break 194 of 200: Replay, 2.5 s
+23:59:48 ok   a request without a proof: refused with NotProved
+23:59:48   device | CameBack(Owner)
+23:59:48   device | the light is at 96%
+23:59:49   device | the connection has ended: Disconnected(Reason(19))
+23:59:49 ok   break 195 of 200: Sync, 2.9 s
+23:59:49   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:59:49   device | the light is off, because the lease has ended: Connection
+23:59:51 ok   a request without a proof: refused with NotProved
+23:59:51   device | CameBack(Owner)
+23:59:51   device | the light is at 97%
+23:59:51   device | the light is at 98%
+23:59:51   device | the connection has ended: Broken
+23:59:51   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:59:51   device | the light is off, because the lease has ended: Connection
+23:59:52      bridge: the connection ended, status 0
+23:59:52 ok   break 196 of 200: Replay, 2.4 s
+23:59:53 ok   a request without a proof: refused with NotProved
+23:59:53   device | CameBack(Owner)
+23:59:55   device | the connection has ended: Disconnected(Reason(19))
+23:59:55   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:59:57   device | the connection has ended: Disconnected(Reason(19))
+23:59:57 ok   break 197 of 200: Proof, 5.5 s
+23:59:57   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+23:59:58      bridge: the phone did not connect, status 133, and tries again
+00:00:00 ok   a request without a proof: refused with NotProved
+00:00:00   device | CameBack(Owner)
+00:00:01   device | the connection has ended: Disconnected(Reason(19))
+00:00:01 ok   break 198 of 200: Quiet, 4.2 s
+00:00:01   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+00:00:03 ok   a request without a proof: refused with NotProved
+00:00:03   device | CameBack(Owner)
+00:00:04   device | the light is at 1%
+00:00:04   device | the light is at 2%
+00:00:05   device | the connection has ended: Disconnected(Reason(19))
+00:00:05 ok   break 199 of 200: Command, 3.5 s
+00:00:05   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+00:00:05   device | the light is off, because the lease has ended: Connection
+00:00:06 ok   a request without a proof: refused with NotProved
+00:00:06   device | CameBack(Owner)
+00:00:07   device | the light is at 2%
+00:00:12      bridge: the connection ended, status 0
+00:00:12 ok   break 200 of 200: Restart, 7.2 s
+00:00:13 ok   a request without a proof: refused with NotProved
+00:00:13   device | CameBack(Owner)
+00:00:15   device | the connection has ended: Disconnected(Reason(19))
+00:00:15 ok   200 breaks: 50 with a command on its way, 50 by the device after an old message, 25 in a sync, 25 in a proof, 25 with nothing on its way, 25 by a restart of the device, 0 out of reach
+00:00:15   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+00:00:16 phone test done over the radio, all passed

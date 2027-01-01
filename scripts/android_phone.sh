@@ -3,7 +3,7 @@
 # has only the radio. Everything else, also the keys, is in `auris-phone` on this computer.
 #   android_phone.sh install    builds the app and installs it. It may use Bluetooth, and nothing else
 #   android_phone.sh pair       pairs, with a wrong code first, reads, writes and comes back. ERASES the phones on the board
-#   android_phone.sh steady 200 the same, and then breaks the connection so many times
+#   android_phone.sh breaks 200 the same, and then breaks the connection so many times
 #   android_phone.sh codes      tries many wrong codes, and restarts the board in the wait after them
 #   android_phone.sh bridge     connects its input and output with the app. `auris-phone` starts this
 # ANDROID_HOME has platform-tools, build-tools and platforms. JAVA_HOME has a JDK of version 17 or newer.
@@ -91,16 +91,16 @@ while data:
     "$adb" forward --remove "tcp:$port" </dev/null
     exit "${code:-0}"
     ;;
-  pair | steady | codes)
+  pair | breaks | codes)
     phone
     . scripts/env.sh
     cargo build --locked -p auris-phone --target-dir target/host
     which=(--android)
     [ "$1" != codes ] || which+=(--codes)
-    [ "$1" != steady ] || which+=(--breaks "${2:?how many breaks}")
+    [ "$1" != breaks ] || which+=(--breaks "${2:?how many breaks}")
     echo ">>> Keep the phone unlocked beside the board. This accepts the question of Android about pairing with \"Lamp\"."
     HOST=mac_phone.py exec scripts/run.sh connect 2400 "$PWD/target/host/debug/auris-phone" "${which[@]}" \
       "$PWD/scripts/android_phone.sh" bridge
     ;;
-  *) fail "usage: android_phone.sh install|pair|steady <number>|codes|bridge" ;;
+  *) fail "usage: android_phone.sh install|pair|breaks <number>|codes|bridge" ;;
 esac

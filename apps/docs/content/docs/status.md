@@ -100,8 +100,8 @@ These are plans, in the order in which they are to be built. Only M6 has begun. 
 
 Your phone pairs with the device, comes back by itself, and may do only what its role allows. All messages are sealed. This phase also starts the second core for one function of a program.
 
-- **So far:** simulated phones pair, come back with their key and exchange sealed messages, on a computer, in the emulator and, without the radio, on the ESP32. One iPhone with a [test app](../../../../docs/iphone-as-phone.md) did it over Bluetooth, and came back after [400 breaks](../../../../benchmarks/connect-iphone-37b3d6fb.txt).
-- **Missing:** an app for a product, an Android phone, and a review by an outside expert.
+- **So far:** simulated phones pair, come back with their key and exchange sealed messages, on a computer, in the emulator and, without the radio, on the ESP32. One iPhone with a [test app](../../../../docs/iphone-as-phone.md) did it over Bluetooth, and came back after [400 breaks](../../../../benchmarks/connect-iphone-37b3d6fb.txt). The radio of one [Android phone](../../../../docs/android-as-phone.md) passed the same tests, with the rest on a Mac.
+- **Missing:** an app for a product, an Android phone that does all of it alone, and a review by an outside expert.
 - **Shown by:** 200 disconnects, each with the state restored, and every request from a phone that is not paired refused.
 
 ### M7 Updates over Bluetooth

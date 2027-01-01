@@ -57,7 +57,7 @@ Each ends with `phone test done over the radio, all passed` or `phone test done,
 
 After each connection the board prints how much memory the radio uses.
 
-**What they do not show:** two phones at once, Android, an app in the background, and somebody who changes messages on the way.
+**What they do not show:** two phones at once, [Android](android-as-phone.md), an app in the background, and somebody who changes messages on the way.
 
 ## If it fails
 

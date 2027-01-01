@@ -1078,8 +1078,9 @@ restart, `ForgetOthers` does not.
 ### Missing
 
 - **The outside review.**
-- **A run with an Android phone.** With the example `connect`, [a Mac](../docs/mac-as-phone.md) passed over Bluetooth on 31 December 2026, and
-  [an iPhone](../docs/iphone-as-phone.md) on 1 January 2027, both with a test tool.
+- **An Android phone that has the whole phone side.** With the example `connect`, [a Mac](../docs/mac-as-phone.md) passed over Bluetooth on
+  31 December 2026, and [an iPhone](../docs/iphone-as-phone.md) on 1 January 2027, both with a test tool. So did
+  [an Android phone](../docs/android-as-phone.md), but only its radio was part of that.
 - **The app for a product.** Only the tools and phones of the tests know the other side.
 - **`scrypt` and the factory data.** A program has to bring the record of its label code itself.
 - **Values in the stack of another thread**, [as with sealing alone](connect-sealing.md#what-it-does-not-do).

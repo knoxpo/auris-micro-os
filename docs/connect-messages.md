@@ -288,8 +288,8 @@ The role in `Connection::new` is only what Welcome tells the app, and allows not
 
 ## In the app
 
-There is no app for a product yet. For tests with the example `connect`, [a Mac](mac-as-phone.md) or [an iPhone](iphone-as-phone.md)
-can play the phone. Both have passed over Bluetooth.
+There is no app for a product yet. For tests with the example `connect`, [a Mac](mac-as-phone.md), [an iPhone](iphone-as-phone.md) or [an Android phone](android-as-phone.md)
+can play the phone. All three have passed over Bluetooth.
 
 `crates/protocol/dart` has `auris_protocol.dart`, written by hand, and `auris_messages.dart`, made from the
 schema of Auris. They need no package. `Session` gives each request its number and finds the reply, and

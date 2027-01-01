@@ -57,7 +57,7 @@ If the board starts again at any other time than after the reset, the test fails
 
 The wrong code comes before the right one for a reason: the board does not take a label code from a phone that it knows as its owner.
 
-**What it does not show:** two phones at once, Android, somebody who changes messages on the way, and how far the radio reaches. [The test with an iPhone](iphone-as-phone.md) also has a restart of the board while it knows the phone, state and leases.
+**What it does not show:** two phones at once, [Android](android-as-phone.md), somebody who changes messages on the way, and how far the radio reaches. [The test with an iPhone](iphone-as-phone.md) also has a restart of the board while it knows the phone, state and leases.
 
 ## If it fails
 
