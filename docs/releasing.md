@@ -69,8 +69,9 @@ The documentation site shows the change log as a page. It changes only with
    the packages on npm. From then on, their names are public there, with an empty version `0.0.0-stage`.
    The programs are not.
 5. **Look at the release**, on the [releases page](https://github.com/knoxpo/auris-micro-os/releases).
-   A preview has to keep the mark *Set as a pre-release*, or it becomes the latest release. `publish`
-   looks at the mark too, each time it runs.
+   As long as there are only previews, the newest one is *Latest*, without the mark *Set as a
+   pre-release*. After the first normal release, each preview has to keep that mark. The workflow sets
+   it, and `publish` looks at it each time it runs.
 6. **Approve on npm.** On npmjs.com, *Staged Packages* in your account: five packages, each with the tag
    `preview`, or `latest` for a normal release. `@auris-os/auris` comes last, because it needs the
    others. For the first preview, [look at the tags](#the-first-preview-on-npm) in between.

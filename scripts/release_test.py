@@ -269,9 +269,12 @@ assert run(release.check) == (f"version {preview}\n  ready to publish\n", 0)
 assert run(release.publish, True)[1] == 0 and len(staged()) == 5
 assert all(line.endswith(" --access public --tag preview") for line in staged()), staged()
 out, code, asked = drafted("")
-assert code == 0 and asked[0].startswith(f"release create v{preview} ") and asked[0].endswith(" --prerelease"), asked
-# A draft that lost its mark gets it back.
-assert drafted("true")[2][0] == f"release edit v{preview} --prerelease=true"
+assert code == 0 and asked[0].startswith(f"release create v{preview} ") and "--prerelease" not in asked[0], asked
+# Without a normal release, the newest preview is the latest one. After that, a preview never is.
+assert drafted("true")[2][0] == f"release edit v{preview} --prerelease=false"
+both = "# Changelog\n\n## Unreleased\n\n## 0.2.0-preview.1\n\n## 0.1.0\n\n## 0.1.0-preview.1\n"
+assert [changelog.has_mark(both, v) for v in ("0.2.0-preview.1", "0.1.0")] == [True, False]
+assert not changelog.has_mark(both.replace("## 0.1.0\n\n", ""), "0.2.0-preview.1")
 for name, line in (("install.sh", f"\npreview={preview}\n"), ("install.ps1", f"\n    $preview = '{preview}'\n")):
     ours, packed = (root / "scripts" / name).read_text(), (github / name).read_text()
     assert packed.count(line) == 1, name

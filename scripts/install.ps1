@@ -219,7 +219,7 @@
         $null = $entries[0] -cmatch $pattern
         $sum, $archive, $found = $Matches[1], $Matches[2], $Matches[3]
         if ($version -and $found -ne $version) { throw "auris install: release $version has a file for version $found" }
-        # GitHub calls no preview the latest release, unless somebody forgot to mark it as one.
+        # GitHub calls a preview the latest release only as long as there is no normal one.
         if (-not $version -and $found -like '*-preview.*') {
             throw "auris install: the latest release is a preview. To get it, ask for it: `$env:AURIS_VERSION = '$found'"
         }
