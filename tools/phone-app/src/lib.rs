@@ -5,7 +5,7 @@ use std::{fs::File, os::fd::FromRawFd};
 
 use auris_phone::{
     bridge::{Bad, Bridge, Button},
-    story::{away, breaks, light, now, steady, story},
+    story::{away, breaks, codes, light, now, steady, story},
 };
 
 fn play(from: File, to: File, test: i32, times: usize) -> Result<(), Bad> {
@@ -16,6 +16,7 @@ fn play(from: File, to: File, test: i32, times: usize) -> Result<(), Bad> {
         3 => now(breaks(&bridge, &bridge.kept()?, times))?,
         4 => now(away(&bridge, &bridge.kept()?, times))?,
         5 => now(steady(&bridge, &bridge.kept()?, times))?,
+        6 => now(codes(&bridge))?,
         _ => return Err("no such test".into()),
     }
     bridge.end()
@@ -24,8 +25,8 @@ fn play(from: File, to: File, test: i32, times: usize) -> Result<(), Bad> {
 /// Runs one test, prints what it sees, and gives 0 if all passed. It blocks, so it needs a thread of its own.
 ///
 /// `test` is 1 for the whole story from a factory reset on, 2 for the light, 3 for so many `times` of a broken
-/// connection, 4 for the same by carrying the phone away, and 5 for
-/// the same without a restart of the board. 2 to 5 use the key that the first one has stored.
+/// connection, 4 for the same by carrying the phone away, 5 for the same without a restart of the board, and 6 for many
+/// wrong codes. 1 and 6 remove all phones of the board. 2 to 5 use the key that 1 or 6 has stored.
 ///
 /// # Safety
 ///

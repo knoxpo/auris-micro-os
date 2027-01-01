@@ -4,6 +4,7 @@
 //! `auris-phone <bridge> [arguments]` starts the program that has the radio, and talks with it in [`auris_phone::lines`].
 //! It asks for the button BOOT with lines that start with `@`, which `scripts/mac_phone.py` answers.
 //! `auris-phone --stand-in <bridge> [arguments]` is for a simulated device, which has the button itself.
+//! `--codes` comes first, and tries many wrong codes instead.
 //! `--breaks <number>` comes first, and breaks the connection so many times after the story.
 //!
 //! It keeps its keys only in memory, and prints none.
@@ -16,12 +17,16 @@ use std::{
 
 use auris_phone::{
     bridge::{Bad, Bridge, Button},
-    story::{breaks, light, now, story},
+    story::{breaks, codes, light, now, story},
 };
 
 fn main() -> ExitCode {
     let mut arguments: Vec<_> = std::env::args().skip(1).collect();
     let mut times = 0;
+    let only_codes = arguments.first().is_some_and(|first| first == "--codes");
+    if only_codes {
+        arguments.remove(0);
+    }
     if arguments.first().is_some_and(|first| first == "--breaks") {
         times = arguments.get(1).and_then(|n| n.parse().ok()).unwrap_or(0);
         arguments.drain(..arguments.len().min(2));
@@ -34,10 +39,12 @@ fn main() -> ExitCode {
         arguments.remove(0);
     }
     if arguments.is_empty() {
-        eprintln!("usage: auris-phone [--breaks <number>] [--stand-in] <bridge> [arguments]");
+        eprintln!(
+            "usage: auris-phone [--codes | --breaks <number>] [--stand-in] <bridge> [arguments]"
+        );
         return ExitCode::from(2);
     }
-    let result = play(&arguments, stand_in, times);
+    let result = play(&arguments, stand_in, only_codes, times);
     match result {
         Ok(()) if stand_in => println!(
             "phone test done with a STAND-IN and a simulated device, all passed. No radio was used."
@@ -70,7 +77,7 @@ impl Drop for Program {
     }
 }
 
-fn play(command: &[String], stand_in: bool, times: usize) -> Result<(), Bad> {
+fn play(command: &[String], stand_in: bool, only_codes: bool, times: usize) -> Result<(), Bad> {
     let child = Command::new(&command[0])
         .args(&command[1..])
         .stdin(Stdio::piped())
@@ -86,10 +93,14 @@ fn play(command: &[String], stand_in: bool, times: usize) -> Result<(), Bad> {
         Button::Script
     };
     let bridge = Bridge::start(from.unwrap(), to.unwrap(), button)?;
-    let kept = now(story(&bridge))?;
-    if times > 0 {
-        now(light(&bridge, &kept))?;
-        now(breaks(&bridge, &kept, times))?;
+    if only_codes {
+        now(codes(&bridge))?;
+    } else {
+        let kept = now(story(&bridge))?;
+        if times > 0 {
+            now(light(&bridge, &kept))?;
+            now(breaks(&bridge, &kept, times))?;
+        }
     }
     bridge.end()?;
     match program.0.wait() {

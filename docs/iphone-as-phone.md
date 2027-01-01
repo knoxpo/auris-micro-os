@@ -36,6 +36,12 @@ A small test app on an iPhone talks over Bluetooth with a real ESP32 that runs t
    scripts/iphone_test.sh away 5
    ```
 
+5. The test of wrong codes, if you want it. **It removes all phones of the board.** First remove `Lamp` in the Bluetooth settings of the iPhone. When a line that starts with `>>> PLEASE` asks for it, remove `Lamp` once more and open the app again, within 25 seconds. Accept the pairing both times. At the end, the iPhone is the owner again.
+
+   ```sh
+   scripts/iphone_test.sh codes
+   ```
+
 Each ends with `phone test done over the radio, all passed` or `phone test done, FAILED`. A line that starts with `FAIL` has the reason. If other programs use the same board, set `AURIS_AGENT` to your name.
 
 ## What each test shows
@@ -43,6 +49,7 @@ Each ends with `phone test done over the radio, all passed` or `phone test done,
 | Test | What happens |
 |---|---|
 | `pair` | The [seven parts](mac-as-phone.md#what-each-part-shows) of the test with a Mac, from a factory reset on. The iPhone keeps its key in the key store of iOS |
+| `codes` | Three wrong codes for each press of the button, ten in a row. Then the board refuses the right code too, for a minute. The board starts again in the middle of that, and the whole minute has to begin anew. After it, the right code works |
 | `light` | The app starts new and comes back with its stored key. The light needs a lease. It goes off when the lease ends by itself, and when the phone leaves |
 | `breaks` | The connection breaks again and again: by the phone, by the board, and by a restart of the board. In six of eight, something is being sent or changed. After each, the phone comes back, a request before its proof is refused, and the state is compared |
 | `steady` | The same without a reset of the board. So a small loss of memory at each break would add up, and show |
@@ -60,6 +67,7 @@ After each connection the board prints how much memory the radio uses.
 | `iPhones can be reached, and it has to be one` | The iPhone is locked, or neither on a cable nor in the same Wi-Fi |
 | `Some(Failed)` in part 3 | The settings of the board are damaged, for example by a test of the flash. **Then the board refuses every new owner, also after a factory reset.** On a test board, erasing the settings helps. What a product does then is [open](../proposals/connect-pairing.md#limits-on-tries) |
 | `app: it is in the background` | The iPhone was locked, or another app was opened. Start the test again, and leave the iPhone alone |
+| `it took too long until the phone was back` | In `codes`, the minute was over before the iPhone had connected again. Start it again |
 | `no stored key` | `pair` has not passed on this iPhone yet |
 
 The others are in [the page about the Mac](mac-as-phone.md#if-it-fails).

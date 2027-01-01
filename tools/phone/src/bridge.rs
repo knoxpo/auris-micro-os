@@ -33,6 +33,8 @@ const ASKED: u64 = 120;
 const AWAY: u64 = 180;
 /// And so long to start back, before the phone looks for the device again.
 const BACK: Duration = Duration::from_secs(15);
+/// So long somebody has to remove the device from the Bluetooth settings of the phone.
+const FORGET: Duration = Duration::from_secs(25);
 /// This much of it is for the proof itself, after somebody has pressed the button.
 const PROOF_NEEDS: u64 = 15;
 /// The radio may lose a connection.
@@ -218,6 +220,15 @@ impl Bridge {
         println!("\n>>> PLEASE COME BACK to the board now\n");
         std::thread::sleep(BACK);
         Ok(())
+    }
+
+    /// Lets somebody remove the device from the Bluetooth settings. No program can do that on an iPhone.
+    pub fn forget_by_hand(&self) {
+        let seconds = FORGET.as_secs();
+        println!(
+            "\n>>> PLEASE REMOVE \"Lamp\" in the Bluetooth settings, and open this app again, within {seconds} seconds\n"
+        );
+        std::thread::sleep(FORGET);
     }
 
     fn ends_within(&self, radio: Radio<'_>, seconds: u64) -> Result<(), Bad> {

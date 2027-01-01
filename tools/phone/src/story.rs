@@ -1,7 +1,13 @@
 //! What the phone does with a device that runs the example `connect`, and what it expects. It has the public label code of
 //! that example in its source, so it is of no use for any other device.
 
-use std::{fs::File, io::Read, pin::pin, task, time::Instant};
+use std::{
+    fs::File,
+    io::Read,
+    pin::pin,
+    task,
+    time::{Duration, Instant},
+};
 
 use auris_protocol::{
     Message,
@@ -148,6 +154,25 @@ fn refused<T>(app: &App<'_>, got: Result<T, No>, reason: Reason, what: &str) -> 
     }
 }
 
+/// Proves the right label code to a device that has no owner.
+async fn become_owner(bridge: &Bridge, app: &App<'_>) -> Result<Kept, Bad> {
+    let share = app.label_share(Number(random()?), |_| {}).await;
+    let (confirm, shared, device) = share.map_err(|no| app.link.why(no))?;
+    ok("the device has shown that it knows the label code");
+    let keys = ProofKeys::from_label(&shared);
+    // The ID as the proof had it. The story compares what the device says about itself. The key has to be stored before the
+    // device hears the last part, or a break right after it would lock the owner out.
+    let kept = Kept::from_label(&shared, device);
+    bridge.keep(&kept)?;
+    let role = app.last_part(&confirm, &keys).await;
+    let role = role.map_err(|no| app.link.why(no))?;
+    must(
+        role == Role::Owner as u8,
+        "this phone is the owner. The device said so in a sealed message",
+    )?;
+    Ok(kept)
+}
+
 /// Everything from a device that knows nobody to an owner who has lost the key.
 pub async fn story(bridge: &Bridge) -> Result<Kept, Bad> {
     let no = |app: &App<'_>, no| app.link.why(no);
@@ -206,21 +231,7 @@ pub async fn story(bridge: &Bridge) -> Result<Kept, Bad> {
 
     println!("\n4. The right label code");
     bridge.press_for_proof(welcome)?;
-    let number = Number(random()?);
-    let share = app.label_share(number, |_| {}).await;
-    let (confirm, shared, device) = share.map_err(|error| no(&app, error))?;
-    ok("the device has shown that it knows the label code");
-    let keys = ProofKeys::from_label(&shared);
-    // The ID as the proof had it. What the device says about itself is compared below. The key has to be stored before the
-    // device hears the last part, or a break right after it would lock the owner out.
-    let kept = Kept::from_label(&shared, device);
-    bridge.keep(&kept)?;
-    let role = app.last_part(&confirm, &keys).await;
-    let role = role.map_err(|error| no(&app, error))?;
-    must(
-        role == Role::Owner as u8,
-        "this phone is the owner. The device said so in a sealed message",
-    )?;
+    let kept = become_owner(bridge, &app).await?;
     ok("so no older owner was left");
 
     println!("\n5. Read and write, sealed");
@@ -295,6 +306,121 @@ pub async fn story(bridge: &Bridge) -> Result<Kept, Bad> {
     bridge.leave(app.link)?;
     println!();
     Ok(kept)
+}
+
+/// Tries the right code while the device has to wait. Gives how long it says that this takes, in milliseconds.
+async fn blocked(app: &App<'_>) -> Result<u32, Bad> {
+    match app.label_share(Number(random()?), |_| {}).await {
+        Err(No::Refused(reason, wait)) if reason == Reason::Blocked as u8 => {
+            ok(&format!(
+                "the right code: refused with Blocked, for {wait} ms"
+            ));
+            Ok(wait)
+        }
+        Err(no) => Err(format!("the right code: {}", app.link.why(no))),
+        Ok(_) => Err("the device takes a code, although it has to wait".into()),
+    }
+}
+
+/// Ten wrong codes in a row, and the wait after them, also over a restart. At the end, this phone is the owner.
+/// A simulated device cannot start again, so there it ends with the wait.
+pub async fn codes(bridge: &Bridge) -> Result<(), Bad> {
+    /// For each press of the button, in a row, and the first wait: the rules of `crates/pairing`.
+    const TRIES: usize = 3;
+    const IN_A_ROW: usize = 10;
+    const WAIT: Duration = Duration::from_secs(60);
+    println!("\n1. Ten wrong codes in one connection");
+    ok(bridge.hold()?);
+    let (app, role) = connect(bridge, true).await?;
+    let welcome = Instant::now();
+    must(
+        role == Role::None as u8,
+        "the device does not know this phone",
+    )?;
+    for at in 0..IN_A_ROW {
+        if at > 0 && at % TRIES == 0 {
+            let got = app.label_share(Number(random()?), |_| {}).await;
+            let what = format!("the right code after {at} wrong ones, without a new press");
+            refused(&app, got, Reason::Closed, &what)?;
+            bridge.press_for_proof(welcome)?;
+        }
+        let wrong = keys_of(WRONG);
+        let share = app.label_share(Number(random()?), |knows| {
+            (knows.w0, knows.w1) = (wrong.w0, wrong.w1);
+        });
+        match share.await {
+            Err(No::Wrong) => {}
+            Err(no) => return Err(format!("wrong code {}: {}", at + 1, app.link.why(no))),
+            Ok(_) => return Err("a wrong code fits".into()),
+        }
+        let got = app.prove(&[2; 33]).await;
+        refused(
+            &app,
+            got,
+            Reason::NotProved,
+            &format!("wrong code {}", at + 1),
+        )?;
+    }
+
+    println!("\n2. The device has to wait");
+    blocked(&app).await?;
+    bridge.press_for_proof(welcome)?;
+    ok("somebody has pressed the button again");
+    let mut left = blocked(&app).await?;
+    must(
+        u128::from(left) <= WAIT.as_millis(),
+        "the wait is not longer than a minute",
+    )?;
+    let got = app.ask(1, 2, &[]).await;
+    refused(
+        &app,
+        got,
+        Reason::NotProved,
+        "asking who the device is, without a proof",
+    )?;
+    let got = app.ask(0x40, 1, &[50, 0, 0]).await;
+    refused(
+        &app,
+        got,
+        Reason::NotProved,
+        "a command for the light, without a proof",
+    )?;
+    if !bridge.can_restart() {
+        return bridge.leave(app.link);
+    }
+    // So the rest of the old wait and a new one differ.
+    while left > 40_000 && welcome.elapsed().as_secs() < 50 {
+        std::thread::sleep(Duration::from_secs(2));
+        left = blocked(&app).await?;
+    }
+
+    println!("\n3. A restart in the middle of the wait");
+    let old_end = Instant::now() + Duration::from_millis(left.into());
+    bridge.restart(app.link)?;
+    let started = Instant::now();
+    // The device keeps no Bluetooth keys of a phone without a proof, and the phone still has some.
+    bridge.forget_by_hand();
+    let (app, _) = connect(bridge, true).await?;
+    let welcome = Instant::now();
+    if started.elapsed() + Duration::from_secs(2) >= WAIT {
+        return Err(
+            "it took too long until the phone was back, so the wait was over. Try again".into(),
+        );
+    }
+    let left = Duration::from_millis(blocked(&app).await?.into());
+    must(
+        Instant::now() + left > old_end + Duration::from_secs(5)
+            && started.elapsed() + left + Duration::from_secs(5) > WAIT,
+        "the whole wait has started again",
+    )?;
+
+    println!("\n4. The right code after the wait");
+    std::thread::sleep(left + Duration::from_secs(1));
+    bridge.press_for_proof(welcome)?;
+    become_owner(bridge, &app).await?;
+    bridge.leave(app.link)?;
+    ok("the phone has left");
+    Ok(())
 }
 
 /// What the app keeps of the state, as long as it runs.
