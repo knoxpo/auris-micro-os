@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { Glob } from 'bun';
-import { ais, questionAbout } from '@/lib/ask';
+import { ais, questionAbout, questionAboutAuris } from '@/lib/ask';
 import meta from '../content/docs/meta.json';
 import cli from '@/data/cli-data.json';
 import { program } from '@/lib/emulator';
@@ -32,14 +32,14 @@ test('every link of the home and product pages leads somewhere', async () => {
   expect(links.filter((url) => !known.has(url) && !url.startsWith('/dev/'))).toEqual([]);
 });
 
-test('each AI gets the whole question about a page, or the reader pastes it', () => {
-  const question = questionAbout('/docs/drivers.md');
+test('each AI gets the whole question, or the reader pastes it', () => {
   expect(ais.map(({ name }) => name)).toEqual(['Claude', 'ChatGPT', 'Grok', 'Gemini', 'Perplexity']);
-  for (const { url, paste } of ais) {
-    const { protocol, searchParams } = new URL(url(encodeURIComponent(question)));
-    expect(protocol).toBe('https:');
-    expect(searchParams.get('q')).toBe(paste ? null : question);
-  }
+  for (const question of [questionAbout('/docs/drivers.md'), questionAboutAuris])
+    for (const { url, paste } of ais) {
+      const { protocol, searchParams } = new URL(url(encodeURIComponent(question)));
+      expect(protocol).toBe('https:');
+      expect(searchParams.get('q')).toBe(paste ? null : question);
+    }
 });
 
 test('the logo that moves is the logo of the brand', async () => {

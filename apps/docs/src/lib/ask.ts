@@ -4,6 +4,9 @@ import { site } from '@/data/products';
 export const questionAbout = (markdown: string) =>
   `Read ${site}${markdown} so I can ask questions about it. The index of the whole Auris documentation is ${site}/llms.txt.`;
 
+/** What somebody who is new asks about Auris as a whole. */
+export const questionAboutAuris = `Read ${site}/llms.txt and tell me what Auris Micro OS is, what works today, and what I can build with it.`;
+
 interface Ai {
   name: string;
   /** Its address with the question, which is encoded already. */
