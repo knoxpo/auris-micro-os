@@ -302,8 +302,7 @@ export default function Roadmap({ phases }: { phases: Phase[] }) {
         <section className="au-closing">
           <h2>And after that?</h2>
           <p>
-            I want to run on a board with a RISC-V chip, get a mobile SDK, and grow into the bigger sizes Micro Plus and
-            Edge. Each gets a plan of its own.
+            I want to run on a board with a RISC-V chip, and get a mobile SDK. Each gets a plan of its own.
           </p>
           <div className="mt-2 flex flex-wrap justify-center gap-3">
             <a href={source} className="au-button" data-primary>
