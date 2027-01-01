@@ -131,8 +131,8 @@ A card is dim until Auris reaches its branch. Then the current runs from the tra
 `src/components/name.tsx`, and the home page shows them too. `src/data/about.ts` says which phases of the roadmap
 build each promise. Their states come from the roadmap, but read the words again when a phase moves on.
 
-Donations are closed there until Knoxpo has a page on GitHub Sponsors. Once GitHub shows it, set `support.open` to
-true. Then also add `.github/FUNDING.yml` with `github: knoxpo`, for the button on GitHub.
+Donations go to the page of Knoxpo on [GitHub Sponsors](https://github.com/sponsors/knoxpo). The tiers are only there, so
+nothing here has to follow them. `.github/FUNDING.yml` puts the Sponsor button on GitHub.
 
 ## Figures and demos
 
