@@ -45,7 +45,7 @@ None of that is the product, and every product needs it. If each team builds it 
 
 ## When it is not for you yet
 
-There is no normal release, only previews, and [the first one](installation.md) is not out yet. If you need Bluetooth in your own program, Wi-Fi, updates by radio or another chip today, Auris does not have it yet. An iPhone has paired with [an example](connect/first-connection.md), but the `auris` package has no Bluetooth. [Where the project stands](status.md) keeps the list, and [the comparison](https://auris.knoxpo.com/compare/) shows Auris beside Ariel OS, FreeRTOS, ESP-IDF, Zephyr and others.
+There is no normal release, only [previews](installation.md). If you need Bluetooth in your own program, Wi-Fi, updates by radio or another chip today, Auris does not have it yet. An iPhone has paired with [an example](connect/first-connection.md), but the `auris` package has no Bluetooth. [Where the project stands](status.md) keeps the list, and [the comparison](https://auris.knoxpo.com/compare/) shows Auris beside Ariel OS, FreeRTOS, ESP-IDF, Zephyr and others.
 
 ## What it has today
 

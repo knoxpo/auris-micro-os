@@ -7,8 +7,8 @@
                                        Once the release is out: put its date into CHANGELOG.md
 
 Both first check everything, show what they will do, and ask. Both can be started again at any
-point, and go on from there. They never merge, approve, publish a draft, handle a token, or delete a
-branch or a tag.
+point, and go on from there. They never merge, approve, handle a token, or delete a branch or a tag.
+The workflow makes the release public once you approve its last job.
 """
 import datetime, itertools, json, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
@@ -315,9 +315,10 @@ def what_next(version, url, waiting=True):
     steps = []
     if waiting:
         steps.append(f"Wait for the builds, then approve the last job: {url}\n     "
-                     "*Review deployments*, `release`, *Approve and deploy*")
+                     "*Review deployments*, `release`, *Approve and deploy*. That makes the release public")
+    else:
+        steps.append(f"Publish the draft, which the workflow should have done: {REPOSITORY}/releases")
     steps += [
-        f"Read the draft, and publish it if it is not public yet: {REPOSITORY}/releases",
         "On npmjs.com, under *Staged Packages*, approve the packages of the systems, and `@auris-os/auris` last",
         "Delete the npm token, on npmjs.com and on GitHub",
         "Run `scripts/release.sh publish` again. It puts the date into the change log",
