@@ -54,9 +54,9 @@ The program behind `in_thread` sees only a light, and not which part it is. `boa
 
 | Name | Trait | What it can do | Drivers |
 |---|---|---|---|
-| `light.v1` | `light::v1::Light` | On and off | `auris-gpio-led`, `auris-pwm-led` |
-| `light.dim.v1` | `light::v1::Dim` | A brightness | `auris-pwm-led` |
-| `light.color.v1` | `light::v1::Color` | A colour | None yet |
+| `light.v1` | `light::v1::Light` | On and off | `auris-gpio-led`, `auris-pwm-led`, `auris-rgb-led` |
+| `light.dim.v1` | `light::v1::Dim` | A brightness | `auris-pwm-led`, `auris-rgb-led` |
+| `light.color.v1` | `light::v1::Color` | A colour | `auris-rgb-led` |
 | `light.strip.v1`, `light.bank.v1` | `light::v1::Lights` | Many lights in a row, with or without colours | None yet |
 | `sensor.light.v1` | `light_sensor::v1::LightSensor` | One measurement of the light | `auris-bh1750`, `auris-veml7700` |
 | `sensor.light.continuous.v1` | `light_sensor::v1::ContinuousLight` | One measurement after the other | `auris-bh1750`, `auris-veml7700` |
@@ -97,6 +97,29 @@ signal(&cx, &mut lamp)?;
 - `set_brightness` does not turn the light on. The light is full at the start.
 - The brightness is the light that comes out. To the eye, half of it looks much brighter than half.
 - Above 0 a light never becomes dark, however small the brightness is.
+
+## A light with a colour
+
+The driver `auris-rgb-led` makes one light of three PWM outputs. It is also a package that the project adds:
+
+```toml
+[devices.mood]
+class = "light.color.v1"
+driver = "auris-rgb-led"
+bind = { red = 32, green = 33, blue = 27 }
+frequency_hz = 1000
+```
+
+```rust
+use auris::device::light::v1::{Color, Rgb};
+
+let mut mood = board.mood.in_thread(&cx);
+wait(mood.set_color(Rgb::new(255, 80, 0)))?;
+signal(&cx, &mut mood)?;
+```
+
+- `set_color` does not turn the light on. The light is white at the start.
+- 255 is all of a colour. The brightness makes all three darker together.
 
 ## A light sensor
 

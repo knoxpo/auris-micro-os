@@ -644,6 +644,15 @@ Building added these details. No decision changes with them:
 - `auris publish` compiles the board module with the `Cargo.lock` of the driver, so that it takes no newer versions.
 - `auris add` writes no entry into a project whose Auris has no `auris-device`, because Cargo refuses it there.
 
+### Step 5, the RGB light as built
+
+`auris-rgb-led`, on three PWM outputs with one frequency. It passes the common tests for a light, a brightness and a
+colour, with each of its outputs broken in turn, and a board file can name it. **It is only simulated.** The ESP32 program
+was built, and not run.
+
+- The three outputs change one after the other, so for a moment there can be a colour in between.
+- Nothing corrects that the parts of an LED are not equally bright.
+
 ### Step 7 as built
 
 Four classes in `auris-device`: `sensor.temperature.v1`, `sensor.humidity.v1`, `sensor.climate.v1` and

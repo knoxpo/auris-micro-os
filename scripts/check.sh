@@ -96,7 +96,7 @@ riscv() {
   fi
   cargo build --locked --release -p auris-kernel -p auris-async -p auris-bluetooth -p auris-boot -p auris-clock -p auris-crash -p auris-device \
     -p auris-link -p auris-log -p auris-one-wire -p auris-ota -p auris-ota-link -p auris-shell -p auris-signature -p auris-sleep -p auris-storage -p auris-supervisor -p auris-power \
-    -p auris-adc-voltage -p auris-ds18b20 -p auris-gpio-button -p auris-gpio-led -p auris-pwm-led -p auris-vl53l0x \
+    -p auris-adc-voltage -p auris-ds18b20 -p auris-gpio-button -p auris-gpio-led -p auris-pwm-led -p auris-rgb-led -p auris-vl53l0x \
     --target "$RISCV_TARGET" --target-dir target/riscv &&
     alone build --locked --release --target "$RISCV_TARGET" --target-dir target/riscv
 }

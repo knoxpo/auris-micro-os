@@ -1,0 +1,33 @@
+[package]
+name = "auris-rgb-led"
+description = "Driver for an RGB light on three PWM outputs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = ["crates-io"]
+
+[package.metadata.auris]
+schema = 1
+kind = "driver"
+adi = 2
+device = "RgbLed"
+provides = ["light.v1", "light.dim.v1", "light.color.v1"]
+stack_bytes = 80
+heap = false
+
+[package.metadata.auris.bind]
+red.type = "pwm"
+green.type = "pwm"
+blue.type = "pwm"
+
+[lib]
+doctest = false
+
+[dependencies]
+auris-device.workspace = true
+embedded-hal.workspace = true
+
+[dev-dependencies]
+auris-device = { workspace = true, features = ["simulated"] }

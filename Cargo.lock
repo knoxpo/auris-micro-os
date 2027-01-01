@@ -90,6 +90,7 @@ dependencies = [
  "auris-clock",
  "auris-device",
  "auris-pwm-led",
+ "auris-rgb-led",
  "auris-sleep",
  "embedded-hal 1.0.0",
  "embedded-hal-async",
@@ -355,6 +356,14 @@ dependencies = [
  "auris-runtime-esp32",
  "embassy-sync",
  "esp-wifi-sys-esp32",
+]
+
+[[package]]
+name = "auris-rgb-led"
+version = "0.1.0-preview.2"
+dependencies = [
+ "auris-device",
+ "embedded-hal 1.0.0",
 ]
 
 [[package]]
@@ -1200,6 +1209,7 @@ dependencies = [
  "acme-opt3001",
  "auris-os",
  "auris-pwm-led",
+ "auris-rgb-led",
  "auris-sht3x",
 ]
 

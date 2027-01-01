@@ -177,7 +177,7 @@ All wrong packages are reported at once, one problem for each. With `--json` the
 
 ## The packages of Auris
 
-The seven packages in [drivers/](../drivers) have this metadata. Six are of version 1, and `auris-pwm-led` is of version 2. They name no chip and no profile,
+The eight packages in [drivers/](../drivers) have this metadata. Six are of version 1. `auris-pwm-led` and `auris-rgb-led` are of version 2. They name no chip and no profile,
 because their code knows none. `bind` of the six has to be the same as in the
 [list of drivers](../tools/board/src/drivers.rs) that board files use, and a test compares the two.
 
@@ -185,7 +185,8 @@ Their `stack_bytes` were measured on 28 December 2026, and those of `auris-ds18b
 in one small program for the ESP32, built with the settings of a release, by adding up the stack of
 each function in the machine code. Pins, bus and delay were empty functions outside the count.
 Another program can differ a little, because the compiler puts functions together in other ways. The 32 bytes of
-`auris-pwm-led` were read on 30 December 2026 from the machine code of a program that uses it through the board file.
+`auris-pwm-led` were read on 30 December 2026 from the machine code of a program that uses it through the board file, and
+the 80 bytes of `auris-rgb-led` in the same way on 2 January 2027.
 
 ## Not checked yet
 

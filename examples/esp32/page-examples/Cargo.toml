@@ -16,4 +16,5 @@ auris = { workspace = true, features = ["esp32", "async"] }
 acme-lumen = { path = "../../packages/ported" }
 acme-opt3001 = { path = "../../packages/opt3001" }
 auris-pwm-led.workspace = true
+auris-rgb-led.workspace = true
 auris-sht3x.workspace = true

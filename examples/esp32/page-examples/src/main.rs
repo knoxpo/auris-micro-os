@@ -36,6 +36,7 @@ fn pages(cx: ThreadCx) -> ! {
     println!("{:?}", serial_lines::first_four(&cx, &mut board.uart1));
     println!("{:?}", device_classes::pin(&cx, &mut board));
     println!("{:?}", device_classes::pwm(&cx, &mut board));
+    println!("{:?}", device_classes::color(&cx, &mut board));
     println!("{:?}", device_classes::part(&cx, &mut board));
     device_classes::sensors(&cx, &mut board);
     auris::run_tasks(&cx, |spawner| {

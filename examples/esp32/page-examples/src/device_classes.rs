@@ -35,6 +35,15 @@ pub fn pwm(cx: &ThreadCx, board: &mut Board) -> Result<(), Error> {
     Ok(())
 }
 
+pub fn color(cx: &ThreadCx, board: &mut Board) -> Result<(), Error> {
+    use auris::device::light::v1::{Color, Rgb};
+
+    let mut mood = board.mood.in_thread(&cx);
+    wait(mood.set_color(Rgb::new(255, 80, 0)))?;
+    signal(&cx, &mut mood)?;
+    Ok(())
+}
+
 pub fn part(cx: &ThreadCx, board: &mut Board) -> Result<(), Error> {
     let mut part: board::lamp::Part = board.lamp.part_in_thread(&cx);
     signal(&cx, &mut part)?;

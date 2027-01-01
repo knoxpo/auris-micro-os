@@ -150,6 +150,7 @@
             "drivers/catalog/gpio-button",
             "drivers/catalog/gpio-led",
             "drivers/catalog/pwm-led",
+            "drivers/catalog/rgb-led",
             "drivers/catalog/vl53l0x",
             "drivers/catalog/adc-voltage",
             "drivers/catalog/ds18b20",

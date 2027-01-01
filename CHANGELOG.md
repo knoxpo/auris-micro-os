@@ -21,6 +21,7 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 - `auris inspect power` shows the battery of a program with `[services.power]`: the last voltage, how old it is, and whether there is enough. It works in the emulator and on the ESP32, but no battery was connected yet. See [auris inspect power](apps/docs/content/docs/cli/power.md#the-battery).
 
 - Kinds of devices for temperature, humidity, both at once, and distance. The sensors DS18B20 and VL53L0X of a board file have `in_thread` for a program that takes any sensor of their kind, and `measure` stays as it was. Only simulated: no real sensor was connected. See [kinds of devices](apps/docs/content/docs/drivers/device-classes.md#a-temperature-or-a-distance).
+- The driver `auris-rgb-led`: a light with a colour on three PWM outputs, from the board file. Only simulated: no real light was connected. See [RGB light](apps/docs/content/docs/drivers/catalog/rgb-led.md).
 
 ### Documentation
 

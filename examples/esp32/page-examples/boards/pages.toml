@@ -80,6 +80,13 @@ driver = "auris-pwm-led"
 bind = { output = 13 }
 frequency_hz = 1000
 
+# The last free pins. The chip reads them when it resets, so a real board should not use them for this.
+[devices.mood]
+class = "light.color.v1"
+driver = "auris-rgb-led"
+bind = { red = 2, green = 5, blue = 15 }
+frequency_hz = 1000
+
 [devices.porch]
 class = "sensor.light.v1"
 driver = "acme-opt3001"

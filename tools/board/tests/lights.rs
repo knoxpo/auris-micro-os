@@ -1,4 +1,4 @@
-//! Lights from packages: `auris-pwm-led` as it is in this repository, and a made-up strip with a size and
+//! Lights from packages: `auris-pwm-led` and `auris-rgb-led` as they are in this repository, and a made-up strip with a size and
 //! every kind of option. The modules come from a board file, and the compiler gets them as they are.
 
 #[path = "outside/common.rs"]
@@ -20,6 +20,7 @@ extern crate self as acme_strip;
 extern crate self as auris;
 
 const LED: &str = include_str!("../../../drivers/pwm-led/Cargo.toml");
+const RGB: &str = include_str!("../../../drivers/rgb-led/Cargo.toml");
 const LAMP: &str = "[devices.lamp]
 class = \"light.v1\"
 driver = \"auris-pwm-led\"
@@ -116,6 +117,9 @@ impl<D: OutputPin, R: InputPin, T, const COUNT: usize, const SPARE: usize> Light
 mod one_light {
     include!("outside/one_light.rs");
 }
+mod three_colors {
+    include!("outside/three_colors.rs");
+}
 mod many_lights {
     include!("outside/many_lights.rs");
 }
@@ -136,7 +140,11 @@ fn party(mut lamp: impl Light + Dim + Color) {
 }
 
 fn read(row: &str) -> Result<auris_board::Project, String> {
-    let packages = [("auris_pwm_led", LED), ("acme_strip", STRIP)];
+    let packages = [
+        ("auris_pwm_led", LED),
+        ("auris_rgb_led", RGB),
+        ("acme_strip", STRIP),
+    ];
     common::try_read(&format!("{LAMP}{row}"), &packages)
 }
 
@@ -165,6 +173,40 @@ fn an_led_and_a_strip_are_one_light_for_the_same_program() {
     assert_eq!(happened(), ["GPIO26 is 0", "GPIO26 is 1"]);
     party(board.row.in_thread(&ThreadCx));
     party(board.row.in_task());
+}
+
+#[test]
+fn three_outputs_are_one_light_with_a_colour() {
+    let project = read(
+        "[devices.mood]
+class = \"light.color.v1\"
+driver = \"auris-rgb-led\"
+bind = { blue = 27, green = 33, red = 32 }
+frequency_hz = 1000
+",
+    );
+    common::same(
+        project,
+        "three_colors.rs",
+        include_str!("outside/three_colors.rs"),
+    );
+    let mut board = three_colors::Board::take().unwrap();
+    // All have the frequency of the lamp, and share its timer.
+    let outputs = [(32, 1), (33, 2), (27, 3)];
+    let start =
+        outputs.map(|(pin, n)| format!("GPIO{pin} is PWM output {n} with timer 0, 1000 Hz, false"));
+    assert_eq!(happened()[1..], start);
+    party(board.mood.in_thread(&ThreadCx));
+    let red = [499, 0, 0];
+    let on = [32, 33, 27].map(|pin| format!("GPIO{pin} is on for"));
+    let on: Vec<_> = on
+        .iter()
+        .zip(red)
+        .map(|(o, n)| format!("{o} {n}"))
+        .collect();
+    assert_eq!(happened(), on);
+    party(board.mood.in_task());
+    assert_eq!(happened(), on);
 }
 
 #[test]
