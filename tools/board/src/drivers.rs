@@ -134,7 +134,7 @@ pub const DRIVERS: &[Driver] = &[
         bind: &[("bus", Bind::Bus(I2C))],
         // After power-on it always answers here, and no driver changes that.
         settings: &[(ADDRESS, Setting::I2cAddress { only: Some(0x29) })],
-        provides: &[],
+        provides: &["sensor.distance.v1"],
     },
     Driver {
         name: "auris-i2c-device",
@@ -173,7 +173,7 @@ pub const DRIVERS: &[Driver] = &[
         kind: "TemperatureSensor",
         bind: &[("bus", Bind::Bus(ONE_WIRE))],
         settings: &[],
-        provides: &[],
+        provides: &["sensor.temperature.v1"],
     },
     Driver {
         name: "auris-pwm",

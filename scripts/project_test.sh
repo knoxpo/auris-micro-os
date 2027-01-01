@@ -442,6 +442,7 @@ heap = false
 [package.metadata.auris.bind.bus]
 type = "i2c"
 [dependencies]
+auris-device = { path = "$repo/crates/device" }
 embedded-hal = "1"
 [build-dependencies]
 auris-c = { path = "$repo/tools/c" }

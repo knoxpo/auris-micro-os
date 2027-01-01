@@ -62,3 +62,23 @@ mod light_sensor {
         }
     }
 }
+
+pub fn sensors(cx: &ThreadCx, board: &mut Board) {
+    use auris::device::{distance::v1::DistanceSensor, temperature::v1::TemperatureSensor};
+
+    fn show(mut room: impl TemperatureSensor, mut door: impl DistanceSensor) {
+        match wait(room.measure_temperature()) {
+            Ok(found) => println!(
+                "{} thousandths of a degree, {:?}",
+                found.value.millicelsius, found.quality
+            ),
+            Err(error) => println!("no temperature: {error:?}"),
+        }
+        match wait(door.measure_distance()) {
+            Ok(found) => println!("{} mm", found.value.millimeters),
+            Err(error) => println!("no distance: {error:?}"),
+        }
+    }
+
+    show(board.room.in_thread(&cx), board.distance.in_thread(&cx));
+}

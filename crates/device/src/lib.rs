@@ -22,10 +22,14 @@ use embedded_hal::{digital, i2c, pwm, spi};
 
 #[cfg(any(test, feature = "simulated"))]
 pub mod check;
+pub mod climate;
+pub mod distance;
+pub mod humidity;
 pub mod light;
 pub mod light_sensor;
 #[cfg(any(test, feature = "simulated"))]
 pub mod simulated;
+pub mod temperature;
 #[cfg(test)]
 mod tests;
 

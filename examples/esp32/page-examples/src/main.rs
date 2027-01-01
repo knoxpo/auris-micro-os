@@ -37,6 +37,7 @@ fn pages(cx: ThreadCx) -> ! {
     println!("{:?}", device_classes::pin(&cx, &mut board));
     println!("{:?}", device_classes::pwm(&cx, &mut board));
     println!("{:?}", device_classes::part(&cx, &mut board));
+    device_classes::sensors(&cx, &mut board);
     auris::run_tasks(&cx, |spawner| {
         spawner.spawn(device_classes::blink(board.lamp).unwrap())
     })

@@ -365,6 +365,10 @@ export function checkCoverage(known: Known[], texts: string) {
     'lib.rs': 'device',
     'light/v1.rs': 'light::v1',
     'light_sensor/v1.rs': 'light_sensor::v1',
+    'temperature/v1.rs': 'temperature::v1',
+    'humidity/v1.rs': 'humidity::v1',
+    'climate/v1.rs': 'climate::v1',
+    'distance/v1.rs': 'distance::v1',
     'simulated.rs': 'simulated',
     'check.rs': 'check',
   };

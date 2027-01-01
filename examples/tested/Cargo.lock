@@ -59,6 +59,7 @@ dependencies = [
 name = "auris-ds18b20"
 version = "0.1.0-preview.2"
 dependencies = [
+ "auris-device",
  "auris-one-wire",
  "embedded-hal",
 ]
@@ -177,6 +178,7 @@ dependencies = [
 name = "auris-vl53l0x"
 version = "0.1.0-preview.2"
 dependencies = [
+ "auris-device",
  "embedded-hal",
 ]
 

@@ -10,9 +10,13 @@
 //! They call the driver with [`wait`], so one that waits for something else than its bus and its clock
 //! fails too.
 use crate::{
-    Error, Quality,
+    Error, Quality, Reading, Time,
+    climate::v1::ClimateSensor,
+    distance::v1::{Distance, DistanceSensor},
+    humidity::v1::{Humidity, HumidityLimits, HumiditySensor},
     light::v1::{Brightness, Color, Dim, Light, LightValue, Lights, Rgb},
     light_sensor::v1::{ContinuousLight, Illuminance, LightSensor},
+    temperature::v1::{Temperature, TemperatureLimits, TemperatureSensor},
     wait,
 };
 
@@ -137,6 +141,252 @@ pub fn continuous_light<S: LightSensor + ContinuousLight>(
     fails(wait(sensor.measure_light()), "measure_light");
     broken(&mut sensor, false);
     not_started(&mut sensor, "after a measure_light that failed");
+}
+
+/// What holds for each sensor that measures once: a value is right and new, its time is later than the one
+/// before, and it works again after an error. `judge` looks at a value, knows the real one, and gives its time.
+fn measures<S, T: Copy, F>(
+    what: &str,
+    sensor: &mut S,
+    mut broken: impl FnMut(&mut S, bool),
+    mut set: impl FnMut(&mut S, T),
+    mut measure: impl FnMut(&mut S) -> Result<F, Error>,
+    judge: impl Fn(F, T) -> Time,
+    real: &[T],
+) {
+    let mut last = None;
+    for &real in real {
+        set(sensor, real);
+        let at = judge(works(measure(sensor), what), real);
+        assert!(last < Some(at), "each value has a later time");
+        last = Some(at);
+    }
+    broken(sensor, true);
+    // What is real changes while the part fails, so a value from before would show.
+    set(sensor, real[0]);
+    fails(measure(sensor), what);
+    fails(measure(sensor), what);
+    broken(sensor, false);
+    let at = judge(works(measure(sensor), what), real[0]);
+    assert!(last < Some(at), "a value after an error has a later time");
+}
+
+/// A value may be this far off, or a step if that is more.
+fn near(found: i64, real: i64, off: u32, step: u32) {
+    assert!(
+        found.abs_diff(real) <= off.max(step).into(),
+        "with {real} it says {found}, so the value is wrong or old"
+    );
+}
+
+const fn celsius(millicelsius: i64) -> Temperature {
+    Temperature {
+        millicelsius: millicelsius as i32,
+    }
+}
+
+const fn percent(millipercent: u32) -> Humidity {
+    Humidity { millipercent }
+}
+
+/// Inside the range, both ends, and below 0 if the part can measure that.
+fn temperatures(limits: TemperatureLimits) -> [Temperature; 6] {
+    let (least, most) = (
+        i64::from(limits.least.millicelsius),
+        i64::from(limits.most.millicelsius),
+    );
+    assert!(
+        limits.step_millicelsius > 0 && least < most && limits.usual_ms > 0,
+        "the limits make no sense: {limits:?}"
+    );
+    let quarter = (most - least) / 4;
+    let cold = if least < 0 {
+        least / 2
+    } else {
+        least + quarter
+    };
+    [
+        celsius(most - quarter),
+        celsius(cold),
+        limits.most,
+        celsius(least + 2 * quarter),
+        limits.least,
+        celsius(least + 3 * quarter / 2),
+    ]
+}
+
+/// Within a degree.
+fn as_warm(found: Reading<Temperature>, real: Temperature, limits: TemperatureLimits) -> Time {
+    let (value, real_value) = (found.value.millicelsius, real.millicelsius);
+    near(
+        value.into(),
+        real_value.into(),
+        1000,
+        limits.step_millicelsius,
+    );
+    let expected = if real <= limits.least {
+        Quality::AtMost
+    } else if real >= limits.most {
+        Quality::AtLeast
+    } else {
+        Quality::Good
+    };
+    assert_eq!(found.quality, expected, "the quality with {real:?}");
+    found.at
+}
+
+/// Inside the range and both ends.
+fn humidities(limits: HumidityLimits) -> [Humidity; 6] {
+    let (least, most) = (limits.least.millipercent, limits.most.millipercent);
+    assert!(
+        limits.step_millipercent > 0 && least < most && most <= 100_000 && limits.usual_ms > 0,
+        "the limits make no sense: {limits:?}"
+    );
+    let quarter = (most - least) / 4;
+    [
+        percent(least + quarter),
+        percent(most - quarter),
+        limits.least,
+        percent(least + 2 * quarter),
+        limits.most,
+        percent(least + quarter / 2),
+    ]
+}
+
+/// Within 3 %.
+fn as_humid(found: Reading<Humidity>, real: Humidity, limits: HumidityLimits) -> Time {
+    let (value, real_value) = (found.value.millipercent, real.millipercent);
+    near(
+        value.into(),
+        real_value.into(),
+        3000,
+        limits.step_millipercent,
+    );
+    assert_eq!(found.quality, Quality::Good, "the quality with {real:?}");
+    found.at
+}
+
+/// For `sensor.temperature.v1`. `warm` says how warm the pretended part is from now on. That is always inside
+/// the limits that the driver gives.
+pub fn temperature_sensor<S: TemperatureSensor>(
+    mut new: impl FnMut() -> S,
+    broken: impl FnMut(&mut S, bool),
+    warm: impl FnMut(&mut S, Temperature),
+) {
+    let mut sensor = new();
+    let limits = sensor.temperature_limits();
+    measures(
+        "measure_temperature",
+        &mut sensor,
+        broken,
+        warm,
+        |sensor| wait(sensor.measure_temperature()),
+        |found, real| as_warm(found, real, limits),
+        &temperatures(limits),
+    );
+    let after = sensor.temperature_limits();
+    assert_eq!(limits, after, "the limits stay the same");
+}
+
+/// For `sensor.humidity.v1`. `humid` says how humid it is at the pretended part from now on. That is always
+/// inside the limits that the driver gives.
+pub fn humidity_sensor<S: HumiditySensor>(
+    mut new: impl FnMut() -> S,
+    broken: impl FnMut(&mut S, bool),
+    humid: impl FnMut(&mut S, Humidity),
+) {
+    let mut sensor = new();
+    let limits = sensor.humidity_limits();
+    measures(
+        "measure_humidity",
+        &mut sensor,
+        broken,
+        humid,
+        |sensor| wait(sensor.measure_humidity()),
+        |found, real| as_humid(found, real, limits),
+        &humidities(limits),
+    );
+    let after = sensor.humidity_limits();
+    assert_eq!(limits, after, "the limits stay the same");
+}
+
+/// For `sensor.climate.v1`. `climate` says how warm and how humid it is at the pretended part from now on.
+/// That is always inside the limits that the driver gives.
+pub fn climate_sensor<S: ClimateSensor>(
+    mut new: impl FnMut() -> S,
+    broken: impl FnMut(&mut S, bool),
+    mut climate: impl FnMut(&mut S, Temperature, Humidity),
+) {
+    let mut sensor = new();
+    let limits = sensor.climate_limits();
+    assert!(limits.usual_ms > 0, "the limits make no sense: {limits:?}");
+    let (warm, humid) = (
+        temperatures(limits.temperature),
+        humidities(limits.humidity),
+    );
+    // Both change each time, so a value of the measurement before shows.
+    let real: [_; 6] = core::array::from_fn(|i| (warm[i], humid[i]));
+    measures(
+        "measure_climate",
+        &mut sensor,
+        broken,
+        |sensor, (warm, humid)| climate(sensor, warm, humid),
+        |sensor| wait(sensor.measure_climate()),
+        |found, (warm, humid)| {
+            let at = as_warm(found.temperature, warm, limits.temperature);
+            let other = as_humid(found.humidity, humid, limits.humidity);
+            assert_eq!(at, other, "both values are of the same moment");
+            at
+        },
+        &real,
+    );
+    let after = sensor.climate_limits();
+    assert_eq!(limits, after, "the limits stay the same");
+}
+
+/// For `sensor.distance.v1`. `distance` says how far away something is from the pretended part from now on,
+/// or that nothing is there. It is always inside the limits that the driver gives.
+pub fn distance_sensor<S: DistanceSensor>(
+    mut new: impl FnMut() -> S,
+    broken: impl FnMut(&mut S, bool),
+    mut distance: impl FnMut(&mut S, Option<Distance>),
+) {
+    let mut sensor = new();
+    let limits = sensor.distance_limits();
+    let (least, most) = (limits.least.millimeters, limits.most.millimeters);
+    assert!(
+        limits.step_millimeters > 0 && least < most && limits.usual_ms > 0,
+        "the limits make no sense: {limits:?}"
+    );
+    distance(&mut sensor, None);
+    let found = wait(sensor.measure_distance());
+    assert!(
+        matches!(found, Err(Error::NoValue(_))),
+        "with nothing there it has to be NoValue, and is {found:?}"
+    );
+    let quarter = (most - least) / 4;
+    measures(
+        "measure_distance",
+        &mut sensor,
+        broken,
+        |sensor, real| distance(sensor, Some(real)),
+        |sensor| wait(sensor.measure_distance()),
+        |found, real| {
+            let (value, real) = (found.value.millimeters, real.millimeters);
+            near(
+                value.into(),
+                real.into(),
+                real / 10,
+                limits.step_millimeters,
+            );
+            assert_eq!(found.quality, Quality::Good, "the quality with {real} mm");
+            found.at
+        },
+        &[least + quarter, most - quarter, least + 2 * quarter]
+            .map(|millimeters| Distance { millimeters }),
+    );
+    let after = sensor.distance_limits();
+    assert_eq!(limits, after, "the limits stay the same");
 }
 
 /// For `light.v1`. `output` is any number that is larger if more light comes out, and 0 if it is dark.

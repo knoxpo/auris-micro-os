@@ -222,6 +222,8 @@
                 "drivers/reference/device-classes/index",
                 "drivers/reference/device-classes/light",
                 "drivers/reference/device-classes/light-sensor",
+                "drivers/reference/device-classes/climate",
+                "drivers/reference/device-classes/distance",
                 "drivers/reference/device-classes/for-drivers"
               ]
             },

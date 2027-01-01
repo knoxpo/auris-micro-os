@@ -35,6 +35,13 @@ pub const CLASSES: Classes = Classes {
             "sensor.light.continuous.v1",
             "light_sensor::v1::ContinuousLight",
         ),
+        (
+            "sensor.temperature.v1",
+            "temperature::v1::TemperatureSensor",
+        ),
+        ("sensor.humidity.v1", "humidity::v1::HumiditySensor"),
+        ("sensor.climate.v1", "climate::v1::ClimateSensor"),
+        ("sensor.distance.v1", "distance::v1::DistanceSensor"),
     ],
     bridges: &[
         Bridge {
