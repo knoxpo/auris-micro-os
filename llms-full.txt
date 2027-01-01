@@ -3,7 +3,7 @@
 > A small real-time operating system in Rust for microcontrollers: a kernel with threads and priorities, drivers, a command line tool, and updates with a way back.
 
 - It runs on one chip today, the ESP32. The documentation is exact about it.
-- The first preview is not out yet, so the install lines do not work today.
+- The newest release is 0.1.0-preview.2.
 - "Planned" and "tested" do not mean that a program can use something. [Where the project stands](https://auris.knoxpo.com/docs/status.md) says what is finished.
 - The code is at https://github.com/knoxpo/auris-micro-os, under the Mozilla Public License 2.0. The examples are under MIT or Apache-2.0.
 - This file holds every page of the documentation. The list of them is https://auris.knoxpo.com/llms.txt
@@ -53,7 +53,7 @@ None of that is the product, and every product needs it. If each team builds it 
 
 ## When it is not for you yet
 
-There is no normal release, only previews, and [the first one](https://auris.knoxpo.com/docs/installation.md) is not out yet. If you need Bluetooth in your own program, Wi-Fi, updates by radio or another chip today, Auris does not have it yet. An iPhone has paired with [an example](https://auris.knoxpo.com/docs/connect/first-connection.md), but the `auris` package has no Bluetooth. [Where the project stands](https://auris.knoxpo.com/docs/status.md) keeps the list, and [the comparison](https://auris.knoxpo.com/compare/) shows Auris beside Ariel OS, FreeRTOS, ESP-IDF, Zephyr and others.
+There is no normal release, only [previews](https://auris.knoxpo.com/docs/installation.md). If you need Bluetooth in your own program, Wi-Fi, updates by radio or another chip today, Auris does not have it yet. An iPhone has paired with [an example](https://auris.knoxpo.com/docs/connect/first-connection.md), but the `auris` package has no Bluetooth. [Where the project stands](https://auris.knoxpo.com/docs/status.md) keeps the list, and [the comparison](https://auris.knoxpo.com/compare/) shows Auris beside Ariel OS, FreeRTOS, ESP-IDF, Zephyr and others.
 
 ## What it has today
 
@@ -95,7 +95,7 @@ Source: https://auris.knoxpo.com/docs/installation
 
 You need no copy of the repository. One line installs the `auris` command, and the command gets everything else.
 
-**The first preview is not out yet, so the lines of step 1 do not work today.** They will when it is on the [releases page](https://github.com/knoxpo/auris-micro-os/releases). Until then, [build the command yourself](https://auris.knoxpo.com/docs/contributing/setup.md).
+It is a preview. The [releases page](https://github.com/knoxpo/auris-micro-os/releases) shows every version.
 
 ## 1. Install the command
 
@@ -16877,7 +16877,7 @@ Nothing yet.
 
 ## 0.1.0-preview.2
 
-Not released yet, unless it is on the [releases page](https://github.com/knoxpo/auris-micro-os/releases). The commands below work once it is there.
+Released 1 January 2027.
 
 ### Install
 
@@ -16992,7 +16992,7 @@ Then `auris setup` gets the compiler for the ESP32, and `auris new` creates a pr
 
 ### Known limits
 
-- This is the first version that is released. What is listed at [0.1.0-preview.1](https://auris.knoxpo.com/docs/changelog.md), which never came out, is part of it too.
+- What is listed at [0.1.0-preview.1](https://auris.knoxpo.com/docs/changelog.md) is part of this version too.
 - Your own project cannot use Bluetooth yet. The `auris` package has none.
 - There is no Wi-Fi, and no update by radio.
 - Only one board has been used: an ESP32 DevKit V1 with chip revision 3.1, connected to a Mac.
@@ -17003,7 +17003,9 @@ Then `auris setup` gets the compiler for the ESP32, and `auris new` creates a pr
 
 ## 0.1.0-preview.1
 
-Never released.
+Released 1 January 2027.
+
+It was built on 28 December 2026, and is not on npm. Take the newest version instead.
 
 The first preview of Auris Micro OS, a small real-time operating system in Rust for the ESP32. Names, commands and file formats may change in the next version, without a way to convert a project. The [roadmap](https://github.com/knoxpo/auris-micro-os/blob/main/docs/roadmap.md) says how each part was tested.
 

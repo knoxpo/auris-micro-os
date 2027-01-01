@@ -3,7 +3,7 @@
 > A small real-time operating system in Rust for microcontrollers: a kernel with threads and priorities, drivers, a command line tool, and updates with a way back.
 
 - It runs on one chip today, the ESP32. The documentation is exact about it.
-- The first preview is not out yet, so the install lines do not work today.
+- The newest release is 0.1.0-preview.2.
 - "Planned" and "tested" do not mean that a program can use something. [Where the project stands](https://auris.knoxpo.com/docs/status.md) says what is finished.
 - The code is at https://github.com/knoxpo/auris-micro-os, under the Mozilla Public License 2.0. The examples are under MIT or Apache-2.0.
 - All pages below in one file: https://auris.knoxpo.com/llms-full.txt
@@ -194,7 +194,7 @@ They need a browser with JavaScript.
 - [Auris Packages: build on what is already there](https://auris.knoxpo.com/packages): Drivers, libraries and app parts that a project will be able to add. How packages work, what is there today, and what is still to come.
 - [Auris Marketplace: coming soon](https://auris.knoxpo.com/marketplace): One place to find packages for Auris, and to bring them to your devices. Coming soon.
 - [How Auris compares: Ariel OS, Embassy, FreeRTOS, ESP-IDF, Zephyr and Arduino](https://auris.knoxpo.com/compare): Auris Micro OS beside other systems for small devices: the kernels, the hardware, radio, updates and tools, and when to take which.
-- [Install Auris: the command for macOS, Linux and Windows](https://auris.knoxpo.com/install): How to get the auris command with one line, on macOS, Linux and Windows. The first preview is not out yet.
+- [Install Auris: the command for macOS, Linux and Windows](https://auris.knoxpo.com/install): How to get the auris command with one line, on macOS, Linux and Windows.
 
 ## Optional
 

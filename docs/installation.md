@@ -2,7 +2,7 @@
 
 You need no copy of the repository. One line installs the `auris` command, and the command gets everything else.
 
-**The first preview is not out yet, so the lines of step 1 do not work today.** They will when it is on the [releases page](https://github.com/knoxpo/auris-micro-os/releases). Until then, [build the command yourself](/docs/contributing/setup.md).
+It is a preview. The [releases page](https://github.com/knoxpo/auris-micro-os/releases) shows every version.
 
 ## 1. Install the command
 
