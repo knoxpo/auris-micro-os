@@ -4,7 +4,7 @@ Status: agreed on 28 December 2026, with [the recommended answers](#decided-on-2
 **[Steps 1 to 4](#built-so-far) are done. They work in the emulator, and in Micro [on the ESP32](../benchmarks/shell-joined-esp32.txt).** So a
 program can have all commands of the groups Look and Control, with `auris shell` and at the plain prompt. It can also
 have [commands of its own, and several apps](#step-3-as-built). [No release has an open shell](#step-4-as-built), and
-a signed one runs only what the owner of a key has signed. [Step 6, settings](#step-6-as-built), works in the emulator.
+a signed one runs only what the owner of a key has signed. [Step 6, settings](#step-6-as-built), works in the emulator, and partly on the ESP32.
 Nothing else of this page exists yet: no pins and no files.
 
 **No outside expert has reviewed the shell, and that includes [signing in](#signing-in).**
@@ -579,7 +579,8 @@ Settings and files will be counted by themselves, without the store and the file
   update change one store. Each value is the old or the new one, and no byte of the pairing keys changes.
 - **Tested in the emulator:** `scripts/shell_test.sh emulator settings`. It passes in Micro, in
   Lite with 1 MB and in Nano. The shell used at most 4,464 of 8,192 bytes of stack, and beside updates 8,016 of 16,384.
-- **Not yet:** the ESP32.
+- **On the ESP32,** in Micro: a program without updates passed. Beside updates, the commands passed, but the update had no
+  room for its security epoch, probably because of what another test had left in flash. That run has to be repeated.
 
 In the emulator, all four steps work in Micro, both sizes of Lite, and Nano. Nano has no updates over the cable, but
 the shell does not need them.
