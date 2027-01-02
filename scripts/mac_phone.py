@@ -53,6 +53,8 @@ class Device:
         self.planned, self.crash = [ROM, BANNER], None
         # How many connections are open. None if there was none since the last order to look.
         self.open = None
+        # How many have ended that nobody has asked for yet.
+        self.ended = 0
 
     def move(self, data):
         for line in self.lines.put(data):
@@ -64,6 +66,7 @@ class Device:
                 self.open = (self.open or 0) + 1
             elif re.search(LEFT, line) and self.open:
                 self.open -= 1
+                self.ended += 1
 
     def wrong(self, line):
         """Why this line may not come, or None."""
@@ -137,9 +140,12 @@ def hold(device):
 def left(device, others=0):
     # An older connection may have ended long ago, for example if the first try to connect failed.
     end = time.monotonic() + LEFT_SECONDS
-    while (device.open is None or device.open > others) and not device.crash and time.monotonic() < end:
+    # With another phone that has left before, a free place alone does not say that this one is gone too.
+    gone = lambda: device.open is not None and device.open <= others and (not others or device.ended)
+    while not gone() and not device.crash and time.monotonic() < end:
         device.wait(LEFT, end - time.monotonic())
-    if device.open is not None and device.open <= others:
+    if gone():
+        device.ended = max(0, device.ended - 1) if others else 0
         # The other phone may have left too, and still ask for that.
         if not others:
             device.open = None

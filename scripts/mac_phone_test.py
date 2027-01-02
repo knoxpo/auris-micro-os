@@ -185,6 +185,8 @@ code, answers, _ = with_board(["@press", "@left 1", "@left 1"], press="connected
 check((code, answers) == (0, ["done"] * 3), "with two phones, each hears that the device has noticed its end")
 _, answers, _ = with_board(["@press", "@left 1"], press="connected\nconnected")
 check(answers == ["done", gone], "and not before one of them is gone")
+_, answers, _ = with_board(["@press", "@left 1", "@left 1"], press=f"connected\nconnected\n{ENDED}")
+check(answers == ["done", "done", gone], "the end of one phone does not count as the end of the other one too")
 for order in "@what", "@left 2", "@press x", "@press 1 2", "@hold 3", "@press ":
     _, answers, _ = with_board([order])
     check(answers == [f"failed no such order: {order}"], f"the order {order!r} is refused")
