@@ -1,0 +1,9 @@
+[package]
+name = "auris-names"
+description = "One tree of names for what a device has and does, only to look at"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = ["crates-io"]

@@ -18,7 +18,7 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 | M4 Auris OTA core | 9 of 13 | The flash driver, the supervisor, the update, the settings store, diagnostics, the tests of power cuts, and recovery with U-04 are done. The signature check, and O0 to O2 with O5 are partly done. All of it is in `main`. Signed updates over the cable work on the ESP32, also after 13 real power cuts. Signed start works on the ESP32, and secure boot needs a second board |
 | M5 Packages and power | 10 of 19 | `auris build` checks what a package says about itself, and drivers can be in C, which works on the ESP32. A shell on the device works on the ESP32, also in a release, where each command is signed. Pins, settings and files are still missing there. The power service is partly done. UART, SPI, PWM, pulse capture and 1-Wire are done. They pass their tests on the ESP32, alone and all at once, with I2C beside them, but no real device was ever connected. Deep sleep, light sleep, schedules and the time of day work on the ESP32. A press of the BOOT button woke it from light sleep, tried once. Nobody has measured the current there |
 | M6 to M10 | none | Not started |
-| AR Application runtime | none | The names of resources are agreed, and their tree, AR-14 to AR-17, comes first. The rest comes after M7 and before v0.1 |
+| AR Application runtime | 1 of 17 | The tree of names, AR-14 to AR-17, comes first. Its package is done, and shows nothing of a device yet. The rest comes after M7 and before v0.1 |
 | MP Micro Plus and Edge, AE Application ecosystem | none | Not started. After v0.1 |
 | Nano and Lite | 5 of 6 | Both run on the ESP32, with settings in both, and signed updates over the cable in Lite. The decision about a preview is open |
 
@@ -442,7 +442,7 @@ AR-14 to AR-17 do not wait for M7. They are one tree of [names](names.md) for wh
 too. Agreed on 2 January 2027, in the [proposal](../proposals/resources-and-system.md). AR-15 to AR-17 need the files and the
 pins of M5, so they reach `main` after those.
 
-- [ ] **AR-14** The tree of names, as a package that only reads
+- [x] **AR-14** The tree of names, as a package that only reads: `crates/names`, with tests on the computer. No program uses it yet, and `hello` is the same to the byte
 - [ ] **AR-15** The system, the threads and the files in the tree, with commands in the shell
 - [ ] **AR-16** The devices of the board file in the tree
 - [ ] **AR-17** Move through the tree in `auris shell`, with `cd` and `pwd`
