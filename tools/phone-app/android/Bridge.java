@@ -4,7 +4,7 @@
 package dev.auris.test.phone;
 
 import android.annotation.SuppressLint;
-import android.app.Activity;
+import android.app.*;
 import android.bluetooth.*;
 import android.bluetooth.le.*;
 import android.content.*;
@@ -48,6 +48,35 @@ public final class Bridge extends Activity {
   int room;
   TextView text;
 
+  /** Android may stop an app in the background. With this and its notification, it does not. */
+  public static final class Keep extends Service {
+    @Override public int onStartCommand(Intent intent, int flags, int id) {
+      NotificationChannel channel = new NotificationChannel("keep", "Test runs", NotificationManager.IMPORTANCE_LOW);
+      getSystemService(NotificationManager.class).createNotificationChannel(channel);
+      startForeground(1, new Notification.Builder(this, "keep").setContentTitle("Auris phone test")
+          .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth).build());
+      return START_NOT_STICKY;
+    }
+
+    @Override public IBinder onBind(Intent intent) { return null; }
+  }
+
+  // scripts/two_phones.py reads these two.
+  @Override protected void onStart() {
+    super.onStart();
+    say("note app: it is in front");
+  }
+
+  @Override protected void onStop() {
+    super.onStop();
+    say("note app: it is in the background");
+  }
+
+  @Override protected void onDestroy() {
+    super.onDestroy();
+    stopService(new Intent(this, Keep.class));
+  }
+
   @Override protected void onCreate(Bundle saved) {
     super.onCreate(saved);
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -57,10 +86,11 @@ public final class Bridge extends Activity {
     show("waiting for the Mac");
     registerReceiver(power, new IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED));
     registerReceiver(bonds, new IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED));
+    startForegroundService(new Intent(this, Keep.class));
     new Thread(this::listen).start();
   }
 
-  void show(String what) { text.setText("Auris phone test\nFor a test board only. Keep this app open.\n\n" + what); }
+  void show(String what) { text.setText("Auris phone test\nFor a test board only.\n\n" + what); }
 
   // The Mac
 

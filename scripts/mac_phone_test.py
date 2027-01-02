@@ -247,18 +247,23 @@ check(fails(run([sys.executable, "-I", "-c", "raise SystemExit(3)"]), "ended wit
 DONE = "phone test done over the radio, all passed"
 def two(user, owner):
     user, owner = ([sys.executable, "-I", "-c", textwrap.dedent(program)] for program in (user, owner))
-    return run([sys.executable, "-I", "scripts/two_phones.py", *user, "--", *owner])
-LEAVES = f"print('@left', flush=True); assert input() == 'done'; print({DONE!r})"
+    return run([sys.executable, "-I", "scripts/two_phones.py", "true", "--", *user, "--", "true", "--", *owner])
+BESIDE = "print('Two phones at once'); print('ok   connected'); "
+BEHIND = BESIDE + "print('app: it is in the background', flush=True); "
+LEAVES = BEHIND + f"print('@left', flush=True); assert input() == 'done'; print({DONE!r})"
 JOINS = "print('@press', flush=True); assert input() == 'done'; print('joined', flush=True); "
 asked = []
 mac_phone.ORDERS["@left"], left_one = lambda device: asked.append(0), mac_phone.left
 mac_phone.left = lambda device, others: asked.append(others)
-code, board = two(JOINS + LEAVES + "; " + LEAVES, LEAVES)
+code, board = two(JOINS + "print('@left', flush=True); assert input() == 'done'; " + LEAVES, LEAVES)
 said = board.said.splitlines()
-check(code == 0 and sorted(asked) == [0, 1, 1] and said[-1] == "phone test done with two phones at once, all passed", f"two programs for two phones run at the same time: {asked}")
+check(code == 0 and sorted(asked) == [0, 1, 1] and said[-1] == "phone test done with two phones at once and both apps in the background, all passed", f"two programs for two phones run at the same time: {asked}")
 check("Android | joined" in said and f"iPhone | {DONE}" in said, "each line says which phone it is from")
-check(fails(two(JOINS + LEAVES, "print('FAIL no')"), "iPhone: its test did not pass"), "one that does not pass is a failure")
-code, board = two("print('FAIL no')", LEAVES)
+check(fails(two(JOINS + LEAVES, BEHIND + "print('FAIL no')"), "iPhone: its test did not pass"), "one that does not pass is a failure")
+for why, places in [("never was there", BESIDE), ("came back to the front", BEHIND + "print('app: it is in front'); ")]:
+    found = two(JOINS + LEAVES, places + f"print({DONE!r})")
+    check(fails(found, "iPhone: its app was not in the background until the end"), f"an app that {why} is a failure")
+code, board = two(BEHIND + "print('FAIL no')", LEAVES)
 check(fails((code, board), "Android: its test did not pass") and "iPhone" not in board.said, "if the first one does not join, the second one does not start")
 mac_phone.left, mac_phone.ORDERS["@left"] = left_one, left_order
 

@@ -10,7 +10,7 @@ struct TestApp: App {
     WindowGroup {
       VStack(alignment: .leading) {
         Text("Auris phone test").font(.headline)
-        Text("For a test board only. Keep this app open, and stay near the board.").font(.footnote)
+        Text("For a test board only. Stay near the board.").font(.footnote)
         if test.isRunning {
           if let order = test.asked {
             HStack {
@@ -47,6 +47,7 @@ final class Test: ObservableObject {
   @Published var isRunning = false
   private var bridge: Bridge?
   private var hasStarted = false
+  private var awake = UIBackgroundTaskIdentifier.invalid
 
   func start() {
     if hasStarted { return }
@@ -66,18 +67,29 @@ final class Test: ObservableObject {
           DispatchQueue.main.async { test.answer(isDone ? "done" : "failed the Mac says why") }
         }, name, nil, .deliverImmediately)
     }
-    // iOS gives an app in the background no answers over Bluetooth, and that looks like a silent board.
-    for (name, text) in [
-      (UIApplication.didEnterBackgroundNotification, "in the background, so it hears nothing"),
-      (UIApplication.didBecomeActiveNotification, "in front"),
+    // scripts/two_phones.py reads these. In the background, iOS wakes the app for each message of the board.
+    for (name, text, isBehind) in [
+      (UIApplication.didEnterBackgroundNotification, "in the background", true),
+      (UIApplication.didBecomeActiveNotification, "in front", false),
     ] {
-      NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+      NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) {
+        [weak self] _ in
+        self?.bridge?.isBehind = isBehind
         puts("     app: it is \(text)")
         fflush(stdout)
       }
     }
     let arguments = CommandLine.arguments.dropFirst().compactMap { UInt32($0) }
     if arguments.count == 2 { run(Int32(arguments[0]), arguments[1], thenExit: true) }
+  }
+
+  /// Asks iOS for time until the next connection. It gives an app in the background about half a minute.
+  private func stayAwake(_ stays: Bool) {
+    if awake != .invalid { UIApplication.shared.endBackgroundTask(awake) }
+    awake = .invalid
+    if stays {
+      awake = UIApplication.shared.beginBackgroundTask { [weak self] in self?.stayAwake(false) }
+    }
   }
 
   func answer(_ line: String) {
@@ -103,6 +115,7 @@ final class Test: ObservableObject {
     }
     bridge.keep = { Keys.keep($0) }
     bridge.kept = { Keys.kept() }
+    bridge.alone = { [weak self] in self?.stayAwake($0) }
     self.bridge = bridge
     bridge.start()
     let thread = Thread {

@@ -31,6 +31,12 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
   var asks: ((String) -> Void)?
   var keep: (([UInt8]) -> OSStatus)?
   var kept: (() -> (OSStatus, [UInt8]))?
+  /// Called with true when a connection has ended, and with false when there is one. Without one, nothing keeps an app in
+  /// the background awake.
+  var alone: ((Bool) -> Void)?
+  /// The app is in the background. A search is slow there, so it connects to the last device without one.
+  var isBehind = false
+  var last: CBPeripheral?
 
   init(from input: FileHandle = .standardInput, to output: FileHandle = .standardOutput) {
     (self.input, self.output) = (input, output)
@@ -77,7 +83,9 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     switch (order, state) {
     case (.connect, .idle):
       state = .looking
-      if let near = central.retrieveConnectedPeripherals(withServices: [service]).first {
+      if let near = central.retrieveConnectedPeripherals(withServices: [service]).first
+        ?? (isBehind ? last : nil)
+      {
         join(near)
         return
       }
@@ -127,6 +135,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     requests = nil
     writes = false
     state = .idle
+    alone?(true)
   }
 
   // MARK: the device
@@ -134,6 +143,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
   func join(_ found: CBPeripheral) {
     state = .joining
     device = found
+    last = found
     found.delegate = self
     central.connect(found)
     // The device itself waits 30 seconds for the encryption.
@@ -242,6 +252,7 @@ final class Bridge: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
     step += 1
     state = .connected
+    alone?(false)
     say("connected \(min(longestFrame, max(20, found.maximumWriteValueLength(for: .withoutResponse))))")
   }
 

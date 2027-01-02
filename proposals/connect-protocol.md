@@ -775,7 +775,7 @@ Another 200 [without a reset](../benchmarks/connect-iphone-37b3d6fb.txt) left th
 somebody carried the iPhone away until the connection timed out, and it came back with its key and the state.
 
 **C-01 is reached**, in three runs together and not in one where all four ways take turns. Over the radio, five kinds of requests without a proof
-were tried. All others were refused on a computer. An app in the background gets no answers from iOS.
+were tried. All others were refused on a computer. iOS gives an app in the background answers only if it asks for that with `bluetooth-central` in its settings. Without it, the app misses sealed messages and has to connect again.
 [An Android phone](../docs/android-as-phone.md) also passed 200 breaks, with the phone side of the protocol on a Mac.
 
 ## Examples in bytes

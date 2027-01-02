@@ -14,7 +14,7 @@ A small test app on an Android phone talks over Bluetooth with a real ESP32 that
 
 ## The steps
 
-Keep the phone unlocked and beside the board. Nobody has to touch it: the script presses "Pair" in the question of Android about `Lamp`, and nothing else.
+The app shows a notification while it runs, so that Android does not stop it in the background. Keep the phone unlocked and beside the board. Nobody has to touch it: the script presses "Pair" in the question of Android about `Lamp`, and nothing else.
 
 ```sh
 scripts/android_phone.sh install

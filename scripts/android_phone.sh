@@ -10,6 +10,7 @@
 #   android_phone.sh absent     joins as a user too, and comes back after flight mode and after a restart of the phone.
 #                               TURNS FLIGHT MODE ON AND OFF, AND RESTARTS THE PHONE. Its owner has to unlock it then
 #   android_phone.sh restart    restarts the phone, and waits until it is unlocked. `auris-phone` starts this
+#   android_phone.sh hide       shows the home screen, so that the app is in the background
 #   android_phone.sh bridge     connects its input and output with the app. `auris-phone` starts this
 # ANDROID_HOME has platform-tools, build-tools and platforms. JAVA_HOME has a JDK of version 17 or newer.
 set -euo pipefail
@@ -70,6 +71,10 @@ case ${1:-} in
       sleep 2
     done
     fail "nobody has unlocked the phone"
+    ;;
+  hide)
+    phone
+    "$adb" shell input keyevent KEYCODE_HOME </dev/null
     ;;
   bridge)
     phone
@@ -139,5 +144,5 @@ while data:
     HOST=mac_phone.py exec "${play[@]}" "$PWD/target/host/debug/auris-phone" "${which[@]}" \
       "$PWD/scripts/android_phone.sh" bridge
     ;;
-  *) fail "usage: android_phone.sh install|pair|breaks <number>|codes|user|absent|restart|bridge" ;;
+  *) fail "usage: android_phone.sh install|pair|breaks <number>|codes|user|absent|restart|hide|bridge" ;;
 esac

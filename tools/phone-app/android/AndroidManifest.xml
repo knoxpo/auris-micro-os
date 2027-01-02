@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A test app, and no app for a product. It asks for Bluetooth and for nothing else, and has no access to the internet. -->
+<!-- A test app, and no app for a product. It asks for Bluetooth, also in the background, and for nothing else. It has no access to the internet. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.auris.test.phone"
   android:versionCode="1" android:versionName="1">
   <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="36" />
   <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
   <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
   <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
   <application android:label="Auris Test" android:allowBackup="false">
     <activity android:name=".Bridge" android:exported="true" android:launchMode="singleTask"
       android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode">
@@ -14,5 +16,6 @@
         <category android:name="android.intent.category.LAUNCHER" />
       </intent-filter>
     </activity>
+    <service android:name=".Bridge$Keep" android:exported="false" android:foregroundServiceType="connectedDevice" />
   </application>
 </manifest>

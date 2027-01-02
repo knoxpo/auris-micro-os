@@ -14,7 +14,7 @@
 #   iphone_test.sh away [5]     the same, but each time the person carries the iPhone out of reach and back
 #   iphone_test.sh flight [1]   the same with flight mode. The iPhone has to be ON A CABLE, or the Mac loses it too
 #   iphone_test.sh both [600]   an Android phone on a cable joins as a user, and both are connected for so many seconds and
-#                               take turns with the light. First writes the program again, and REMOVES all phones on the
+#                               take turns with the light, with both apps in the background. First writes the program again, and REMOVES all phones on the
 #                               board except the iPhone, which has to be the owner
 # docs/iphone-as-phone.md has the steps for the person. PORT chooses the board if there are several.
 # TEAM is the ID of the Apple team. It is kept in target/ios/team, so it is needed only once.
@@ -68,7 +68,9 @@ case ${1:-} in
     cargo build --locked -p auris-phone --target-dir target/host
     HOST=mac_phone.py scripts/run.sh connect 300 /usr/bin/python3 -I scripts/iphone_app.py "$phone" 10 0
     HOST=mac_phone.py exec scripts/listen.sh $((seconds + 600)) /usr/bin/python3 -I scripts/two_phones.py \
+      "$PWD/scripts/android_phone.sh" hide -- \
       "$PWD/target/host/debug/auris-phone" --android --together "$seconds" "$PWD/scripts/android_phone.sh" bridge -- \
+      xcrun devicectl --quiet device process launch --device "$phone" com.apple.Preferences -- \
       /usr/bin/python3 -I scripts/iphone_app.py "$phone" 11 "$seconds"
     ;;
   breaks | steady | away | flight)

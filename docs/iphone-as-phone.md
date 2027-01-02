@@ -40,7 +40,7 @@ A small test app on an iPhone talks over Bluetooth with a real ESP32 that runs t
 
    `flight` needs the iPhone on a cable, because flight mode also ends the Wi-Fi to the Mac. To see a restart of the iPhone, restart and unlock it, and run `light`.
 
-5. Two phones at once, if you have [an Android phone](android-as-phone.md) with its test app too. Put it on a cable, and keep both phones unlocked beside the board. The iPhone has to be the owner. This writes the program again and **removes all other phones from the board**. Then the Android phone joins as a user, and both are connected for 10 minutes.
+5. Two phones at once, if you have [an Android phone](android-as-phone.md) with its test app too. Put it on a cable, and keep both phones unlocked beside the board. The iPhone has to be the owner. This writes the program again and **removes all other phones from the board**. Then the Android phone joins as a user, and both are connected for 10 minutes. The script opens the settings on the iPhone and the home screen on the Android phone, because **this tests both apps in the background**. Do not open the apps again before the end. The screens may turn off.
 
    ```sh
    scripts/iphone_test.sh both
@@ -69,13 +69,13 @@ Each ends with `phone test done over the radio, all passed` or `phone test done,
 | `breaks` | The connection breaks again and again: by the phone, by the board, and by a restart of the board. In six of eight, something is being sent or changed. After each, the phone comes back, a request before its proof is refused, and the state is compared |
 | `others` | The iPhone as the owner removes all other phones from the board, and is still the owner |
 | `flight` | The same as `away`, but you turn flight mode on, and then off. iOS can keep Bluetooth on in flight mode. Then turn it off too, in the settings |
-| `both` | An iPhone and an Android phone are connected at the same time and take turns with the light. It has to be off before each turn. In every tenth turn, a phone leaves with its light on and comes back. Each line says which phone it is from. **No phone has run it yet**, only two simulated ones |
+| `both` | An iPhone and an Android phone are connected at the same time and take turns with the light, with both apps in the background. It has to be off before each turn. In every tenth turn, a phone leaves with its light on and comes back. Each line says which phone it is from. **No phone has run it yet**, only two simulated ones |
 | `steady` | The same without a reset of the board. So a small loss of memory at each break would add up, and show |
 | `away` | The same, but each time you carry the iPhone away until the connection is lost. A line that starts with `>>> PLEASE` says when to go and when to come back. The iPhone shows it too |
 
 After each connection the board prints how much memory the radio uses.
 
-**What they do not show:** [Android](android-as-phone.md), an app in the background, and somebody who changes messages on the way.
+**What they do not show:** [Android](android-as-phone.md), an app that the system or the person has closed, and somebody who changes messages on the way.
 
 **Deleting the app does not take its access away.** iOS keeps the key of a deleted app, and after installing it again the iPhone was still the owner. That was seen [on 1 January 2027](../benchmarks/connect-two-phones-27d552e8.txt).
 
@@ -88,7 +88,7 @@ After each connection the board prints how much memory the radio uses.
 | `not been explicitly trusted by the user` | Step 2 is missing |
 | `iPhones can be reached, and it has to be one` | The iPhone is locked, or neither on a cable nor in the same Wi-Fi |
 | `Some(Failed)` in part 3 | The settings of the board are damaged, for example by a test of the flash. **Then the board refuses every new owner, also after a factory reset.** On a test board, erasing the settings helps. What a product does then is [open](../proposals/connect-pairing.md#limits-on-tries) |
-| `app: it is in the background` | The iPhone was locked, or another app was opened. Start the test again, and leave the iPhone alone |
+| `app was not in the background until the end` | In `both`, somebody opened a test app again, or the script could not hide it. Start the test again |
 | `it took too long until the phone was back` | In `codes`, the minute was over before the iPhone had connected again. Start it again |
 | `no stored key` | `pair` has not passed on this iPhone yet |
 

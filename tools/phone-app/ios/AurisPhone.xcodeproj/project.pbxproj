@@ -90,6 +90,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Auris Test";
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "This test app plays the phone for an ESP32 with the Auris example \"connect\". It connects only to that device.";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
