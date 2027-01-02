@@ -11,7 +11,8 @@
 //! `--together <seconds>` comes next: it joins like that, and is then connected at the same time as the owner, which runs
 //! `story::together` too. `scripts/two_phones.py` starts both. With a stand-in, this plays both phones.
 //! `--breaks <number>` comes first, and breaks the connection so many times after the story.
-//! `--stay <seconds>` holds one connection for so long after the story.
+//! `--stay <seconds> <times>` joins as a user, and then holds one connection after the other for so long, with the app in
+//! the background.
 //!
 //! It keeps its keys only in memory, and prints none.
 #![forbid(unsafe_code)]
@@ -66,8 +67,9 @@ fn main() -> ExitCode {
     }
     let mut stays = None;
     if arguments.first().is_some_and(|first| first == "--stay") {
-        stays = arguments.get(1).and_then(|n| n.parse().ok());
-        arguments.drain(..arguments.len().min(2));
+        let number = |at: usize| arguments.get(at).and_then(|n| n.parse().ok());
+        stays = number(1).zip(number(2).filter(|times| *times > 0));
+        arguments.drain(..arguments.len().min(3));
         if stays.is_none() {
             arguments.clear();
         }
@@ -78,7 +80,7 @@ fn main() -> ExitCode {
     }
     if arguments.is_empty() {
         eprintln!(
-            "usage: auris-phone [--android] [--codes | --user | --absent | --together <seconds> | --stay <seconds> | --breaks <number>] [--stand-in] <bridge> [arguments]"
+            "usage: auris-phone [--android] [--codes | --user | --absent | --together <seconds> | --stay <seconds> <times> | --breaks <number>] [--stand-in] <bridge> [arguments]"
         );
         return ExitCode::from(2);
     }
@@ -88,10 +90,11 @@ fn main() -> ExitCode {
         _ => Button::Script,
     };
     let result = match (absent, seconds) {
+        _ if stays.is_some() => be_long(&arguments, button, stays.unwrap_or_default()),
         (true, _) => be_absent(&arguments, button),
         (_, Some(seconds)) if stand_in => be_both(&arguments, seconds),
         (_, Some(seconds)) => be_beside(&arguments, button, seconds),
-        _ => play(&arguments, button, only_codes, only_user, times, stays),
+        _ => play(&arguments, button, only_codes, only_user, times),
     };
     match result {
         Ok(()) if stand_in => println!(
@@ -131,7 +134,6 @@ fn play(
     only_codes: bool,
     only_user: bool,
     times: usize,
-    stays: Option<usize>,
 ) -> Result<(), Bad> {
     // The program is dropped after the bridge, which closes its input.
     let (program, bridge) = open(command, button)?;
@@ -148,9 +150,6 @@ fn play(
         if times > 0 {
             now(light(&bridge, &kept))?;
             now(breaks(&bridge, &kept, times))?;
-        }
-        if let Some(seconds) = stays {
-            now(stay(&bridge, &kept, seconds, 1))?;
         }
         if bridge.can_forget() {
             now(reset(&bridge, &kept))?;
@@ -171,6 +170,39 @@ fn be_absent(command: &[String], button: Button) -> Result<(), Bad> {
     }
     let (program, bridge) = open(command, button)?;
     now(user_back(&bridge, &kept))?;
+    close(program, bridge)
+}
+
+/// A user with its app in the background, in long connections one after the other. A loss does not stop the next one.
+fn be_long(
+    command: &[String],
+    button: Button,
+    (seconds, times): (usize, usize),
+) -> Result<(), Bad> {
+    let (program, bridge) = open(command, button)?;
+    // A simulated device has no owner yet, and this is its only phone.
+    let (kept, role) = if button == Button::StandIn {
+        (now(story(&bridge))?, Role::Owner)
+    } else {
+        (now(joined(&bridge))?, Role::User)
+    };
+    if button == Button::Android {
+        let hidden = Command::new(&command[0]).arg("behind").status();
+        if !hidden.is_ok_and(|code| code.success()) {
+            return Err("the app could not be sent to the background".into());
+        }
+    }
+    let mut lost = 0;
+    for time in 1..=times {
+        println!("\nLong connection {time} of {times}");
+        if let Err(why) = now(stay(&bridge, &kept, role, seconds, 1)) {
+            println!("LOST {time} of {times}: {why}");
+            lost += 1;
+        }
+    }
+    if lost > 0 {
+        return Err(format!("{lost} of {times} long connections did not hold"));
+    }
     close(program, bridge)
 }
 

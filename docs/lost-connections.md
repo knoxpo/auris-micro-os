@@ -15,6 +15,7 @@ Two connections between the `bluetooth` example and an iPhone were lost. **The c
 - In phase 2, that time was 720 ms, with a meeting every 30 ms. For the two losses it was not printed.
 - The strength of the signal was not measured in these runs. In [another run](../benchmarks/bluetooth-reference-iphone.txt) on the day of phase 2 it was -82 to -99 dBm, which is very weak.
 - **Reported, not proven:** at about the time of the loss of 7a1b427, nRF Connect was in the background and a video was playing on the iPhone.
+- **Reported on 2 January 2027, not proven:** the tester says that the iPhone had been taken to another place, and that this ended the connection. That fits reason 8, and it is the first cause in the table below. The logs cannot confirm it, because the signal was not measured. It is also not known whether it is true for both losses.
 - Not known: how far away the iPhone was, whether the video came over Wi-Fi or mobile data, and whether headphones were used. For the loss of 7647d94 and the good hour of phase 2, nothing about the iPhone is known.
 - These are too few runs to say that the newer versions are worse. If all versions were equal, both losses would still fall into the newer runs in about 28 of 100 cases. That is a rough sum.
 
@@ -86,7 +87,11 @@ The pause only covers interrupts. It does not show a controller thread that is h
 
 ## The plan
 
-**First, the way a real app is used:** `scripts/iphone_test.sh hour`, three times, with [the test app](iphone-as-phone.md#the-steps) in the background and the iPhone on battery. It needs no notes, because each line has the time of day. The example `connect` prints the timing, the signal and the pauses too, but not when the phone was last heard. This was not run yet. If the connection is lost there, the five runs below help to find out why.
+**First, the way a real app is used:** `scripts/iphone_test.sh hour`, three times, with [the test app](iphone-as-phone.md#the-steps) in the background and the iPhone on battery. It needs no notes, because each line has the time of day. The example `connect` prints the timing, the signal and the pauses too, but not when the phone was last heard. No full hour was run yet, only [a try of 5 minutes](../benchmarks/connect-iphone-try-939e76d1.txt), in which the connection held with a signal down to -104 dBm.
+
+The same with an Android phone is `scripts/android_phone.sh hour`, three hours in a row. It tests the board and its radio for that long, but says nothing about iOS. It was not run yet either.
+
+If the connection is lost in one of them, the five runs below help to find out why.
 
 You need the board, an iPhone with nRF Connect, a clock and a note. Write down the time of everything that you do with the phone.
 

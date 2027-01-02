@@ -9,7 +9,7 @@ A small test app on an Android phone talks over Bluetooth with a real ESP32 that
 - A Mac. Nobody has tried it on Linux.
 - From the Android SDK: `platform-tools`, `build-tools` and a platform, in the folder that `ANDROID_HOME` names. And a JDK of version 17 or newer, in `JAVA_HOME`.
 - A phone with Android 12 or newer on the USB cable, with USB debugging turned on. The phone asks whether it may trust this computer. **Turn USB debugging off again after the tests,** because a trusted computer can control the phone.
-- An ESP32 on the USB cable, for tests only. **Every test erases its program and its phones,** except `user`.
+- An ESP32 on the USB cable, for tests only. **Every test erases its program and its phones,** except `user` and `absent`, which keep both, and `hour`, which keeps the phones.
 - No other device with Auris Connect that is switched on nearby.
 
 ## The steps
@@ -39,13 +39,21 @@ This one joins as a user too. Then it **turns flight mode on and off, and restar
 scripts/android_phone.sh absent
 ```
 
-`user` and `absent` begin as a phone that has lost all its keys. If the board still knows it from an earlier run, it refuses with `NotAllowed`. Then `scripts/iphone_test.sh others` removes it.
+This one joins as a user too. Then it holds three connections of an hour, one after the other, with **the app in the background and the screen off**. That is how a real app is used. It writes the program again, and the phones on the board stay:
+
+```sh
+scripts/android_phone.sh hour | tee hours.log
+```
+
+Keep the phone unlocked until its screen turns off, after about a minute. Then do not touch it. The phone stays on the cable, because its app gets its orders over it. Until the end, the script makes Android **believe that it is on battery**, so Android saves power as it does then. If the script was killed, `adb shell dumpsys battery reset` ends that, and so does a restart of the phone. Each line has the time of day. A lost connection is a line with `LOST`, and the next hour starts anyway. `hour 300 1` is a short try of 5 minutes.
+
+`user`, `hour` and `absent` begin as a phone that has lost all its keys. If the board still knows it from an earlier run, it refuses with `NotAllowed`. Then `scripts/iphone_test.sh others` removes it.
 
 For both phones at once there is [`scripts/iphone_test.sh both`](iphone-as-phone.md#the-steps).
 
 [The page about the iPhone](iphone-as-phone.md#what-each-test-shows) says what each test shows. Here `breaks` also pairs first, and restarts the board after every eighth break.
 
-On 1 January 2027 all of them passed with one phone. [The numbers](../benchmarks/connect-android-4fd6dc92.txt), and [those of `user`](../benchmarks/connect-two-phones-27d552e8.txt). [`absent` passed](../benchmarks/connect-phones-away-e6b593c2.txt) on 2 January.
+On 1 January 2027 all of them passed with one phone. [The numbers](../benchmarks/connect-android-4fd6dc92.txt), and [those of `user`](../benchmarks/connect-two-phones-27d552e8.txt). [`absent` passed](../benchmarks/connect-phones-away-e6b593c2.txt) on 2 January. **`hour` has not run with a real phone yet.**
 
 ## What an app for Android has to do
 
@@ -59,6 +67,7 @@ The test found these. They hold for each app, and not only for this one:
 
 | The line has | What it can mean |
 |---|---|
+| `the app came back to the front` | In `hour`, somebody opened the test app. Start the test again |
 | `asks whether this computer may use USB debugging` | Unlock the phone, and answer its question |
 | `no device with Auris Connect is near` | The board is not there, or the app has searched too often. Wait for half a minute |
 | `wrong code 1: the device refused with Some(Blocked)` | The board still refuses because of a run that stopped before its end. Neither a restart nor a factory reset changes that. Wait for the time in the line, or erase the settings of the test board |

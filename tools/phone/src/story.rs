@@ -966,9 +966,15 @@ pub async fn user_back(bridge: &Bridge, kept: &Kept) -> Result<(), Bad> {
 ///
 /// After its result, the app stays connected for `more` seconds. A locked iPhone sleeps without a connection, and then
 /// nobody can get the log.
-pub async fn stay(bridge: &Bridge, kept: &Kept, seconds: usize, more: usize) -> Result<(), Bad> {
+pub async fn stay(
+    bridge: &Bridge,
+    kept: &Kept,
+    role: Role,
+    seconds: usize,
+    more: usize,
+) -> Result<(), Bad> {
     println!("\nOne connection for {seconds} seconds");
-    let mut session = come_back(bridge, kept, Role::Owner, Seen::default(), 0).await?;
+    let mut session = come_back(bridge, kept, role, Seen::default(), 0).await?;
     session.sync().await?;
     // `Instant` stands still while an iPhone sleeps. If somebody sets the clock back, this starts again at 0.
     let since = |time: SystemTime| time.elapsed().unwrap_or_default();

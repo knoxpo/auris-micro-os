@@ -71,10 +71,16 @@ cargo build --locked -p auris-os --example phone_stand_in --features connect --t
 # The light, its lease and the state, and 200 broken connections.
 "$phone" --breaks 200 --stand-in "$stand_in" | tail -3
 "$phone" --codes --stand-in "$stand_in" | tail -3
-# One connection, and the same one cut in the middle.
-"$phone" --stay 3 --stand-in "$stand_in" | tail -3
-out=$("$phone" --stay 3 --stand-in "$stand_in" 66 cut) && fail "nobody noticed that the connection was cut"
+# Two long connections, and the first one cut in the middle.
+out=$("$phone" --stay 3 2 --stand-in "$stand_in") || { echo "$out"; fail "the long connections did not hold"; }
+[ "$(grep -c '^ok   it has lasted 3 seconds' <<<"$out")" -eq 2 ] || { echo "$out"; fail "two long connections were not counted"; }
+out=$("$phone" --stay 3 2 --stand-in "$stand_in" 66 cut) && fail "nobody noticed that the connection was cut"
 grep -q 'The connection had lasted' <<<"$out" || { echo "$out"; fail "the cut was not in the long connection"; }
+# The app has to go to the background and stay there.
+behind='app: it is in the background' front='app: it is in front'
+log() { printf '%s\n' "$@" | /usr/bin/python3 -I scripts/background_log.py >/dev/null; }
+log "$front" "$behind" || fail "an app in the background was refused"
+! log "$front" && ! log "$behind" "$front" || fail "nobody noticed that the app was in front"
 # Two phones at the same time, which take turns with the light.
 "$phone" --together 25 --stand-in "$stand_in" | tail -5
 

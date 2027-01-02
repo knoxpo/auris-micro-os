@@ -7,10 +7,15 @@
 #   android_phone.sh codes      tries many wrong codes, and restarts the board in the wait after them
 #   android_phone.sh user       joins as a user. The board needs an owner already, for example from iphone_test.sh pair.
 #                               Its program and its phones stay
+#   android_phone.sh hour [3600] [3]  joins as a user too, and then holds so many connections of so many seconds, one after
+#                               the other, with the app in the background and the screen off. Writes the program again,
+#                               and the phones on the board stay. The phone is on the cable, but TELLS ITS APPS THAT IT
+#                               IS ON BATTERY until the end
 #   android_phone.sh absent     joins as a user too, and comes back after flight mode and after a restart of the phone.
 #                               TURNS FLIGHT MODE ON AND OFF, AND RESTARTS THE PHONE. Its owner has to unlock it then
 #   android_phone.sh restart    restarts the phone, and waits until it is unlocked. `auris-phone` starts this
 #   android_phone.sh hide       shows the home screen, so that the app is in the background
+#   android_phone.sh behind     the same, says that the phone is on battery, and turns the screen off. For `hour`
 #   android_phone.sh bridge     connects its input and output with the app. `auris-phone` starts this
 # ANDROID_HOME has platform-tools, build-tools and platforms. JAVA_HOME has a JDK of version 17 or newer.
 set -euo pipefail
@@ -76,6 +81,16 @@ case ${1:-} in
     phone
     "$adb" shell input keyevent KEYCODE_HOME </dev/null
     ;;
+  behind)
+    phone
+    "$adb" shell dumpsys battery unplug </dev/null
+    "$adb" shell input keyevent KEYCODE_HOME </dev/null
+    sleep 2
+    "$adb" shell input keyevent KEYCODE_SLEEP </dev/null
+    sleep 2
+    "$adb" shell dumpsys power </dev/null | grep -q 'mWakefulness=\(Asleep\|Dozing\)' || fail "the screen does not turn off"
+    echo "     the app is behind, the screen is off, and Android believes that it is on battery"
+    ;;
   bridge)
     phone
     was=$("$adb" shell settings get global airplane_mode_on </dev/null)
@@ -130,6 +145,18 @@ while data:
     [ "$was" != 0 ] || "$adb" shell cmd connectivity airplane-mode disable </dev/null >/dev/null
     exit "${code:-0}"
     ;;
+  hour)
+    phone
+    . scripts/env.sh
+    seconds=${2:-3600} times=${3:-3}
+    cargo build --locked -p auris-phone --target-dir target/host
+    echo ">>> Keep the phone unlocked beside the board until its screen turns off. Then do not touch it."
+    # Also after a failure, the phone says the truth about its battery again.
+    trap '"$adb" shell dumpsys battery reset </dev/null' EXIT
+    HOST=mac_phone.py caffeinate -i scripts/run.sh connect $((times * (seconds + 120) + 600)) \
+      "$PWD/target/host/debug/auris-phone" --android --stay "$seconds" "$times" "$PWD/scripts/android_phone.sh" bridge |
+      /usr/bin/python3 -I scripts/background_log.py
+    ;;
   pair | breaks | codes | user | absent)
     phone
     . scripts/env.sh
@@ -144,5 +171,5 @@ while data:
     HOST=mac_phone.py exec "${play[@]}" "$PWD/target/host/debug/auris-phone" "${which[@]}" \
       "$PWD/scripts/android_phone.sh" bridge
     ;;
-  *) fail "usage: android_phone.sh install|pair|breaks <number>|codes|user|absent|restart|hide|bridge" ;;
+  *) fail "usage: android_phone.sh install|pair|breaks <number>|codes|user|hour [seconds] [times]|absent|restart|hide|behind|bridge" ;;
 esac

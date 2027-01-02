@@ -25,7 +25,7 @@ fn play(from: File, to: File, test: i32, times: usize) -> Result<(), Bad> {
         9 => now(flight(&bridge, &bridge.kept()?, times))?,
         10 => now(others(&bridge, &bridge.kept()?))?,
         11 => now(together(&bridge, &bridge.kept()?, Role::Owner, times))?,
-        12 => now(stay(&bridge, &bridge.kept()?, times, 180))?,
+        12 => now(stay(&bridge, &bridge.kept()?, Role::Owner, times, 180))?,
         _ => return Err("no such test".into()),
     }
     bridge.end()

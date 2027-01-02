@@ -80,11 +80,9 @@ case ${1:-} in
     ;;
   hour)
     seconds=${2:-3600}
-    # With the time of day, to find what has happened around a loss.
-    HOST=mac_phone.py scripts/run.sh connect $((seconds + 1800)) /usr/bin/python3 -I scripts/iphone_alone.py "$phone" "$seconds" |
-      /usr/bin/python3 -I -u -c '
-import sys, time
-for line in sys.stdin: print(time.strftime("%H:%M:%S"), line, end="")'
+    # The Mac may not sleep.
+    HOST=mac_phone.py caffeinate -i scripts/run.sh connect $((seconds + 1800)) /usr/bin/python3 -I scripts/iphone_alone.py "$phone" "$seconds" |
+      /usr/bin/python3 -I scripts/background_log.py
     ;;
   breaks | steady | away | flight)
     case $1 in
