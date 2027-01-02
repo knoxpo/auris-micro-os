@@ -12,6 +12,7 @@ import { beginLink, comeBack, fromDevice, fromPhone, leave } from '@/lib/link';
 import { groups, systems } from '@/data/compare';
 import { drawing } from '@/components/logo';
 import { downloads, release, ways as installs } from '@/data/install';
+import { deviceFor } from '@/data/simulator';
 import { aboutPage, comparePage, domains, installPage, moved, parts, products, roadmapPage } from '@/data/products';
 import { after, begin, press, running, step } from '@/lib/scheduler';
 import { afterCut, phases } from '@/lib/update';
@@ -51,8 +52,14 @@ test('the logo that moves is the logo of the brand', async () => {
 
 test('the parts of Micro OS are below it, and their old addresses lead there', () => {
   expect(domains.map(({ url }): string => url)).toEqual(['/micro-os', '/os', '/packages', '/marketplace']);
+  // Auris OS is a vision until there is something to install. Its page shows a simulation, and must not read as a release.
+  expect(products.find(({ name }) => name === 'Auris OS')).toMatchObject({ chip: 'Coming soon', title: 'Auris OS: coming soon' });
   expect(moved.map(({ from }) => from)).toEqual(['/kernel', '/drivers', '/cli', '/connect', '/ota']);
   for (const { url } of parts) expect(url).toStartWith('/micro-os/');
+});
+
+test('the preview of Auris OS starts on the device of the visitor', () => {
+  expect([deviceFor(true, 390), deviceFor(true, 744), deviceFor(true, 1024), deviceFor(false, 390)]).toEqual(['phone', 'tablet', 'tablet', 'desktop']);
 });
 
 test('the pump runs at once, and the others go on after it', () => {

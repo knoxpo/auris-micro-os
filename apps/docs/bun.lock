@@ -8,6 +8,10 @@
         "@fontsource-variable/inter": "^5.0.0",
         "@fontsource-variable/noto-sans-mono": "^5.0.0",
         "@fontsource-variable/space-grotesk": "^5.0.0",
+        "@joinbud/delta": "0.4.1",
+        "@joinbud/delta-react": "0.4.1",
+        "@joinbud/di": "0.4.1",
+        "@joinbud/react": "0.4.1",
         "flexsearch": "0.8.212",
         "fumadocs-core": "16.20.4",
         "fumadocs-ui": "16.20.4",
@@ -56,6 +60,26 @@
     "@fumadocs/tailwind": ["@fumadocs/tailwind@0.1.5", "", { "peerDependencies": { "tailwindcss": "^4.0.0" }, "optionalPeers": ["tailwindcss"] }, "sha512-ohzmuLTfNNRvP6B/Xx31lWJ58xu40NcmI+6mc/jivYeOoofnmdxBKu5gCErTgOE/mUqyVv4GvYeqd9FhoLHphg=="],
 
     "@fumari/image-size": ["@fumari/image-size@0.1.3", "", {}, "sha512-l4L3/rVPNm7G0TpuaCssQG2FRZKTN9/KtT6d8M98T1mRjJDgoOZTHziMJAdeSpRRERd4HcNP4w0HXkvQ7DJRzA=="],
+
+    "@joinbud/decorators": ["@joinbud/decorators@0.4.1", "", { "optionalDependencies": { "@joinbud/decorators-darwin-arm64": "0.4.1", "@joinbud/decorators-darwin-x64": "0.4.1", "@joinbud/decorators-linux-arm64-gnu": "0.4.1", "@joinbud/decorators-linux-x64-gnu": "0.4.1", "@joinbud/decorators-win32-x64": "0.4.1" }, "bin": { "joinbud-decorators": "dist/cli.js" } }, "sha512-+TlKIlNYvLKzIdzLyBDnKVgfotTC8K5Bpt4WrxIn4vZn/pGZWPtwlbQsBFdKd6rB3Qc05c8XMJFkgIBHaVYRQQ=="],
+
+    "@joinbud/decorators-darwin-arm64": ["@joinbud/decorators-darwin-arm64@0.4.1", "", { "os": "darwin", "cpu": "arm64" }, "sha512-gj0e95B6I+HW/KmN4zuPGk1Oofkzp5GA52IZw757iAA1z0Vz5gH8If8lKov4soMmIrotEFncVcmR5YHR1VPI8Q=="],
+
+    "@joinbud/decorators-darwin-x64": ["@joinbud/decorators-darwin-x64@0.4.1", "", { "os": "darwin", "cpu": "x64" }, "sha512-q45vdEeRth0qekdDpqNySiM9FsRyJGDvhi1VQm8Dmw/qYT1OlbyVdsYljxF4PzpE7gLcO7phiZwOPOQz5o8mIg=="],
+
+    "@joinbud/decorators-linux-arm64-gnu": ["@joinbud/decorators-linux-arm64-gnu@0.4.1", "", { "os": "linux", "cpu": "arm64", "libc": "glibc" }, "sha512-PkeE7C0c2Q9hYjjvNQ9P6h5I+ZjIA1cOJCPms+Tom6X2iDX+lLqXj212WrehJh9zbPnMFtYb6mQgPrYZgqA7LA=="],
+
+    "@joinbud/decorators-linux-x64-gnu": ["@joinbud/decorators-linux-x64-gnu@0.4.1", "", { "os": "linux", "cpu": "x64", "libc": "glibc" }, "sha512-MmJ/Lsya0U9Qcf9xGdt8eDQzBTXZo6ehLd92n1CwkeiOJDHqS2tgGHigdW1zv3BFfjXqogwXcbZDeezhuTDRRw=="],
+
+    "@joinbud/decorators-win32-x64": ["@joinbud/decorators-win32-x64@0.4.1", "", { "os": "win32", "cpu": "x64" }, "sha512-SFi97Z883ev96CterXZnWx+a5Jzc83LNHOFSK90hEfnLrQo+tImHLJWOPYMrbOkWuokifRpI861MduwL4tNMAQ=="],
+
+    "@joinbud/delta": ["@joinbud/delta@0.4.1", "", {}, "sha512-4MI4muHkTPaG61e3APP/z6YgdmDiepA3xjHTdDRq0S1G9WjMsQercXaPzP0o2Lsa160BTYYdSJPN1IUaKZW+tA=="],
+
+    "@joinbud/delta-react": ["@joinbud/delta-react@0.4.1", "", { "peerDependencies": { "@joinbud/delta": "0.4.1", "react": "19.3.1" } }, "sha512-P+smNbPSyiYhkSdUqQehqZnn+rt7XD4gQ8ATdIAzalgCE0DCBQzuk59wpB8hssR/9+L4aGD/qfQ7Rqs3r4fmBw=="],
+
+    "@joinbud/di": ["@joinbud/di@0.4.1", "", { "dependencies": { "@joinbud/decorators": "0.4.1", "@joinbud/delta": "0.4.1" } }, "sha512-yQ4D/+wq2anPS6D+qifnGeuiZUE3cjCq5yJelBg/F8c4sEuKxMGwgCcNE2U6XNvy7Lu8tnktI3qcWk1w4m2fcA=="],
+
+    "@joinbud/react": ["@joinbud/react@0.4.1", "", { "dependencies": { "@joinbud/delta": "0.4.1", "@joinbud/di": "0.4.1" }, "peerDependencies": { "@joinbud/router": "0.4.1", "react": "19.3.1" }, "optionalPeers": ["@joinbud/router"] }, "sha512-WauBxq3aBO1UMjPCnZ+9jUnzzLEHNq8eMPC7I0BF8MXdT9AvpSd0CjAZAy8WSsuwF1V03fxG2uwD5Zm6SXVFog=="],
 
     "@jridgewell/gen-mapping": ["@jridgewell/gen-mapping@0.3.13", "", { "dependencies": { "@jridgewell/sourcemap-codec": "^1.5.0", "@jridgewell/trace-mapping": "^0.3.24" } }, "sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA=="],
 
