@@ -1,7 +1,7 @@
 # Names of resources
 
 One tree of names shows what a device has and what it does. This page says which names there are, and where each one comes
-from. **The tree is not built yet.** The [proposal](../proposals/resources-and-system.md) has the reasons, and the
+from. **No device shows it yet.** The package for it is [crates/names](../crates/names), and the values come next. The [proposal](../proposals/resources-and-system.md) has the reasons, and the
 [roadmap](roadmap.md#ar-application-runtime) the state.
 
 ## Rules
