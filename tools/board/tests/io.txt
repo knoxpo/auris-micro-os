@@ -134,3 +134,28 @@ impl Board {
         })
     }
 }
+
+/// The pins that the board file names, with their numbers.
+#[allow(dead_code)]
+pub const PINS: &[(&str, u8)] = &[
+    ("uart1 tx", 17),
+    ("uart1 rx", 16),
+    ("uart2 rx", 35),
+    ("spi2 sck", 18),
+    ("spi2 mosi", 23),
+    ("spi2 miso", 19),
+    ("onewire0 data", 4),
+    ("display", 21),
+    ("fan", 25),
+    ("backlight", 26),
+    ("remote", 27),
+];
+
+::auris::__if_shell! {
+    /// Shows the pins of the board file, and changes none
+    #[allow(dead_code)]
+    #[::auris::command]
+    pub fn pins(_: &::auris::ThreadCx, out: &mut ::auris::shell::Out) -> ::auris::shell::Result {
+        ::auris::shell::__pins(out, PINS)
+    }
+}

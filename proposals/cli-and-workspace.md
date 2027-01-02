@@ -169,16 +169,14 @@ q quit   ? keys   Space pause   / search   r restart   s save
 |---|---|---|
 | rustup, only if there is none | Cargo's folder | SHA-256 |
 | Rust for this computer, only for a command built from source | rustup's folder | rustup |
-| espup, only to install the compiler | `~/.auris/tools` | SHA-256 |
-| Espressif's Rust compiler, linker and libclang, one folder for each version | `~/.auris/toolchains`, with a name in rustup | only HTTPS, by espup |
+| Espressif's Rust compiler and its GCC, one folder for each version | `~/.auris/toolchains`, with a name in rustup | SHA-256 |
 | espflash | `~/.auris/tools` | SHA-256 |
 
 - `AURIS_HOME` names another folder than `~/.auris`. What is already in PATH in the right version
   is used, and not installed again.
 - It first shows each part with version, size, address and folder. Without `--yes` and without a
   terminal it stops there, with exit code 2. `--dry-run` always stops there.
-- It needs no password and changes no settings of a shell. On Windows, espup changes PATH,
-  and `setup` puts it back.
+- It needs no password and changes no settings of a shell or of the account.
 - No toolchain that is there gets replaced. See [several versions side by side](toolchains.md).
 - Apple's command line tools, a C compiler on Linux, or the build tools of Visual Studio have to be
   there already. If not, it names the command that installs them.

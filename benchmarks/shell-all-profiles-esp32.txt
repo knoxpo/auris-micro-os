@@ -1,0 +1,29 @@
+The whole shell on the ESP32 in all four profiles. 2 January 2027.
+settings release build, commit 648abf70
+settings board: ESP32 DevKit V1, revision 3.1, 4 MiB of flash, limited to the size of each profile. Nothing wired to it,
+settings and nobody at it
+No outside expert has reviewed the code for signing in, for updates or for signed releases.
+
+EACH OF THESE PASSED AT ITS FIRST RUN, and ran once. "checks" counts the lines with "pass"
+                                       nano   lite 512K  lite 1M   micro
+scripts/shell_test.sh board            385    440        440       488 checks
+scripts/update_test.sh board shell     no     later       54         not repeated, see shell-joined-esp32.txt
+"no" means that Nano has one slot, and takes no updates.
+"later" means that this one has not run on the board yet.
+
+STACK, the most that the shell used
+                                       nano   lite       micro
+built-in and own commands              2944   2944       2944 of 6144
+signed release                         6416   6416       6416 of 16384
+settings                               4240   4224       4224 of 8192
+settings beside updates                no     7568       7568 of 16384
+files                                  4832   4832       5488 of 8192
+
+SETTINGS BESIDE UPDATES, which failed on 1 January with "TooManyKeys"
+The place of the settings was read before this run. It had two keys of the system, both from the pairing of the branch for
+phase 6. This version has room for two in all, so the security epoch of the update did not fit. After these 64 KiB
+were erased, scripts/shell_test.sh board settings passed with 108 checks, and again as a part of the whole test.
+
+Only the emulator shows whether something behind the profile was written. There, nothing was: nano 399 checks,
+both sizes of lite 461 each, and micro, all passed on the same day.
+Not covered: a chip that really has 1 MiB, 512 KiB or 256 KiB, and outputs that go off before a restart.

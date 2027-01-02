@@ -271,12 +271,14 @@ mod registers {
         }
 
         /// An output that shows this signal of a peripheral from now on.
+        #[inline(always)]
         pub(crate) fn follow(self, signal: u32) {
             // SAFETY: only affects this pin.
             unsafe { reg::write(OUT_SOURCE + 4 * usize::from(self.0), signal) };
         }
 
         /// An output that shows what [`set`](Self::set) says again.
+        #[inline(always)]
         pub(crate) fn leave_peripheral(self) {
             self.follow(PLAIN_OUTPUT);
         }
@@ -551,6 +553,23 @@ mod registers {
         let level = if high { 0x38 } else { 0x30 };
         // SAFETY: as in `feed`.
         unsafe { reg::write(IN_SOURCE + 4 * signal as usize, FROM_PIN | level) };
+    }
+
+    impl Pin {
+        /// Whether the pin drives its line, whether as an open drain, and whether its level can be read.
+        pub fn set_up(self) -> (bool, bool, bool) {
+            const ENABLE: usize = GPIO + 0x20;
+            let interrupt = INTERRUPT + 4 * usize::from(self.0);
+            let pad = PAD + usize::from(PAD_OF_PIN[usize::from(self.0)]);
+            // SAFETY: reading changes nothing.
+            unsafe {
+                (
+                    reg::read(self.of(ENABLE)) & self.bit() != 0,
+                    reg::read(interrupt) & OPEN_DRAIN != 0,
+                    reg::read(pad) & INPUT_ON != 0,
+                )
+            }
+        }
     }
 }
 

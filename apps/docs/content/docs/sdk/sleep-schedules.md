@@ -28,11 +28,12 @@ The examples are in [`examples/esp32`](../../../../../examples/esp32).
 | Setting | Values | |
 |---|---|---|
 | `mode` | `"light"`, `"deep"` | How it sleeps. It has to be there |
-| `after` | `"10s"` to `"24h"` | Sleeps after this time without use. It also stays awake for this long after each wake-up |
+| `after` | `"10s"` to `"24h"` | Sleeps after this time without use. It also stays awake for this long after each wake-up, unless `timed_wake_is_use` says no |
 | `wake_every` | `"1s"` to `"30d"` | Wakes every so often |
 | `wake_at` | Up to 8 times, such as `["06:00", "18:00"]` | Wakes at these times of day |
 | `off_at`, `on_at` | A time of day each, always both | Goes off, and comes on |
 | `off_mode` | `"light"`, `"deep"` | How it sleeps between those two. Without it, as `mode` says |
+| `timed_wake_is_use` | `true`, `false` | Whether a wake-up by time keeps it awake for the whole `after`. Without it, `true`. It needs `after` |
 
 `wake_at` and `off_at` need [the time of day](clock.md), a time zone, and [something that sets the clock](#what-sets-the-clock):
 
@@ -74,11 +75,27 @@ nobody has told the device the time yet. Until then, no time of day wakes it or 
 |---|---|
 | A button of the board file, pressed or held | By itself, as soon as a thread looks at it |
 | Something that came over the cable, or an update | By itself |
-| The start, and each wake-up | By itself |
+| The start, and each wake-up | By itself. [A wake-up by time](#a-wake-up-by-time) only if `timed_wake_is_use` does not say no |
 | The time was set for the first time, or jumped | By itself |
 | Anything else, such as a sensor that sees movement | When the program calls `sleep::used()` |
 
 **So each step of `wake_every` keeps the device awake for the whole `after`.** With `after = "5min"` and `wake_every = "15min"`, it is awake for at least 5 of every 15 minutes. If `after` is more than half of `wake_every`, `auris build` warns. A program that is done with its work can call `sleep::now()` instead, which does not wait, and always sleeps deep.
+
+### A wake-up by time
+
+It depends on the device what should happen then. A device that somebody may be waiting for stays awake. A sensor that measures and sends wants to sleep again at once:
+
+```toml
+[services.sleep]
+mode = "deep"
+after = "5min"
+wake_every = "15min"
+timed_wake_is_use = false
+```
+
+After `wake_every`, `wake_at`, `on_at` or `sleep::wake_in`, this device stays awake for 1 to 2 seconds only, and then sleeps again. **Work that waits for longer than that needs a [wake lock](light-sleep.md#wake-locks),** taken within the first second. Otherwise the device sleeps in the middle of it. A button, the cable or `sleep::used()` after such a wake-up still keeps it awake for the whole `after`. So does the start after power on or a reset.
+
+With `off_at` and `on_at`, the device comes on in the morning, and sleeps again after those 1 to 2 seconds if nobody uses it.
 
 A [wake lock](light-sleep.md#wake-locks) is not use, but it holds the device awake. If the time runs out meanwhile, the device sleeps soon after the lock ends.
 
@@ -176,6 +193,7 @@ Small programs in Micro that differ only in the settings, by the build report:
 | The rules for times of day, the time without use, the settings and their messages | Tests on the computer, with made-up times. One compares each minute with a slow and simple second version, and one moves the clock at random |
 | All settings together, three nights with the clock moved forward and back, a lock, a jump over two times to wake, a supervisor, and `auris inspect power` | In the emulator, with waiting and a restart in place of sleep |
 | The same with real sleep, the nights against the clock of the computer, the cable, and that the watchdog of the supervisor pauses in a long light sleep | On the ESP32, with `scripts/schedule_test.sh board`. A night of one minute was 0.2 seconds too short |
+| `timed_wake_is_use = false`, in light and deep sleep, with use and a lock after such a wake-up | In the emulator, with `scripts/schedule_test.sh emulator timed-wake`. **Not yet on the ESP32** |
 | A press that ends the long light sleep, and what a contact that bounces does then | **Not tested.** It needs a finger |
 | Current | Not measured. It needs a meter |
 

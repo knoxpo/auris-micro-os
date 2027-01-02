@@ -2,11 +2,12 @@
 
 use core::cell::Cell;
 
-use auris_boot::{Flash, IMAGE_RECORD_LEN, ImageRecord};
+use auris_boot::{Flash, IMAGE_RECORD_LEN, ImageRecord, Slot};
 use auris_chip_esp32::{
-    LAYOUT,
+    FLASH, LAYOUT,
     console::Console,
     flash::{RomFlash, running_slot},
+    reset::{self, Reset},
     watchdog,
 };
 use auris_crash::Record;
@@ -15,6 +16,7 @@ use auris_kernel_esp32::{crash, flash::WindowedFlash};
 use auris_link::Input;
 use auris_shell::{
     Activity, Commands, Device, NotChanged, PUBLIC_KEY_LEN, State, Thread, latest_before,
+    tree::Facts,
 };
 
 use super::Access;
@@ -247,7 +249,6 @@ mod kind {
             self.chip.restart();
         }
 
-        #[cfg(any(feature = "sleep", feature = "clock"))]
         fn power(&mut self, out: &mut dyn core::fmt::Write) -> core::fmt::Result {
             self.chip.power(out)
         }
@@ -276,6 +277,13 @@ fn send(cx: &ThreadCx, stopped: &Cell<bool>, bytes: &[u8]) {
     }
     // One of them prints without a pause, and fills the buffer again each time.
     while !Console::send_together(bytes) {}
+}
+
+pub fn with_facts(cx: &ThreadCx, work: &mut dyn FnMut(&mut dyn Facts)) {
+    work(&mut Chip {
+        cx,
+        stopped: &Cell::new(false),
+    });
 }
 
 struct Chip<'a> {
@@ -334,22 +342,20 @@ impl Device for Chip<'_> {
         watchdog::reset()
     }
 
-    #[cfg(feature = "sleep")]
     fn power(&mut self, out: &mut dyn core::fmt::Write) -> core::fmt::Result {
-        let uptime = self.uptime();
-        auris_shell::power(out, how_it_sleeps(), uptime, crate::sleep::locks)?;
-        last_use(out)?;
+        #[cfg(feature = "sleep")]
+        {
+            let uptime = self.uptime();
+            auris_shell::power(out, how_it_sleeps(), uptime, crate::sleep::locks)?;
+            last_use(out)?;
+        }
+        #[cfg(not(feature = "sleep"))]
+        out.write_str(auris_shell::NEVER_SLEEPS)?;
         #[cfg(feature = "schedule")]
         crate::schedule::show(out)?;
         #[cfg(feature = "clock")]
         crate::clock::show(out)?;
-        Ok(())
-    }
-
-    #[cfg(all(feature = "clock", not(feature = "sleep")))]
-    fn power(&mut self, out: &mut dyn core::fmt::Write) -> core::fmt::Result {
-        out.write_str(auris_shell::NEVER_SLEEPS)?;
-        crate::clock::show(out)
+        super::battery(self.cx, out)
     }
 
     fn threads(&mut self, each: &mut dyn FnMut(usize, Thread)) {
@@ -376,6 +382,30 @@ impl Device for Chip<'_> {
                     ran: auris_kernel::processor_time(number),
                 },
             );
+        }
+    }
+}
+
+impl Facts for Chip<'_> {
+    fn layout(&mut self) -> &'static str {
+        FLASH.name
+    }
+
+    fn slot(&mut self) -> Option<char> {
+        running_slot().map(|slot| match slot {
+            Slot::A => 'a',
+            Slot::B => 'b',
+        })
+    }
+
+    fn reset(&mut self) -> &'static str {
+        match reset::reason() {
+            Reset::PowerOn => "power or reset pin",
+            Reset::Software => "restart",
+            Reset::DeepSleep => "deep sleep",
+            Reset::TimerWatchdog | Reset::RtcWatchdog => "watchdog",
+            Reset::BrownOut => "low voltage",
+            Reset::Sdio | Reset::Unknown(_) => "not known",
         }
     }
 }
@@ -408,7 +438,7 @@ fn last_use(out: &mut dyn core::fmt::Write) -> core::fmt::Result {
     use crate::itself::{self, By};
     let (ago, by) = itself::last_use();
     let by = match by {
-        By::Start => LastUse::Other("the start or a wake-up"),
+        By::Start | By::TimedWake => LastUse::Other("the start or a wake-up"),
         By::Cable => LastUse::Other("the cable"),
         By::Program => LastUse::Other("the program"),
         By::Time => LastUse::Other("the time was set"),

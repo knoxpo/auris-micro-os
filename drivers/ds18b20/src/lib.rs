@@ -1,5 +1,7 @@
 //! The temperature sensor DS18B20 on a 1-Wire bus. Uses no heap, and 9 bytes for an answer.
 //!
+//! With a clock, it provides `sensor.temperature.v1`: see [`Ds18b20::with_clock`].
+//!
 //! Source: the datasheet of the DS18B20 from Analog Devices (formerly Maxim), revision 6: the
 //! commands, the memory map, the longest time of a measurement and the format of the temperature.
 //!
@@ -15,6 +17,9 @@ use auris_one_wire::{Address, Bus, checksum};
 use embedded_hal::delay::DelayNs;
 
 pub use auris_one_wire::Error as BusError;
+
+mod class;
+pub use class::{LIMITS, WithClock};
 
 /// The first byte of the address of every DS18B20.
 pub const FAMILY: u8 = 0x28;
@@ -92,6 +97,17 @@ impl<B: Bus> Ds18b20<B> {
     /// asks for everything again each time, so a sensor that was plugged in later works at the next
     /// call.
     pub fn measure(&mut self, delay: &mut impl DelayNs) -> Result<Temperature, Error> {
+        let raw = self.sixteenths(delay)?;
+        if !(LOWEST..=HIGHEST).contains(&raw) {
+            return Err(Error::WrongDevice);
+        }
+        Ok(Temperature {
+            millicelsius: millicelsius(raw),
+        })
+    }
+
+    /// What the sensor says, also if that is beyond what it is made for.
+    fn sixteenths(&mut self, delay: &mut impl DelayNs) -> Result<i16, Error> {
         if self.address.is_some_and(|a| a.family() != FAMILY) {
             return Err(Error::WrongDevice);
         }
@@ -122,13 +138,11 @@ impl<B: Bus> Ds18b20<B> {
             return Err(Error::Restarted);
         }
         let raw = i16::from_le_bytes([memory[0], memory[1]]);
-        if !(LOWEST..=HIGHEST).contains(&raw) {
+        // The upper five bits are all the sign.
+        if !(-2048..2048).contains(&raw) {
             return Err(Error::WrongDevice);
         }
-        Ok(Temperature {
-            // Downwards for the half that some steps have.
-            millicelsius: (i32::from(raw) * 125).div_euclid(2),
-        })
+        Ok(raw)
     }
 
     fn command(&mut self, command: u8) -> Result<(), Error> {
@@ -148,8 +162,16 @@ impl<B: Bus> Ds18b20<B> {
     }
 }
 
+/// Downwards for the half that some steps have.
+fn millicelsius(sixteenths: i16) -> i32 {
+    (i32::from(sixteenths) * 125).div_euclid(2)
+}
+
 #[cfg(test)]
 mod tests {
+    use auris_device::{
+        Clock, Error as Common, Quality, check, temperature::v1::TemperatureSensor, wait,
+    };
     use auris_one_wire::simulated::{Device, Line};
 
     use super::*;
@@ -161,6 +183,12 @@ mod tests {
         }
     }
 
+    impl Clock for Time {
+        fn now(&self) -> auris_device::Time {
+            auris_device::Time(self.0 / 1000)
+        }
+    }
+
     const fn sensor(serial: u8, raw: i16) -> Device {
         Device::new(FAMILY, [serial, 0, 0, 0, 0, 0], raw)
     }
@@ -168,6 +196,65 @@ mod tests {
     fn measure<const N: usize>(line: &mut Line<N>) -> Result<i32, Error> {
         let result = Ds18b20::new(line).measure(&mut Time(0));
         result.map(|t| t.millicelsius)
+    }
+
+    /// The line of a test that changes it while the driver has it.
+    struct Shared<'a>(&'a core::cell::RefCell<Line<1>>);
+    impl Bus for Shared<'_> {
+        fn reset(&mut self) -> Result<(), BusError> {
+            self.0.borrow_mut().reset()
+        }
+        fn exchange(&mut self, bits: u8, count: u8) -> Result<u8, BusError> {
+            self.0.borrow_mut().exchange(bits, count)
+        }
+    }
+
+    #[test]
+    fn it_is_a_temperature_sensor() {
+        let line = core::cell::RefCell::new(Line::new([sensor(1, 0)]));
+        let new = || Ds18b20::new(Shared(&line)).with_clock(Time(0));
+        check::temperature_sensor(
+            new,
+            |_, broken| line.borrow_mut().shorted = broken,
+            |_, warm| line.borrow_mut().devices[0].raw = (warm.millicelsius * 2 / 125) as i16,
+        );
+        for (raw, quality) in [
+            (-2048, Quality::AtMost),
+            (LOWEST - 1, Quality::AtMost),
+            (LOWEST, Quality::AtMost),
+            (LOWEST + 1, Quality::Good),
+            (HIGHEST - 1, Quality::Good),
+            (HIGHEST, Quality::AtLeast),
+            (HIGHEST + 1, Quality::AtLeast),
+            (2047, Quality::AtLeast),
+        ] {
+            line.borrow_mut().devices[0].raw = raw;
+            let found = wait(new().measure_temperature()).unwrap();
+            assert_eq!(found.quality, quality, "{raw}");
+            assert!((LIMITS.least..=LIMITS.most).contains(&found.value));
+        }
+        for raw in [-2049, 2048] {
+            line.borrow_mut().devices[0].raw = raw;
+            let found = wait(new().measure_temperature());
+            assert_eq!(found, Err(Common::WrongDevice), "{raw}");
+        }
+    }
+
+    #[test]
+    fn each_error_has_its_common_one() {
+        for (error, common) in [
+            (Error::Bus(BusError::NoDevice), Common::NoAnswer),
+            (Error::Bus(BusError::Checksum), Common::Damaged),
+            (Error::Bus(BusError::Shorted), Common::Bus),
+            (Error::Bus(BusError::Disturbed), Common::Bus),
+            (Error::Bus(BusError::Stuck), Common::Bus),
+            (Error::WrongDevice, Common::WrongDevice),
+            (Error::NoPower, Common::NoPower),
+            (Error::Timeout, Common::Timeout),
+            (Error::Restarted, Common::Restarted),
+        ] {
+            assert_eq!(Common::from(error), common, "{error:?}");
+        }
     }
 
     /// The examples in table 1 of the datasheet, and the step next to 0.
@@ -259,15 +346,6 @@ mod tests {
         impl DelayNs for Restarts<'_> {
             fn delay_ns(&mut self, _: u32) {
                 self.0.borrow_mut().devices[0].restart();
-            }
-        }
-        struct Shared<'a>(&'a core::cell::RefCell<Line<1>>);
-        impl Bus for Shared<'_> {
-            fn reset(&mut self) -> Result<(), BusError> {
-                self.0.borrow_mut().reset()
-            }
-            fn exchange(&mut self, bits: u8, count: u8) -> Result<u8, BusError> {
-                self.0.borrow_mut().exchange(bits, count)
             }
         }
         let line = core::cell::RefCell::new(Line::new([sensor(1, 400)]));

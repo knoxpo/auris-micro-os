@@ -1,7 +1,7 @@
 ---
-description: Ask a running device how it sleeps, how late its deadlines were, what keeps it awake, and its time.
+description: Ask a running device how it sleeps, how late its deadlines were, what keeps it awake, its time and its battery.
 branch: main
-code: [tools/cli/src/shell.rs, crates/shell/src/commands.rs, ports/esp32/start/src/shell/answers.rs, crates/shell/src/sleep.rs]
+code: [tools/cli/src/shell.rs, crates/shell/src/commands.rs, ports/esp32/start/src/shell/answers.rs, crates/shell/src/sleep.rs, crates/power/src/lib.rs, crates/auris/src/power.rs]
 ---
 
 # auris inspect power
@@ -68,6 +68,22 @@ last jump  from 2026-12-28 22:49:24 UTC to 2026-12-29 00:49:24 UTC, by a compute
 
 `within` is how far off the time can be by now. `local` needs a time zone. The device gets the time of this computer when the command connects, before it answers.
 
+## The battery
+
+With [`[services.power]`](https://github.com/knoxpo/auris-micro-os/blob/main/docs/power.md) and `source = "battery"`, the last lines are these:
+
+```text
+battery    3912 mV, calibrated, 1 s ago
+enough     yes
+```
+
+| Line | Means |
+|---|---|
+| `battery` | The last voltage that the program measured, and how long ago. Or `no voltage` with the reason, such as `TooLow` for a pin near 0 V |
+| `enough` | What `board::enough_power()` answers the program now. After `no` comes the reason |
+
+The question does not measure. So the lines are missing until the program has called `measure` for the first time, and always on mains. It is a voltage and not a percentage, because [the voltage alone does not tell](https://github.com/knoxpo/auris-micro-os/blob/main/docs/power.md#no-percentage) how full a battery is.
+
 ## No answer
 
 In deep sleep and off, a device hears nothing. The command then says so and ends with exit code 3. Wake the device with its button or its reset pin, and ask again while it is awake. From light sleep, the question wakes it.
@@ -76,6 +92,4 @@ In deep sleep and off, a device hears nothing. The command then says so and ends
 
 `--port` chooses the board, and `--json` prints the text in the field `output`. In any terminal with the shell, the command `power` prints the same.
 
-It does not show the battery yet.
-
-It works in the emulator. Nobody has run it with a real board yet.
+It works in the emulator and on the ESP32. No real battery was connected yet.

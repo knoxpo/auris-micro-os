@@ -2,12 +2,14 @@
 //! file. `auris-board` reads and checks them.
 
 use std::{
-    env, fs,
+    env,
+    fs::{self, File},
+    io::{self, Write},
     path::{Path, PathBuf},
     process::Stdio,
 };
 
-use auris_board::{Dependency, Problem, QUESTION, Refused, SETTINGS, Sources, Target};
+use auris_board::{Dependency, LOCK, Problem, QUESTION, Refused, SETTINGS, Sources, Target};
 
 use crate::{
     device_crate,
@@ -101,8 +103,45 @@ pub fn find(from: &Path) -> Result<Project, Failure> {
 }
 
 /// As [`find`], before a build of the project.
-pub fn find_to_build(from: &Path, locked: bool) -> Result<Project, Failure> {
-    find_with(from, Packages::ForBuild { locked })
+///
+/// Gives each new volume in flash its place, and writes that into `storage.lock`. A release has to have all of them
+/// there already: if nobody commits that file, the next release could have other places, and lose the files on devices.
+pub fn find_to_build(from: &Path, locked: bool, is_release: bool) -> Result<Project, Failure> {
+    let mut project = find_with(from, Packages::ForBuild { locked })?;
+    if let Some(text) = &project.files.storage.new_lock {
+        if locked || is_release {
+            let why = if locked {
+                "with --locked nothing may change"
+            } else {
+                "a release does not choose places"
+            };
+            return Err(Failure::failed(format!(
+                "{SETTINGS} has a volume that {LOCK} does not have yet, and {why}. Run `auris build` once, and commit {LOCK}"
+            )));
+        }
+        write_lock(&project.folder, project.files.storage.has_lock, text)?;
+        print_error(&format!(
+            "{LOCK} now says where each volume is in flash. Keep it in Git, because devices have their files there"
+        ));
+        project.files.storage.new_lock = None;
+    }
+    Ok(project)
+}
+
+/// Whole or not at all, because half of the file would give volumes other places.
+fn write_lock(folder: &Path, was_read: bool, text: &str) -> Result<(), Failure> {
+    let (path, new) = (folder.join(LOCK), folder.join(format!("{LOCK}.new")));
+    let write = || {
+        // One that is there and could not be read has places that would be lost.
+        if !was_read && path.symlink_metadata().is_ok() {
+            return Err(io::Error::other("it is there, but cannot be read"));
+        }
+        let mut file = File::create(&new)?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+        fs::rename(&new, &path)
+    };
+    write().map_err(|e| Failure::failed(format!("cannot write {}: {e}", path.display())))
 }
 
 fn find_with(from: &Path, packages: Packages) -> Result<Project, Failure> {

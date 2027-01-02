@@ -5,6 +5,10 @@ code:
   - crates/device/src/lib.rs
   - crates/device/src/light/v1.rs
   - crates/device/src/light_sensor/v1.rs
+  - crates/device/src/temperature/v1.rs
+  - crates/device/src/humidity/v1.rs
+  - crates/device/src/climate/v1.rs
+  - crates/device/src/distance/v1.rs
   - crates/device/src/simulated.rs
   - crates/device/src/check.rs
   - crates/auris/src/wiring.rs
@@ -20,7 +24,7 @@ code:
 
 A program that blinks a light does not have to know which light it is. It can ask for the **kind** of device, such as "a light". Then the same program works with a light on a pin and with one on a PWM output.
 
-This part is new, and its first version can still change. **It was only simulated:** it passes tests on the computer and in part in an emulator, and no real light and no real light sensor was used.
+This part is new, and its first version can still change. **It was only simulated:** it passes tests on the computer and in part in an emulator, and no real light and no real sensor was used.
 
 ## One program for every light
 
@@ -50,12 +54,17 @@ The program behind `in_thread` sees only a light, and not which part it is. `boa
 
 | Name | Trait | What it can do | Drivers |
 |---|---|---|---|
-| `light.v1` | `light::v1::Light` | On and off | `auris-gpio-led`, `auris-pwm-led` |
-| `light.dim.v1` | `light::v1::Dim` | A brightness | `auris-pwm-led` |
-| `light.color.v1` | `light::v1::Color` | A colour | None yet |
-| `light.strip.v1`, `light.bank.v1` | `light::v1::Lights` | Many lights in a row, with or without colours | None yet |
+| `light.v1` | `light::v1::Light` | On and off | `auris-gpio-led`, `auris-pwm-led`, `auris-rgb-led` |
+| `light.dim.v1` | `light::v1::Dim` | A brightness | `auris-pwm-led`, `auris-rgb-led` |
+| `light.color.v1` | `light::v1::Color` | A colour | `auris-rgb-led` |
+| `light.strip.v1` | `light::v1::Lights` | Many lights in a row, with colours | `auris-ws2812` |
+| `light.bank.v1` | `light::v1::Lights` | Many lights without | None yet |
 | `sensor.light.v1` | `light_sensor::v1::LightSensor` | One measurement of the light | `auris-bh1750`, `auris-veml7700` |
 | `sensor.light.continuous.v1` | `light_sensor::v1::ContinuousLight` | One measurement after the other | `auris-bh1750`, `auris-veml7700` |
+| `sensor.temperature.v1` | `temperature::v1::TemperatureSensor` | The temperature | `auris-ds18b20`, `auris-sht3x` |
+| `sensor.humidity.v1` | `humidity::v1::HumiditySensor` | The humidity of the air | `auris-sht3x` |
+| `sensor.climate.v1` | `climate::v1::ClimateSensor` | Both at the same moment | `auris-sht3x` |
+| `sensor.distance.v1` | `distance::v1::DistanceSensor` | How far away something is | `auris-vl53l0x` |
 
 A program lists everything that it needs, such as `impl Light + Dim`. If the part cannot do it, the program does not compile, and the message says what is missing:
 
@@ -90,6 +99,54 @@ signal(&cx, &mut lamp)?;
 - The brightness is the light that comes out. To the eye, half of it looks much brighter than half.
 - Above 0 a light never becomes dark, however small the brightness is.
 
+## A light with a colour
+
+The driver `auris-rgb-led` makes one light of three PWM outputs. It is also a package that the project adds:
+
+```toml
+[devices.mood]
+class = "light.color.v1"
+driver = "auris-rgb-led"
+bind = { red = 32, green = 33, blue = 27 }
+frequency_hz = 1000
+```
+
+```rust
+use auris::device::light::v1::{Color, Rgb};
+
+let mut mood = board.mood.in_thread(&cx);
+wait(mood.set_color(Rgb::new(255, 80, 0)))?;
+signal(&cx, &mut mood)?;
+```
+
+- `set_color` does not turn the light on. The light is white at the start.
+- 255 is all of a colour. The brightness makes all three darker together.
+
+## A strip of LEDs
+
+The driver `auris-ws2812` is for LEDs in a row on one wire. It is also a package that the project adds:
+
+```toml
+[devices.shelf]
+class = "light.strip.v1"
+driver = "auris-ws2812"
+bind = { data = 27 }
+leds = 60
+```
+
+```rust
+use auris::device::light::v1::{Lights, Rgb};
+
+let mut shelf = board.shelf.in_thread(&cx);
+wait(shelf.fill(Rgb::new(40, 20, 0)))?;
+wait(shelf.write(10, &[Rgb::new(0, 0, 255); 5]))?;
+```
+
+- `fill` gives all LEDs one colour, and `write` gives some of them their own, from a number on that counts from 0.
+- With `class = "light.v1"`, `"light.dim.v1"` or `"light.color.v1"`, the whole strip is one light, and fits the programs above.
+- [`examples/lamp.rs`](../../../../../examples/lamp.rs) blinks with any light. `examples/esp32/lamp-pin`, `lamp-pwm` and `lamp-strip` build it, and differ only in the board file and the driver.
+- [Its page](catalog/ws2812.md) shows how to connect one.
+
 ## A light sensor
 
 Two drivers can be behind a light sensor: [`auris-bh1750`](../../../../../examples/packages/bh1750/README.md) and [`auris-veml7700`](../../../../../examples/packages/veml7700/README.md). **Both are only simulated: no real sensor was connected.** The project [adds one of them](#a-driver-from-a-package), and the board file names it:
@@ -122,6 +179,37 @@ A program gives it the sensor of the board file, with `show(board.room.in_thread
 - A value is in thousandths of a lux. `quality` says `AtLeast` at the end of the range, `AtMost` for what cannot be told from darkness, and `Uncertain` for a value in doubt.
 - What a part can measure differs. `light_limits()` says where its range ends and how long a value takes.
 - [`examples/light.rs`](../../../../../examples/light.rs) is this program as a whole. `examples/esp32/light-bh1750` and `light-veml7700` build it, and differ only in the board file and the driver. It ran with both in the emulator, which has no sensor, so every measurement ended in an error there.
+
+## A temperature or a distance
+
+The sensors [DS18B20](catalog/ds18b20.md) and [VL53L0X](catalog/vl53l0x.md) have their drivers inside Auris. `measure` still works as before. With `in_thread`, they fit a program for any sensor of their kind:
+
+```rust
+use auris::device::{distance::v1::DistanceSensor, temperature::v1::TemperatureSensor};
+
+fn show(mut room: impl TemperatureSensor, mut door: impl DistanceSensor) {
+    match wait(room.measure_temperature()) {
+        Ok(found) => println!(
+            "{} thousandths of a degree, {:?}",
+            found.value.millicelsius, found.quality
+        ),
+        Err(error) => println!("no temperature: {error:?}"),
+    }
+    match wait(door.measure_distance()) {
+        Ok(found) => println!("{} mm", found.value.millimeters),
+        Err(error) => println!("no distance: {error:?}"),
+    }
+}
+
+show(board.room.in_thread(&cx), board.distance.in_thread(&cx));
+```
+
+- `quality` of a temperature says `AtMost` at the cold end of the range and `AtLeast` at the warm end: it is at least as cold or as hot as that. Humidity has no such ends, and is `Good` also at 0 and 100 %. With both at once, each value has its own quality.
+- If nothing is there, or it is too near or too far, that is the error `NoValue` with the reason, and never a number.
+- With several DS18B20 on one line, use `measure_at`. `in_thread` is for the only one.
+- To keep the result of `in_thread` in a variable and then call `measure`, `drop` it first. Passed on directly, as here, it ends by itself.
+- What only one part knows, such as the `signal` of the VL53L0X, comes from `measure`.
+- The [SHT3x](catalog/sht3x.md#as-a-kind-of-device) measures temperature and humidity. A board file cannot name its driver yet, so the program makes it.
 
 ## A driver from a package
 
@@ -179,11 +267,11 @@ async fn blink(mut lamp: board::lamp::Device) {
 }
 ```
 
-While a driver waits for its part, the other tasks go on. The I2C bus of the board module is not async yet, so during a transfer all tasks of the thread wait. The devices with a driver inside Auris, such as `auris-gpio-led`, have only `in_thread`.
+While a driver waits for its part, the other tasks go on. The I2C bus of the board module is not async yet, so during a transfer all tasks of the thread wait. The devices with a driver inside Auris, such as `auris-gpio-led`, have only `in_thread`. The DS18B20, the VL53L0X and the SHT3x block their thread while they measure.
 
 ## Tests on the computer
 
-With the feature `simulated` of `auris`, `auris::device::simulated` has pretended devices. Use it only for tests on the computer. `SimulatedLight` keeps what it was told, and fails if the test wants that. `SimulatedLightSensor` gives the answers that the test prepared.
+With the feature `simulated` of `auris`, `auris::device::simulated` has pretended devices. Use it only for tests on the computer. `SimulatedLight` keeps what it was told, and fails if the test wants that. `SimulatedLightSensor`, `SimulatedClimateSensor` and `SimulatedDistanceSensor` give the answers that the test prepared.
 
 `auris::device::check` has the tests that every driver of a kind has to pass. A driver of your own can use them too.
 

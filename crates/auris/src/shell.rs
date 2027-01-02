@@ -27,6 +27,9 @@
 //! With `&[]` in place of the keys, only development builds have a shell, and `auris` makes no release with one. A key that
 //! signs updates must not be in the list, and does not open the shell.
 //!
+//! A program with a [board module](crate::board) also has `board::pins`, which shows the pins of the board file and
+//! changes none: `shell::commands![board::pins]`.
+//!
 //! `level` is a function with [`command`](crate::command). `shell::commands![]` is for a program that has
 //! only the built-in commands, and [`apps`] for one with several apps.
 //!
@@ -42,6 +45,10 @@ pub use auris_start_esp32::shell::{STACK, over_cable};
 
 #[doc(hidden)]
 pub use auris_shell::{Arguments as __Arguments, Command as __Command};
+/// Behind the command `pins` of a board module.
+#[cfg(all(feature = "esp32", target_arch = "xtensa"))]
+#[doc(hidden)]
+pub use auris_start_esp32::shell::pins as __pins;
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
 #[doc(hidden)]
 pub use auris_start_esp32::shell::print as __print;

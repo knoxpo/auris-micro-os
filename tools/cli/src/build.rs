@@ -131,7 +131,7 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
 /// Also returns what to print. In JSON, that has the report in it.
 pub fn build(wanted: Wanted) -> Result<(Image, String, Report), Failure> {
     let here = project::here()?;
-    let mut project = project::find_to_build(&here, wanted.locked)?;
+    let mut project = project::find_to_build(&here, wanted.locked, wanted.release)?;
     if !wanted.json {
         project.show_warnings();
     }
@@ -153,7 +153,7 @@ pub fn build(wanted: Wanted) -> Result<(Image, String, Report), Failure> {
 /// is in the report, such as its size, there is a report too, and the reason beside it.
 pub fn measure(locked: bool, json: bool) -> Result<(Project, Report, Option<Failure>), Failure> {
     let here = project::here()?;
-    let mut project = project::find_to_build(&here, locked)?;
+    let mut project = project::find_to_build(&here, locked, false)?;
     let wanted = Wanted {
         locked,
         json,
@@ -660,6 +660,9 @@ fn features(project: &Project, layout: &FlashLayout) -> Vec<String> {
     if project.files.board.clock.is_some() {
         features.extend(["--features".into(), "auris/clock".into()]);
     }
+    if !project.files.storage.volumes.is_empty() {
+        features.extend(["--features".into(), "auris/storage".into()]);
+    }
     features
 }
 
@@ -981,6 +984,8 @@ mod tests {
             let layout = FlashLayout::named(size.layout).unwrap();
             assert_eq!(layout.size, size.kib * 1024, "{}", size.layout);
             assert_eq!(auris_board::flash_kib(size.id), Some(size.kib));
+            let volumes = layout.volumes.map_or(0, |part| part.size());
+            assert_eq!(volumes, size.volumes_kib * 1024, "{}", size.layout);
         }
     }
 

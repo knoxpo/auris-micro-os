@@ -78,7 +78,7 @@ fn everything_else_is_refused() {
         (
             &format!("{signed}commands = [\"look\", \"settings\"]\n"),
             7,
-            "the group settings of commands is planned",
+            "there is no group settings of built-in commands",
         ),
         (
             &format!("{signed}commands = [\"look\", \"files\"]\n"),
