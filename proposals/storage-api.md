@@ -265,7 +265,7 @@ report shows it. The smallest volume has 8 blocks: 4 KiB in RAM, and 32 KiB in f
    blocks and wrong keys are refused, and a restored copy gives nothing away.
 5. **In the `auris` package:** the macros, typed settings, an example and documentation.
    Built, and described in [files](../apps/docs/content/docs/sdk/storage.md). The example `examples/esp32/files`
-   passed in the emulator, and not yet on the ESP32. Two things differ from the plan: `list` takes the folder, and
+   passed in the emulator and on the ESP32. Two things differ from the plan: `list` takes the folder, and
    the settings are [`auris::settings!`](../apps/docs/content/docs/sdk/settings.md), which was built first.
 6. **Outside devices.** They need an SPI driver first, and a real device to test with.
 

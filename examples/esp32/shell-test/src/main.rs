@@ -21,12 +21,17 @@ mod with_shell {
     #[cfg(not(feature = "key"))]
     const ACCESS: Access = Access::new("shell-test", &[]);
 
-    #[cfg(not(any(feature = "commands", feature = "settings")))]
+    #[cfg(not(any(feature = "commands", feature = "settings", feature = "files")))]
     const COMMANDS: &Commands = shell::commands![];
     #[cfg(feature = "settings")]
     const COMMANDS: &Commands = {
         use super::settings::{get, set, settings, unset};
         shell::commands![settings, get, set, unset]
+    };
+    #[cfg(feature = "files")]
+    const COMMANDS: &Commands = {
+        use super::storage::{cat, cp, ls, mkdir, mv, rm, space, write};
+        shell::commands![ls, cat, write, cp, mv, rm, mkdir, space]
     };
     #[cfg(all(feature = "commands", not(feature = "settings")))]
     const COMMANDS: &Commands = {
@@ -80,6 +85,42 @@ mod settings {
         offset: i16 = -5,
         night: bool = false,
         name: Text<16> = Text::new("Lamp"),
+    }
+}
+
+#[cfg(feature = "files")]
+auris::storage!();
+
+/// What the commands for files find.
+#[cfg(feature = "files")]
+mod volumes {
+    use auris::ThreadCx;
+
+    use super::storage::{self, Error, File, Open};
+
+    /// Mounts two of the volumes, each with a file that fills a part of it. Returns one that stays open. In flash,
+    /// another test may have left something else, which is lost.
+    pub fn prepare(cx: &ThreadCx) -> Result<File<'_>, Error> {
+        for (volume, lines) in [
+            (storage::volume!("data"), 192),
+            (storage::volume!("scratch"), 24),
+        ] {
+            let files = match volume.mount(cx) {
+                // Lite and Nano have no room for volumes in flash.
+                Err(Error::DiskOutside) => continue,
+                Err(_) => volume.format(cx)?,
+                Ok(files) => files,
+            };
+            let mut file = files.open(cx, "big", Open::Replace)?;
+            for _ in 0..lines {
+                file.write(&[b'.'; 63])?;
+                file.write(b"\n")?;
+            }
+            file.close()?;
+        }
+        let scratch = storage::mount!(cx, "scratch")?;
+        scratch.put(cx, "held", b"\x1b[2J")?;
+        scratch.open(cx, "held", Open::Read)
     }
 }
 
@@ -183,8 +224,8 @@ fn pretend_noise() {
     println!("shell test: the emulator pretends to have noise");
 }
 
-/// A thread that uses the settings needs more.
-const TEXT_STACK: usize = if cfg!(feature = "settings") {
+/// A thread that uses the settings or files needs more.
+const TEXT_STACK: usize = if cfg!(any(feature = "settings", feature = "files")) {
     8192
 } else {
     4096
@@ -201,6 +242,13 @@ fn text(cx: ThreadCx) -> ! {
     // Sets the pins up, and keeps them.
     #[cfg(feature = "commands")]
     let _board = board::Board::take();
+    #[cfg(feature = "files")]
+    let _held = volumes::prepare(&cx);
+    #[cfg(feature = "files")]
+    match &_held {
+        Ok(_) => println!("shell test: the volumes are ready"),
+        Err(e) => println!("shell test: no volumes: {e:?}"),
+    }
     #[cfg(feature = "key")]
     let mut pretend = reset::emulated();
     loop {

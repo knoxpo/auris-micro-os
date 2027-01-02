@@ -90,6 +90,49 @@ A volume that is not in `auris.toml` does not compile, and the message lists tho
 
 While no device has files that matter, you can delete `storage.lock` and build again.
 
+## In the shell
+
+A program with the [shell](shell.md) can list eight commands for its files. They are there only if the program names them, and take about 3.5 KB of code:
+
+```rust
+use storage::{cat, cp, ls, mkdir, mv, rm, space, write};
+
+shell::commands![ls, cat, write, cp, mv, rm, mkdir, space]
+```
+
+A path begins with the name of the volume:
+
+```
+lamp> space
+data             51584 of 65536 bytes are free
+scratch          not mounted by the program
+lamp> write data/note.txt "two words"
+lamp> ls data
+       9 note.txt
+  folder docs
+lamp> mv data/note.txt data/docs/note.txt
+lamp> cat data/docs/note.txt
+two words
+```
+
+| Command | What it does |
+|---|---|
+| `ls <folder>` | Lists a folder, such as `data` or `data/docs` |
+| `cat <file>` | Shows a file. Bytes that are no plain text appear as `\x1b` |
+| `write <file> <text>` | Gives a file this text as its whole content |
+| `cp <from> <to>` | Copies a file, also to another volume, over another file if there is one |
+| `mv <from> <to>` | Moves or renames in one volume |
+| `rm <path>` | Deletes a file or an empty folder. Nobody asks again |
+| `mkdir <folder>` | Makes a folder |
+| `space` | Lists the volumes, and how much is free |
+
+- **They reach the volumes of `auris.toml` and nothing else:** no settings, no pairing keys and no program.
+- **Only volumes that the program has mounted.** The shell never mounts one itself, because that could erase a volume that the program uses by position.
+- **A file that the program has open** cannot be changed or removed. While `cat` shows a file, the program cannot write to it, and gets `Busy`.
+- **If a command fails,** the files are as before.
+- A line has at most 120 characters. For larger files, write a command of your own.
+- In a signed release they are there like any command of your own, also with `commands = ["look"]`.
+
 ## A volume that cannot be mounted
 
 Flash that was never written counts as new, and mounting makes an empty volume. Auris never erases anything else by itself. If something else is there, `mount!` gives `Unknown`, and if the volume is broken, `Damaged`. To erase it and begin again:

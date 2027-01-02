@@ -55,7 +55,7 @@ An iPhone paired with the [`bluetooth` example](connect/first-connection.md) on 
 | Recovery with every slot damaged, U-04 | Done, in all four profiles |
 | [Signing](cli/ota.md) | Works. Missing: a key that is kept in hardware |
 | [Update](ota/updates.md), also [over the cable](ota/cable.md) | Works on the ESP32, also after [real power cuts](../../../../benchmarks/power-cuts-and-clock-esp32.txt) |
-| [Files](sdk/storage.md) | In the `auris` package, they work in the emulator, and have not run on the ESP32 yet. The file system below them passed there, in flash and RAM, with resets while it wrote. Missing: cuts of the real power, encryption, and memory cards |
+| [Files](sdk/storage.md) | They work in the emulator and on the ESP32, in flash and RAM, also with resets while files are written. Missing: cuts of the real power, encryption, and memory cards |
 | [Settings](../../../../docs/storage.md) | Work on the ESP32. They were good after real power cuts. Programs use them with [`auris::settings`](sdk/settings.md) |
 | Diagnostics | Done. [Crash records](kernel/crash-records.md) and the [compact log](sdk/log.md) work on the ESP32 |
 | Power cuts at 11 points | Simulated on the computer. On the ESP32 in `micro`, [6 real cuts](../../../../benchmarks/power-cuts-and-clock-esp32.txt) at four stages passed, and [7 more](../../../../benchmarks/power-pulls-at-points-esp32.txt), each at [a point of its own](contributing/scripts.md#a-stop-at-each-of-the-11-points). Missing: many cuts at each point |
@@ -83,7 +83,7 @@ An iPhone paired with the [`bluetooth` example](connect/first-connection.md) on 
 | [Package metadata](../../../../docs/packages.md) | Done |
 | [Drivers in C](drivers/c-drivers.md), and one native and one C driver as packages | Done. Tried on the ESP32 with simulated sensors |
 | [UART](drivers/serial-lines.md), [SPI](sdk/devices.md#a-device-on-spi), [PWM](sdk/devices.md#pwm), [pulse inputs](sdk/devices.md#pulses) and [1-Wire](sdk/devices.md#a-temperature), also all at once beside I2C | Done on the ESP32 with nothing connected. No real device was tried |
-| [Device shell](sdk/shell.md) | Works on the ESP32 in Micro, also in a release. Missing: Lite and Nano on a board, pins and files. [Settings](sdk/settings.md) work in the emulator, and on the ESP32 without updates. Beside updates, the run on the ESP32 has not passed yet |
+| [Device shell](sdk/shell.md) | Works on the ESP32 in Micro, also in a release. Missing: Lite and Nano on a board. The commands for [files](sdk/storage.md#in-the-shell) work in the emulator and on the ESP32. [Settings](sdk/settings.md) work in the emulator, and on the ESP32 without updates. Beside updates, the run on the ESP32 has not passed yet |
 | [Sleep, schedules](sdk/sleep-schedules.md) and [the time of day](sdk/clock.md) | Partly. They work on the ESP32. The current was not measured |
 | [Marketplaces](cli/marketplace.md), [`auris add`](cli/add.md) and [`auris publish`](cli/publish.md) | Partly. Tried on one Mac. No package is published yet |
 | [Power service](sdk/power.md) | Partly. It starts on the ESP32. No real battery was measured |

@@ -177,6 +177,9 @@ impl Storage {
         ({name:?}) => {{ &$crate::storage::VOLUME_{number} }};"
             );
         }
+        let commands: String = (self.volumes.iter().enumerate())
+            .map(|(number, volume)| format!("{:?} => VOLUME_{number}, ", volume.name))
+            .collect();
         let names: Vec<_> = self.volumes.iter().map(|v| v.name.as_str()).collect();
         let other = format!(
             "this takes the name of a volume in auris.toml, in quotes. The volumes are: {}",
@@ -198,6 +201,7 @@ impl Storage {
     }}
     #[allow(unused_imports)]
     pub(crate) use __mount as mount;
+    ::auris::__storage_commands! {{ {commands}}}
 "
         ))
     }

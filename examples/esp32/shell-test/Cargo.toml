@@ -16,6 +16,8 @@ crash-once = []
 commands = ["shell"]
 # Settings with a name and a type, and the commands for them.
 settings = ["shell", "auris/settings"]
+# Volumes, and the commands for files.
+files = ["shell", "auris/storage"]
 # The shell beside updates, in one thread. Both use the settings in flash.
 updates = ["shell", "auris/update"]
 # The key in AURIS_SHELL_KEY may sign in. For a build with `auris/shell-signed`, as `auris build --release` makes.

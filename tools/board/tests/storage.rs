@@ -190,6 +190,7 @@ fn the_module_has_each_volume() {
         "VOLUME_1: Volume = Volume::__in_ram(&MEMORY_1);",
         "(\"data\") => { &$crate::storage::VOLUME_0 };",
         "The volumes are: data, scratch",
+        "__storage_commands! { \"data\" => VOLUME_0, \"scratch\" => VOLUME_1, }",
     ] {
         assert!(code.contains(text), "{text} is not in: {code}");
     }

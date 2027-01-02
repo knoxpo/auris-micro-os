@@ -12,7 +12,7 @@ test = false
 bench = false
 
 [dependencies]
-auris = { workspace = true, features = ["esp32", "async", "storage"] }
+auris = { workspace = true, features = ["esp32", "async", "shell", "storage"] }
 acme-lumen = { path = "../../packages/ported" }
 acme-opt3001 = { path = "../../packages/opt3001" }
 auris-pwm-led.workspace = true

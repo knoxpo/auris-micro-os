@@ -1,6 +1,9 @@
 //! The examples of `sdk/storage.md` that are not in `examples/esp32/files`.
 
-use auris::ThreadCx;
+use auris::{
+    ThreadCx,
+    shell::{self, Commands},
+};
 
 use crate::storage::{self, Error, Files};
 
@@ -16,3 +19,9 @@ pub fn without_files(cx: &ThreadCx, data: [u8; 4], mut buf: [u8; 4]) -> Result<[
     volume.read(cx, 0, &mut buf)?;
     Ok(buf)
 }
+
+pub const COMMANDS: &Commands = {
+    use storage::{cat, cp, ls, mkdir, mv, rm, space, write};
+
+    shell::commands![ls, cat, write, cp, mv, rm, mkdir, space]
+};

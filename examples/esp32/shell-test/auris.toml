@@ -3,3 +3,17 @@ schema = 1
 [app]
 profile = "micro"
 board = "boards/pins.toml"
+
+# Only for the program with the feature `files`.
+[storage.data]
+on = "flash"
+size = "64 KiB"
+
+[storage.scratch]
+on = "ram"
+size = "8 KiB"
+
+# The program never mounts it.
+[storage.spare]
+on = "ram"
+size = "4 KiB"

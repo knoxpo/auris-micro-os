@@ -17,7 +17,8 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 ### The running device
 
-- Files and folders, in flash or in RAM, with the same code: a table `[storage.<name>]` in `auris.toml` makes a volume, and `auris::storage!` gives it to the program. `auris build` writes the places in flash to `storage.lock`, which belongs in Git. Flash needs the profile Micro. It works in the emulator, and has not run on the ESP32 yet. See [files](apps/docs/content/docs/sdk/storage.md).
+- Files and folders, in flash or in RAM, with the same code: a table `[storage.<name>]` in `auris.toml` makes a volume, and `auris::storage!` gives it to the program. `auris build` writes the places in flash to `storage.lock`, which belongs in Git. Flash needs the profile Micro. It works in the emulator and on the ESP32. See [files](apps/docs/content/docs/sdk/storage.md).
+- The shell can have commands for files: `ls`, `cat`, `write`, `cp`, `mv`, `rm`, `mkdir` and `space`. They reach the volumes that the program has mounted, and nothing else. They work in the emulator and on the ESP32. See [files](apps/docs/content/docs/sdk/storage.md#in-the-shell).
 - Settings with a name, a type and a default: `auris::settings!`, with the feature `settings`. Any thread reads and changes them, and the shell can have the commands `settings`, `get`, `set` and `unset`. They work in the emulator, and on the ESP32 in a program without updates. The run beside updates has not passed there yet. See [settings](apps/docs/content/docs/sdk/settings.md).
 - `auris inspect power` shows the battery of a program with `[services.power]`: the last voltage, how old it is, and whether there is enough. It works in the emulator and on the ESP32, but no battery was connected yet. See [auris inspect power](apps/docs/content/docs/cli/power.md#the-battery).
 

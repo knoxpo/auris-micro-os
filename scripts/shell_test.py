@@ -1,7 +1,7 @@
 """Talks to the shell of examples/esp32/shell-test: with the real `auris` command, in frames, and as somebody
 types in any terminal. Then to a release of it, whose shell runs only what is signed, and with the real command to
 examples/esp32/apps. At last, `auris time set` with a release. shell_test.sh starts it. Arguments: all, or time,
-tasks, power or settings for only that part, `auris`, the folder with the programs and keys, and then
+tasks, power, settings or files for only that part, `auris`, the folder with the programs and keys, and then
 either the port of the board, or the emulator, the size of the profile, and an image that starts on trial or
 nothing.
 It ends by itself after LIMIT seconds, whatever the device does."""
@@ -808,7 +808,14 @@ if which == "all" and len(rest) > 2 and rest[2]:
 
 
 def start_with(image):
-    return Board(rest[0], image) if len(rest) == 1 else Emulator(rest[0], image, int(rest[1]))
+    if len(rest) == 1:
+        return Board(rest[0], image)
+    size = int(rest[1])
+    # Its volume in flash is behind the system.
+    with open(f"{work}/volumes") as f:
+        if image == f"{work}/files/all.img" and "data" in f.read():
+            size += 64 << 10
+    return Emulator(rest[0], image, size)
 
 
 def ended():
@@ -1100,6 +1107,117 @@ name                 "Lamp" (default)
     check("nothing crashed", b"panic in thread" not in everything and b"exception: " not in everything, everything[-2000:])
 
 
+def space(volume):
+    """How much is free."""
+    out = ends("", "space", 0, volume)
+    return int(re.search(rf"^{volume} +(\d+) of \d+ bytes are free$", out, re.M)[1])
+
+
+def listed(folder):
+    """The names in a folder, with the size of each file."""
+    rows = [row.split(maxsplit=1) for row in ends("", f"ls {folder}", 0, "").splitlines()]
+    return {name: size for size, name in rows}
+
+
+def without_files(folder):
+    """Removes what an earlier run left."""
+    for name, size in listed(folder).items():
+        if name not in ("big", "held"):
+            if size == "folder":
+                without_files(f"{folder}/{name}")
+            ends("", f"rm {folder}/{name}", 0, "")
+
+
+def files_in(volume, big):
+    """Each command, and each mistake, in one volume."""
+    without_files(volume)
+    own = {"big": str(big), "held": "4"} if volume == "scratch" else {"big": str(big)}
+    ends("", f'write {volume}/a.txt "two words"', 0, "")
+    out = ends("shows what was written", f"cat {volume}/a.txt", 0, "two words\n")
+    check("and nothing else", out == "two words\n", out)
+    out = ends("", f"cat {volume}/big", 0, "....\n")
+    check(f"{volume}: a large file is shown whole", out == ("." * 63 + "\n") * (big // 64), len(out))
+    ends("", f"mkdir {volume}/docs", 0, "")
+    ends("", f"cp {volume}/a.txt {volume}/docs/b.txt", 0, "")
+    ends("", f"mv {volume}/a.txt {volume}/docs/a.txt", 0, "")
+    check(f"{volume}: the folder has both", listed(f"{volume}/docs") == {"a.txt": "9", "b.txt": "9"})
+    check(f"{volume}: and the volume only the folder", listed(volume) == {**own, "docs": "folder"})
+    ends("", f"rm {volume}/docs", 1, "the folder is not empty")
+    ends("", f"mkdir {volume}/docs", 1, "there is something with this name already")
+    ends("", f"cat {volume}/docs", 1, "this is a folder where a file is needed")
+    ends("", f"mv {volume}/docs {volume}/docs/c", 1, "A folder cannot be inside itself")
+    for line in (f"cat {volume}/none", f"rm {volume}/none", f"mv {volume}/none {volume}/x", f"cp {volume}/none {volume}/x",
+                 f"ls {volume}/none", f"write {volume}/none/x 1"):
+        ends("", line, 1, "there is no such file or folder")
+    long = "n" * 65
+    for line in (f"write {volume}/{long} 1", f"mkdir {volume}/{long}"):
+        ends("", line, 1, "a name has 1 to 64 bytes")
+    ends("", f"write {volume}/{long[1:]} 1", 0, "")
+    ends("", f"rm {volume}/{long[1:]}", 0, "")
+    check(f"{volume}: no mistake left anything", listed(volume) == {**own, "docs": "folder"})
+    # Until nothing fits any more.
+    for copies in range(20):
+        free = space(volume)
+        status, out, err = shell(f"cp {volume}/big {volume}/fill{copies}")
+        if status:
+            break
+    check(f"{volume}: full after {copies} copies", status == 1 and copies > 0 and "the volume is full" in out + err, (status, out, err))
+    check(f"{volume}: and the last one left nothing", f"fill{copies}" not in listed(volume) and space(volume) == free)
+    ends("", f"cp {volume}/big {volume}/docs/a.txt", 1, "the volume is full")
+    ends("a file that could not be replaced is as before", f"cat {volume}/docs/a.txt", 0, "two words\n")
+    for copy in range(copies):
+        ends("", f"rm {volume}/fill{copy}", 0, "")
+
+
+def files():
+    """Files in a volume in RAM, and in Micro also in one in flash."""
+    global everything
+    everything = b""
+    device.open(reset=True)
+    start = listen(120, lambda data: b"the volumes are ready" in data)
+    check("files: the program has mounted its volumes", b"the volumes are ready" in start, start)
+    with open(f"{work}/volumes") as f:
+        volumes = f.read().split()
+    before = system_flash()
+    for volume in volumes:
+        files_in(volume, 64 * (24 if volume == "scratch" else 192))
+    ends("nothing steers the terminal", "cat scratch/held", 0, "\\x1b[2J\n")
+    ends("", "rm scratch/held", 1, "the program has this file open")
+    if "data" in volumes:
+        ends("", "cp data/docs/a.txt scratch/from-flash", 0, "")
+        ends("", "cat scratch/from-flash", 0, "two words\n")
+        ends("", "mv data/docs/a.txt scratch/x", 1, "this only works in one volume")
+    else:
+        ends("there is no place for it in flash", "ls data", 1, "the volume does not work")
+    ends("", "ls spare", 1, "the program has not mounted this volume")
+    ends("", "space", 0, "not mounted by the program")
+    for path in ("settings", "settings/65281", "slot-a", "0x20000", "/", "/scratch/big", "..", "../scratch/big", "Scratch/big", '""'):
+        ends("only volumes can be reached", f"cat {path}", 1, "a path begins with a volume")
+        ends("", f"write {path} 1", 1, "a path begins with a volume")
+    for path in ("scratch/../settings", "scratch/./big", "scratch//big"):
+        ends("", f"cat {path}", 1, "a name has 1 to 64 bytes")
+    for line in ("ls", "cat", "write scratch/x", "cp scratch/big", "mv scratch/big", "rm", "mkdir", "space all"):
+        ends("", line, 2, "does not take these arguments")
+    out = ends("", "threads", 0, "console")
+    used_stack("files", out, "console")
+    used_stack("files", out, "text", "the thread that mounts")
+    ends("", "restart", 0, "the outputs are off, and the device restarts")
+    check("the device starts again", starts_again())
+    check("after a restart, the volume in RAM is new", set(listed("scratch")) == {"big", "held"})
+    if "data" in volumes:
+        ends("and the one in flash has its files", "cat data/docs/a.txt", 0, "two words\n")
+        without_files("data")
+    check("nothing else in flash has changed", system_flash() == before)
+    check("nothing crashed", b"panic in thread" not in everything and b"exception: " not in everything, everything[-2000:])
+
+
+def system_flash():
+    """All of flash but the volumes. Only the emulator shows it."""
+    if isinstance(device, Emulator):
+        with open(device.flash, "rb") as f:
+            return f.read(int(rest[1]))
+
+
 TESTS = [("test", development_build), ("release", signed_release), ("off", without_shell), ("apps", two_apps),
          ("log", lambda: with_log(False)), ("log-release", lambda: with_log(True))]
 TIME_TESTS = [("clock", signed_time), ("signed", without_clock), ("clock-off", clock_without_shell)]
@@ -1107,9 +1225,10 @@ POWER_TESTS = [("power", battery)]
 # Nano has no updates.
 SETTINGS_TESTS = [("settings", lambda: settings(False)), ("settings-updates", lambda: settings(True))]
 SETTINGS_TESTS = [test for test in SETTINGS_TESTS if os.path.exists(f"{work}/{test[0]}")]
+FILES_TESTS = [("files", files)]
 TASK_TESTS = [("times", processor_times), ("times-signed", processor_times_signed)]
-for image, test in {"all": TESTS + TIME_TESTS + TASK_TESTS + POWER_TESTS + SETTINGS_TESTS, "time": TIME_TESTS, "tasks": TASK_TESTS,
-                    "power": POWER_TESTS, "settings": SETTINGS_TESTS}[which]:
+for image, test in {"all": TESTS + TIME_TESTS + TASK_TESTS + POWER_TESTS + SETTINGS_TESTS + FILES_TESTS, "time": TIME_TESTS, "tasks": TASK_TESTS,
+                    "power": POWER_TESTS, "settings": SETTINGS_TESTS, "files": FILES_TESTS}[which]:
     device = start_with(f"{work}/{image}/all.img")
     try:
         test()

@@ -98,7 +98,7 @@ this command does not take these arguments. Type help to see them
 - **What it writes to `out`** goes to whoever typed the command.
 - **An `Err`** says why it did not work. A script gets the exit code 1 then.
 
-With [settings](settings.md), four commands are ready to list: `settings`, `get`, `set` and `unset`.
+With [settings](settings.md), four commands are ready to list: `settings`, `get`, `set` and `unset`. With [files](storage.md#in-the-shell), eight are: `ls`, `cat`, `write`, `cp`, `mv`, `rm`, `mkdir` and `space`.
 
 The compiler refuses a name twice and the name of a built-in command. It warns about a command that no list has.
 
@@ -286,7 +286,7 @@ You type as before: [`auris shell`](../cli/shell.md) signs by itself. The device
 | Flash | 13,712 bytes. In Nano, 16,288 | 10,896 bytes |
 | Flash in a signed release | 67,792 bytes. In Nano, 70,384 | 15,664 bytes, because updates check signatures too |
 | Instruction memory, already part of the flash | 2,096 bytes. In Nano, 3,592 | |
-| Data memory | About 1 KB, and `shell::STACK` for its thread: 6 KiB, 8 KiB with [settings](settings.md), or 16 KiB in a signed release | It uses the stack of the updates |
+| Data memory | About 1 KB, and `shell::STACK` for its thread: 6 KiB, 8 KiB with [settings](settings.md) or [files](storage.md), or 16 KiB in a signed release | It uses the stack of the updates |
 
 This is without a command of your own, and in a signed release with `look` only and no clock, measured in the build. Each of those adds its code, its name and its help. A program without the feature `shell` holds nothing of it.
 

@@ -197,6 +197,15 @@ impl Volume {
         })
     }
 
+    /// Its files, if the program uses it for files. The shell must not mount a volume itself: one that is blank would
+    /// become a volume with files, although the program may use it by position.
+    #[cfg(feature = "shell")]
+    fn mounted(&'static self, cx: &ThreadCx) -> Result<Option<Files>> {
+        self.with(cx, |state, _| {
+            Ok(state.is_mounted.then_some(Files { volume: self }))
+        })
+    }
+
     /// Makes an empty volume for files. **Everything in it is lost.** A file that is open cannot be used any more.
     pub fn format(&'static self, cx: &ThreadCx) -> Result<Files> {
         self.with(cx, |state, disk| {
@@ -425,5 +434,235 @@ impl Iterator for List<'_> {
             self.list = None;
         }
         next.transpose()
+    }
+}
+
+/// The commands of the shell for files. `auris::storage!` uses it, with the name of each volume.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __storage_commands {
+    ($($name:literal => $volume:ident),* $(,)?) => {
+        $crate::__if_shell! {
+            #[allow(dead_code)]
+            static __LIST: $crate::storage::__commands::List = &[$(($name, &$volume)),*];
+
+            /// Lists a folder, such as data or data/docs
+            #[allow(dead_code)]
+            #[$crate::command]
+            pub fn ls(cx: &$crate::ThreadCx, out: &mut $crate::shell::Out, folder: &str) -> $crate::shell::Result {
+                $crate::storage::__commands::ls(cx, out, __LIST, folder)
+            }
+
+            /// Shows a file
+            #[allow(dead_code)]
+            #[$crate::command]
+            pub fn cat(cx: &$crate::ThreadCx, out: &mut $crate::shell::Out, file: &str) -> $crate::shell::Result {
+                $crate::storage::__commands::cat(cx, out, __LIST, file)
+            }
+
+            /// Gives a file this text as its whole content
+            #[allow(dead_code)]
+            #[$crate::command]
+            pub fn write(
+                cx: &$crate::ThreadCx,
+                out: &mut $crate::shell::Out,
+                file: &str,
+                text: &str,
+            ) -> $crate::shell::Result {
+                $crate::storage::__commands::write(cx, out, __LIST, file, text)
+            }
+
+            /// Copies a file, over another one if it is there
+            #[allow(dead_code)]
+            #[$crate::command]
+            pub fn cp(
+                cx: &$crate::ThreadCx,
+                out: &mut $crate::shell::Out,
+                from: &str,
+                to: &str,
+            ) -> $crate::shell::Result {
+                $crate::storage::__commands::cp(cx, out, __LIST, from, to)
+            }
+
+            /// Moves or renames in one volume
+            #[allow(dead_code)]
+            #[$crate::command]
+            pub fn mv(
+                cx: &$crate::ThreadCx,
+                out: &mut $crate::shell::Out,
+                from: &str,
+                to: &str,
+            ) -> $crate::shell::Result {
+                $crate::storage::__commands::mv(cx, out, __LIST, from, to)
+            }
+
+            /// Deletes a file or an empty folder
+            #[allow(dead_code)]
+            #[$crate::command]
+            pub fn rm(cx: &$crate::ThreadCx, out: &mut $crate::shell::Out, path: &str) -> $crate::shell::Result {
+                $crate::storage::__commands::rm(cx, out, __LIST, path)
+            }
+
+            /// Makes a folder
+            #[allow(dead_code)]
+            #[$crate::command]
+            pub fn mkdir(cx: &$crate::ThreadCx, out: &mut $crate::shell::Out, folder: &str) -> $crate::shell::Result {
+                $crate::storage::__commands::mkdir(cx, out, __LIST, folder)
+            }
+
+            /// Lists the volumes, and how much is free
+            #[allow(dead_code)]
+            #[$crate::command]
+            pub fn space(cx: &$crate::ThreadCx, out: &mut $crate::shell::Out) -> $crate::shell::Result {
+                $crate::storage::__commands::space(cx, out, __LIST)
+            }
+        }
+    };
+}
+
+/// What the commands do. They reach the volumes in the list, and only those that the program uses for files.
+#[cfg(feature = "shell")]
+#[doc(hidden)]
+pub mod __commands {
+    use core::fmt::Write;
+
+    use super::{Error, Files, Open, Volume};
+    use crate::{
+        ThreadCx,
+        shell::{Error as Failed, Out, Result},
+    };
+
+    pub type List = &'static [(&'static str, &'static Volume)];
+
+    /// The volume in front of the first `/`, and the path in it.
+    fn find<'p>(
+        cx: &ThreadCx,
+        out: &mut Out,
+        list: List,
+        path: &'p str,
+    ) -> core::result::Result<(Files, &'p str), Failed> {
+        let (name, path) = path.split_once('/').unwrap_or((path, ""));
+        let (_, volume) = (list.iter().find(|(n, _)| *n == name)).ok_or(
+            "a path begins with a volume, such as data/a.txt. The command space lists them",
+        )?;
+        match volume.mounted(cx) {
+            Ok(Some(files)) => Ok((files, path)),
+            Ok(None) => Err("the program has not mounted this volume".into()),
+            Err(e) => Err(failed(out, e)),
+        }
+    }
+
+    fn failed(out: &mut Out, error: Error) -> Failed {
+        let text = match error {
+            Error::NotFound => "there is no such file or folder",
+            Error::Exists => "there is something with this name already",
+            Error::WrongKind => {
+                "this is a folder where a file is needed, or a file where a folder is needed"
+            }
+            Error::NotEmpty => "the folder is not empty",
+            Error::BadName => {
+                "a name has 1 to 64 bytes, and is not . or .. A folder cannot be inside itself"
+            }
+            Error::Busy => "the program has this file open",
+            Error::TooManyOpen => "the program has too many files open",
+            Error::Full => "the volume is full",
+            other => {
+                let _ = writeln!(out, "storage: {other:?}");
+                "the volume does not work"
+            }
+        };
+        text.into()
+    }
+
+    /// Only what cannot steer a terminal.
+    fn show(out: &mut Out, bytes: &[u8]) -> core::fmt::Result {
+        for byte in bytes {
+            match byte {
+                b'\n' | b' '..=b'~' => out.write_char(char::from(*byte))?,
+                _ => write!(out, "\\x{byte:02x}")?,
+            }
+        }
+        Ok(())
+    }
+
+    pub fn ls(cx: &ThreadCx, out: &mut Out, list: List, path: &str) -> Result {
+        let (files, path) = find(cx, out, list, path)?;
+        for entry in files.list(cx, path).map_err(|e| failed(out, e))? {
+            let entry = entry.map_err(|e| failed(out, e))?;
+            if entry.is_folder {
+                write!(out, "{:>8} ", "folder")?;
+            } else {
+                write!(out, "{:>8} ", entry.size)?;
+            }
+            show(out, entry.name_bytes())?;
+            out.write_str("\n")?;
+        }
+        Ok(())
+    }
+
+    pub fn cat(cx: &ThreadCx, out: &mut Out, list: List, path: &str) -> Result {
+        let (files, path) = find(cx, out, list, path)?;
+        let mut file = (files.open(cx, path, Open::Read)).map_err(|e| failed(out, e))?;
+        let (mut buf, mut last) = ([0; 64], b'\n');
+        // The volume is free while this prints, because a slow cable would keep every other thread waiting.
+        loop {
+            let length = file.read(&mut buf).map_err(|e| failed(out, e))?;
+            let Some(end) = buf[..length].last() else {
+                break;
+            };
+            last = *end;
+            show(out, &buf[..length])?;
+        }
+        if last != b'\n' {
+            out.write_str("\n")?;
+        }
+        Ok(())
+    }
+
+    pub fn write(cx: &ThreadCx, out: &mut Out, list: List, path: &str, text: &str) -> Result {
+        let (files, path) = find(cx, out, list, path)?;
+        files
+            .put(cx, path, text.as_bytes())
+            .map_err(|e| failed(out, e))
+    }
+
+    pub fn cp(cx: &ThreadCx, out: &mut Out, list: List, from: &str, to: &str) -> Result {
+        let (files, from) = find(cx, out, list, from)?;
+        let (other, to) = find(cx, out, list, to)?;
+        files.copy(cx, from, &other, to).map_err(|e| failed(out, e))
+    }
+
+    pub fn mv(cx: &ThreadCx, out: &mut Out, list: List, from: &str, to: &str) -> Result {
+        let (files, from) = find(cx, out, list, from)?;
+        let (other, to) = find(cx, out, list, to)?;
+        if !core::ptr::eq(files.volume, other.volume) {
+            return Err("this only works in one volume. Use cp, and then rm".into());
+        }
+        files.rename(cx, from, to).map_err(|e| failed(out, e))
+    }
+
+    pub fn rm(cx: &ThreadCx, out: &mut Out, list: List, path: &str) -> Result {
+        let (files, path) = find(cx, out, list, path)?;
+        files.remove(cx, path).map_err(|e| failed(out, e))
+    }
+
+    pub fn mkdir(cx: &ThreadCx, out: &mut Out, list: List, path: &str) -> Result {
+        let (files, path) = find(cx, out, list, path)?;
+        files.create_dir(cx, path).map_err(|e| failed(out, e))
+    }
+
+    pub fn space(cx: &ThreadCx, out: &mut Out, list: List) -> Result {
+        for (name, volume) in list {
+            write!(out, "{name:<16} ")?;
+            match volume.mounted(cx) {
+                Ok(Some(files)) => {
+                    let free = files.space(cx).map_err(|e| failed(out, e))?;
+                    writeln!(out, "{free} of {} bytes are free", volume.size())?;
+                }
+                Ok(None) => out.write_str("not mounted by the program\n")?,
+                Err(e) => writeln!(out, "{e:?}")?,
+            }
+        }
+        Ok(())
     }
 }
