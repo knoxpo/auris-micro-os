@@ -7,6 +7,7 @@ code:
   - scripts/run.sh
   - scripts/stress.sh
   - scripts/emulator.sh
+  - scripts/bluetooth_stack.py
   - scripts/update_test.sh
   - scripts/update_line.py
   - scripts/shell_test.sh
@@ -30,8 +31,13 @@ code:
 | `scripts/check.sh` | Tests on this computer, builds for every target, builds a new project, takes a package through marketplaces, compiles the `auris` command for other systems, and tests the installers. Says how long each part took. With names of parts, such as `scripts/check.sh project registry`, only those, one after the other. [The parts](#the-parts-of-checksh) |
 | `scripts/registry_test.sh` | Makes marketplaces of its own, publishes a driver, adds it to a new project, builds that and runs it in the emulator. Then it yanks a version and changes a package. Downloads what is missing first, and then uses no network. Without the emulator, it says `SKIPPED` for that part. Part of `check.sh` |
 | `scripts/own_code.sh` | Checks that no ESP32 program holds an Espressif package, except the closed libraries in one with the [radio driver](../connect/radio-copy.md). Part of `check.sh` |
+| `scripts/bluetooth_stack.py <program>` | Calculates how much stack a Bluetooth program needs to [pair](../connect/device.md#what-it-needs), and fails if there is too little. Part of `check.sh` |
 | `examples/tested` | A project with tests for [`auris test`](../cli/test.md). `scripts/project_test.sh` runs them on a stand-in for the board and in the emulator |
 | `scripts/emulator.sh <example> <seconds> [text]` | Runs an example in the emulator |
+| `scripts/emulator.sh pairing-stack 60 "pairing-stack: ok"` | Measures that stack, with two Bluetooth hosts and no radio |
+| `scripts/emulator.sh seal-test 120 "seal tests done"` | Looks for keys and texts that sealing leaves in the memory, and counts its instructions |
+| `scripts/emulator.sh second-core-test 300 "second core tests done"` | Runs a function on [the second core](../kernel/second-core.md), and lets each core fail and restart |
+| `scripts/emulator.sh connect-test 300 "connect-test: "` | Pairs a simulated phone with the [code on the label](../connect/pairing.md), looks for keys that stay in the memory, and measures the stack and the times |
 | `scripts/recovery_test.sh emulator` | Damages every slot and [recovers](../ota/recovery.md) in the emulator, also after its serial line closed and after it was ended in the middle and started again. After that end, `auris` stands still until the bootloader waits again, because a busy computer starts the emulator too slowly for it |
 | `scripts/recovery_test.sh signed-start` | Sends an unsigned and then a signed program to a bootloader with [signed start](../ota/signed-start.md), in the emulator |
 | `scripts/signed_start_test.sh` | [Signed start](../ota/signed-start.md) on and off, and the secure boot of an emulated chip, with programs and bootloaders that are signed, unsigned, changed or signed with another key. The fuses are a file. It has no mode for a board |
@@ -110,6 +116,7 @@ On a pull request to `main`, GitHub gives each part a job of its own, such as `c
 | `scripts/recovery_test.sh board` | Damages every slot and [recovers](../ota/recovery.md) with `auris ota recover`. It prints how long the bootloader needs until it waits |
 | `scripts/signed_start_board.sh` | [Signed start](../ota/signed-start.md) on and off, and four programs that it takes or refuses. Erases slot A, changes no fuse, and ends with signed start off |
 | `scripts/run.sh supervisor-test 60 "supervisor tests done"` | Stops checking in, loops and hangs on purpose, and restarts three times |
+| `scripts/run.sh second-core-test 300 "second core tests done"` | [The second core](../kernel/second-core.md), with nothing wired to the board. Restarts 269 times |
 | `scripts/run.sh trial-test 180 "trial tests done"` | The self-test after an update, and the security epoch. Restarts four times |
 | `scripts/run.sh board-test 20 "board tests done"` | Tests the pins, bus and ADC of a [board module](../sdk/board-module.md), with nothing wired to the board |
 | `scripts/run.sh spi-test 30 "spi tests done"` | Tests [SPI](../sdk/devices.md#a-device-on-spi) with nothing wired to its pins |
@@ -118,11 +125,21 @@ On a pull request to `main`, GitHub gives each part a job of its own, such as `c
 | `scripts/run.sh callback-test 30 "callback-test: ok"` | Tests what the radio driver does for the closed library |
 | `scripts/run.sh async-test 60 "async-test: ok"` | Tests [async tasks](../kernel/async-tasks.md), and the Bluetooth host without the radio |
 | `scripts/run.sh radio-start 60 "radio-start: ok"` | Starts the Bluetooth controller |
+| `scripts/run.sh second-core-bench 560 "second core bench done"` | Measures [the second core](../kernel/second-core.md), writes flash 1,000 times beside it, and tries to raise fault 3.15 of the chip. Only on a board |
 | `scripts/run.sh bluetooth 7200 "bluetooth: ok"` | A device for [a phone](../connect/first-connection.md). Ends after an hour of one connection |
+| `scripts/run.sh connect 600` | A lamp that pairs with the code in its source, for an app that knows Auris Connect. There is none yet, and nobody has run this on a board |
 | `scripts/benchmark.sh` | [Measures the kernel](../kernel/performance.md) and stores the result |
 | `scripts/stress.sh minute` | Stresses the kernel for a minute, then makes faults on purpose to test the test |
 
-The test commands fail if the board reports a failure, or skips a test. They also fail if the program panics or restarts when it did not plan to, even if all tests pass after that. `crash-test`, `start-test` and `panic-test` crash on purpose, and check each crash themselves.
+The test commands fail if the board reports a failure, or skips a test. They also fail if the program panics or restarts when it did not plan to, even if all tests pass after that. `crash-test`, `start-test`, `panic-test`, `second-core-test` and `second-core-bench` with `starts` crash on purpose, and check each crash themselves.
+
+`AURIS_FEATURES` before `run.sh` or `emulator.sh` turns features on. The first line starts core 1 again and again, 1,000 times, and takes about 20 minutes. The second tests the kernel with the code for core 1 in it, and the third runs the radio with core 1 busy beside it:
+
+```bash
+AURIS_FEATURES=example-esp32-second-core-bench/starts scripts/run.sh second-core-bench 1500 "second core tests done"
+AURIS_FEATURES=auris-kernel-esp32/second-core scripts/run.sh kernel-test 60 "kernel tests done"
+AURIS_FEATURES=example-esp32-radio-start/second-core scripts/run.sh radio-start 150 "radio-start: ok"
+```
 
 Some tests also erase flash behind slot A. In `micro`:
 
@@ -131,6 +148,8 @@ Some tests also erase flash behind slot A. In `micro`:
 | `storage-test` | The settings and pairing keys, 64 KiB from `0x1E0000` |
 | `kernel-test`, `bus-test`, `chip-test`, `uart-test` | 4 KiB at `0x019000`, which is reserved |
 | `crash-test` | The crash records from `0x1F0000` |
+| `second-core-test` | Both of these |
+| `second-core-bench` | The reserved 4 KiB, about 1,040 times. With its feature `starts`, it writes about 40 crash records instead |
 | `flash-test` | All of slot B |
 | `ota-test` | All of slot B. Below 1 MiB, it also writes slot A, the slot choice, the progress of updates and the reserved 4 KiB at `0x019000` |
 | `trial-test` | The same without the reserved 4 KiB, and all settings |
@@ -150,6 +169,7 @@ AURIS_PROFILE=lite-512k scripts/run.sh kernel-test 60 "kernel tests done"
 |---|---|---|
 | `kernel-test`, `bus-test`, `chip-test`, `uart-test` | The first 4 KiB of the settings | The same, but `run.sh` has emptied all of them already |
 | `crash-test` | The crash records | The same |
+| `second-core-test` | Both of these. It passes in the emulator in all profiles, and ran on a board only in `micro` | The same |
 | `flash-test` | All of slot B | Erases the settings, and leaves out what needs more than two sectors |
 | `storage-test` | The settings and pairing keys, 32 KiB | The settings, 8 KiB. There are no pairing keys, and it checks that they are refused |
 | `ota-test` | Both slots, the slot choice, the progress of updates, and the first 4 KiB of the settings | Does not build, because there is one slot |

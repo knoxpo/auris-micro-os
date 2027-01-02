@@ -22,6 +22,9 @@ use auris_crash::{Area, Kind, RECORD_LEN, Record, StackUse, StoreError, Text};
 use auris_kernel::{MAX_THREADS, port};
 use auris_runtime_esp32::fault_address;
 
+#[cfg(feature = "second-core")]
+use {crate::second_core, auris_chip_esp32::cpu};
+
 pub const AREA: Area = Area {
     start: CRASH_AND_LOGS.start,
     sectors: CRASH_AND_LOGS.size() / LAYOUT.sector_size,
@@ -119,6 +122,9 @@ static LEFT: AtomicU32 = AtomicU32::new(0);
 fn stop_all() {
     // SAFETY: masks everything, for good.
     unsafe { core::arch::asm!("rsil {0}, 5", out(reg) _) };
+    // The other core stands still from here on. If both fail, the first one leaves the record.
+    #[cfg(feature = "second-core")]
+    auris_chip_esp32::second_core::take_over();
     if LEFT.load(Relaxed) == YES {
         // Only the first crash says what went wrong. This one came while its record was completed.
         let _ = Console.write_str("\nanother crash, and the first record stays\n");
@@ -136,12 +142,25 @@ fn stop_all() {
 pub fn on_panic(info: &PanicInfo) -> ! {
     stop_all();
     let mut record = record(Kind::Panic, running());
+    #[cfg(feature = "second-core")]
+    if cpu::number() == 1 {
+        record.thread = Text::new(second_core::NAME);
+    }
     record.address = fault_address();
     if let Some(at) = info.location() {
         let file = at.file().rsplit('/').next().unwrap_or("");
         record.add(format_args!("{file}:{} ", at.line()));
     }
     record.add(format_args!("{}", info.message()));
+    #[cfg(feature = "second-core")]
+    if cpu::number() == 1 {
+        let mut note = Text::<48>::EMPTY;
+        let _ = write!(note, " (core 0 ran {:?})", running());
+        // All of it or nothing. An address at the end of the message is worth more.
+        if record.message.as_str().len() + note.as_str().len() <= record.message.bytes().len() {
+            record.add(format_args!("{}", note.as_str()));
+        }
+    }
     leave(&mut record, "panic in thread")
 }
 
@@ -206,6 +225,10 @@ fn leave(record: &mut Record, what: &str) -> ! {
             least_room = room;
             record.fullest = (name, stack);
         }
+    }
+    #[cfg(feature = "second-core")]
+    if cpu::number() == 1 {
+        record.stack = second_core::stack_use();
     }
     keep(record);
     Console::flush();

@@ -31,7 +31,7 @@ const maps: Record<'flash' | 'memory', Region[]> = {
     { name: "ROM's data and stacks", start: 0x3ffe_0000, end: 0x3ffe_7e30, kind: 'chip', text: 'Data and stacks of the ROM for both cores. Auris uses 11 KiB of it to report exceptions.' },
     { name: 'Upper data RAM', start: 0x3ffe_7e30, end: 0x4000_0000, kind: 'program', text: 'For large buffers.' },
     { name: 'Cache of core 0', start: 0x4007_0000, end: 0x4007_8000, kind: 'chip', text: 'Holds the code that was last read from flash.' },
-    { name: "Bootloader's memory", start: 0x4007_8000, end: 0x4008_0000, kind: 'system', text: 'The bootloader runs here. It becomes the cache of the second core, which Auris does not use yet.' },
+    { name: "Bootloader's memory", start: 0x4007_8000, end: 0x4008_0000, kind: 'system', text: 'The bootloader runs here. It becomes the cache of the second core, which only a program that asks for it uses.' },
     { name: 'Vectors', start: 0x4008_0000, end: 0x4008_0400, kind: 'system', text: 'Where the processor jumps for interrupts and exceptions.' },
     { name: 'Instruction RAM', start: 0x4008_0400, end: 0x400a_0000, kind: 'program', text: 'Code that has to run while flash is written, such as the kernel.' },
     { name: 'RTC memory', start: 0x5000_0000, end: 0x5000_2000, kind: 'system', text: 'Survives a reset, but not a power cut. Crash records use the first 716 bytes.' },

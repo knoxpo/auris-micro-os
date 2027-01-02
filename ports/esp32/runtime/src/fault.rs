@@ -139,12 +139,12 @@ pub fn fault_address() -> Option<u32> {
 
 /// `auris_fault` calls this on a stack of its own, with all interrupts masked.
 #[unsafe(no_mangle)]
-extern "C" fn auris_fault_report(fault: &Fault) -> ! {
+pub(crate) extern "C" fn auris_fault_report(fault: &Fault) -> ! {
     // Not a bool, because the fault may have come from overwritten memory. Volatile, or the
     // compiler would make it one.
     const YES: u32 = 0xFA17_ED00;
     static mut REPORTING: u32 = 0;
-    // SAFETY: interrupts are masked and only core 0 runs, so nothing else is in here.
+    // SAFETY: interrupts are masked and only one core runs, so nothing else is in here.
     let again = unsafe {
         let before = (&raw const REPORTING).read_volatile();
         (&raw mut REPORTING).write_volatile(YES);

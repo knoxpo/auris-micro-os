@@ -257,8 +257,22 @@ pub fn boot(test: impl FnOnce(&ThreadCx) + Send + 'static) {
     boot_with(&[], test);
 }
 
-/// The same with these threads beside it.
+/// The same, for a test that may need more seconds than others.
+pub fn boot_for(seconds: u64, test: impl FnOnce(&ThreadCx) + Send + 'static) {
+    run(seconds, &[], test);
+}
+
+/// The same as [`boot`], with these threads beside it.
 pub fn boot_with(
+    threads: &'static [&'static Thread],
+    test: impl FnOnce(&ThreadCx) + Send + 'static,
+) {
+    // Long, because a busy computer can need 20 seconds for a test that does not hang.
+    run(120, threads, test);
+}
+
+fn run(
+    seconds: u64,
     threads: &'static [&'static Thread],
     test: impl FnOnce(&ThreadCx) + Send + 'static,
 ) {
@@ -271,9 +285,8 @@ pub fn boot_with(
         });
         auris_kernel::start(threads)
     });
-    // Long, because a busy computer can need 20 seconds for a test that does not hang.
     if let Err(e) = done
-        .recv_timeout(std::time::Duration::from_secs(120))
+        .recv_timeout(std::time::Duration::from_secs(seconds))
         .expect("the test hangs")
     {
         panic!("{e}");

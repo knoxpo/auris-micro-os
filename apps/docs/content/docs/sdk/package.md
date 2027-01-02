@@ -30,6 +30,8 @@ From the version after 0.1.0-preview.2, its full name is `auris-os`, because `au
 | `Supervisor`, `CheckIn` | The [supervisor](supervisor.md) of the threads, and the self-test after an update |
 | `crash_record`, `CrashRecord` | Reads the [crash records](../kernel/crash-records.md) |
 | `update` | [Signed updates over the cable](../ota/cable.md#add-it-to-a-program), with the feature `update` |
+| `bluetooth` | [A Bluetooth device for phones](../connect/device.md), with the feature `bluetooth` |
+| `connect` | [Messages between a device and an app](../../../../../docs/connect-messages.md#over-bluetooth), with the feature `connect`, and [pairing with the code on the label](../connect/pairing.md). [All names](reference/connect.md) |
 | `shell` | [Commands on the running device](shell.md), in a release only for the owner of a key, with the feature `shell` |
 | `sleep`, `#[auris::kept]` | [Light sleep](light-sleep.md) and wake locks, [deep sleep](sleep.md), [sleep by itself](sleep-schedules.md), and data that survives it, with `[services.sleep]` in `auris.toml` |
 | `clock` | [The time of day](clock.md), set by whatever connects, and time zones, with `[services.clock]` in `auris.toml` |
@@ -61,6 +63,8 @@ A project names these in `Cargo.toml`, beside the chip:
 | `task-times` | The shell, and the [processor time of each thread](../cli/tasks.md) |
 | `log` | [Log messages](log.md) |
 | `async` | [Async tasks](../kernel/async-tasks.md) |
+| `bluetooth` | [A Bluetooth device for phones](../connect/device.md), with async tasks |
+| `connect` | [Messages between a device and an app](../connect/pairing.md), with `bluetooth` |
 | `simulated` | [Pretended devices](../drivers/testing/simulated.md), for tests on the computer only |
 
 The clock, sleep and the flash layouts of Lite and Nano are features too. `auris build` turns them on from `auris.toml`, so a project does not name them.
@@ -123,6 +127,6 @@ The package brings a panic handler too. See [what happens when a program fails](
 
 ## What it does not have yet
 
-The package gives programs no interrupt handlers of their own, no access to flash besides its crash records and [updates](../ota/cable.md), and no radio. [Bluetooth](../connect/index.md) works only in an example so far.
+The package gives programs no interrupt handlers of their own, and no access to flash besides its crash records and [updates](../ota/cable.md).
 
 The package gives programs devices, and [no pins by their number](board-module.md#no-pins-by-number).

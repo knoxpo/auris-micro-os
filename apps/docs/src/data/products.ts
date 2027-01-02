@@ -55,7 +55,7 @@ export const products = [
     docs: '/docs/connect',
     title: 'Auris Connect: six ways to reach a device',
     description:
-      'How Auris devices will connect: Bluetooth LE and Classic, Wi-Fi, Zigbee and Thread, LoRa and cellular, step by step. In development: a phone can pair with an example, but not with your own program yet.',
+      'How Auris devices will connect: Bluetooth LE and Classic, Wi-Fi, Zigbee and Thread, LoRa and cellular, step by step. In development: your own program can use Bluetooth LE, but no release has that yet.',
     short: 'Connections to phones and other devices. In development.',
   },
   {

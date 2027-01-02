@@ -1,0 +1,52 @@
+What the check of the label code costs on the device: SPAKE2+ in `crates/pairing`. Built on 28 December 2026.
+settings commit b289ccc8b317, example `pairing-test`, profile micro, optimised for size as all programs
+NOT RUN ON A BOARD. Stack and instructions are from the emulator, which counts 4 ns for each instruction. The flash
+was simulated in RAM. No outside expert has reviewed this code
+
+IN THE EMULATOR           instructions  stack in bytes   needed without the clearing   time on the ESP32, estimated
+reading the record              55,559           4,956                           988
+start, with the count          114,287           5,272                         2,508
+piece 1, X and Y            13,734,184           5,240                         4,120   87 ms
+piece 2, Z                  11,898,022           5,240                         3,432   75 ms
+piece 3, V and the keys     13,252,446           5,240                         3,928   84 ms
+the answer                         415               0                             0
+finish, with the phone         208,614           5,108                         2,632
+The estimate comes from an ECDSA check: 25.2 million instructions, 159 ms on the ESP32. The three pieces are 38.9 million
+together, so about 0.25 s of the 0.5 s after which the answer leaves.
+After each step, 5,120 bytes of stack are cleared. That is why each needs a little more than that.
+The stack of the last column was measured with a copy of the code that does not clear.
+
+MEMORY
+A `Pairing` has 768 bytes, with the place for the secrets of its one proof.
+
+SIZE, in the example `bluetooth`, in bytes
+                                        image  code in flash  constants
+the example                           413,456        309,704     40,664
+with a call of all of `crates/pairing`  451,264        346,384     41,792
+the same without the calculation      427,648        323,504     41,056
+So the check of the code costs 23,616 bytes (23.1 KiB). The rules, the records and `auris-storage` cost 14,192 more. The calls
+were added only to measure. A program that also checks signed updates shares a part. That was not measured.
+
+SECRETS IN MEMORY
+The test looks for each 4 bytes of 13 secrets, in both orders, at each address of the 328 KiB of data RAM: w0, y, both
+coordinates of Z and V, K_main, both confirmation keys, K_shared, the phone key and both keys of the connection.
+Nothing was left after a right proof, a wrong confirmation, w0*M as a share, a share that is no point, the end of the
+connection after each of five steps, 10 seconds, a reset, a random generator that fails, flash that fails before and
+after the proof, dropping the `Pairing`, and reading the stored phones for another one. While a proof runs, the test does find w0 and y.
+Without the clearing of the stack, the same test finds w0, y, K_main, both confirmation keys, K_shared and the phone key.
+Not looked for: the values in between that are no known number, for example Z before its last step. For those, the test
+checks that the stack of each piece is zero afterwards, but for one word, 120 bytes from its top. The registers of the
+processor were not looked at.
+
+OTHER PROGRAMS
+All 27 programs for the ESP32 that were there before were built before this change, and after it once more in an empty
+folder. Each file is the same to the byte. So `spake2plus` and its P-256 are in no image.
+The program `pairing-test`, which is new, has no part of them either.
+
+LATER, at commit 541f9e34c801
+The same test in the emulator, NOT ON A BOARD: 59 passed, 0 failed. It now looks for a 14th secret too, the stored Bluetooth keys
+of a phone, and has more cases: a start with a stored phone, the program reading its phones with `read_phones`, and a phone
+that falls silent, when the program only calls `tick`. Nothing was left after them.
+Before that commit, a start with a stored phone left 51 words of the phone key on the stack.
+Instructions and stack of the rows above and the 768 bytes are the same, but for less than 0.1% of the instructions. The size
+of the program was not measured again.

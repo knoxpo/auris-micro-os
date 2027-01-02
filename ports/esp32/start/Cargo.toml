@@ -33,6 +33,8 @@ shell-control = ["shell"]
 shell-off = ["shell"]
 # Takes signed updates over the serial line.
 update = ["dep:auris-link", "dep:auris-ota", "dep:auris-ota-link"]
+# Starts the Bluetooth radio.
+bluetooth = ["dep:auris-radio-esp32"]
 nano = ["auris-chip-esp32/nano"]
 lite-512k = ["auris-chip-esp32/lite-512k"]
 lite-1m = ["auris-chip-esp32/lite-1m"]
@@ -52,6 +54,7 @@ auris-link = { workspace = true, optional = true }
 auris-log = { workspace = true, optional = true }
 auris-ota = { workspace = true, optional = true }
 auris-ota-link = { workspace = true, optional = true }
+auris-radio-esp32 = { workspace = true, optional = true }
 auris-runtime-esp32.workspace = true
 auris-shell = { workspace = true, optional = true }
 auris-sleep = { workspace = true, optional = true }

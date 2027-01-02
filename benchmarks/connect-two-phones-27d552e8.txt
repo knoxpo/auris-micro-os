@@ -1,0 +1,315 @@
+What a phone may not do: without the label code, with the code too late, and as a user. With an iPhone and an Android phone. 1 and 2 January 2027
+iPhone 17 with iOS 27.2.1, and the test app of tools/phone-app. Galaxy S10+ (SM-G975F) with Android 12, whose radio worked for the phone side on a
+Mac. ESP32 of revision 3.1, with the example `connect` at commit 243baa27, settings profile micro. Over Bluetooth
+NO OUTSIDE EXPERT HAS REVIEWED THE PAIRING OR THE SEALING. How to repeat it: docs/iphone-as-phone.md and docs/android-as-phone.md
+
+MANY WRONG CODES, iPhone, scripts/iphone_test.sh codes: passed in the first run. The same with Android is in connect-android-4fd6dc92.txt
+Ten wrong codes in a row, each refused. After every three, the right code was refused too, until the button was pressed again
+After the tenth, the right code was refused for 59 seconds. A press of the button did not change that
+A restart of the board in the middle: 30 seconds were left 32 seconds after it, so the whole minute had begun again
+After the wait the right code worked, and the phone became the owner
+
+THE RIGHT CODE TOO LATE: 63 seconds after the button it was refused with Closed, on both phones
+The iPhone was the owner then and the Android phone a user, because a phone that the board does not know cannot connect that late
+
+A USER, Android, scripts/android_phone.sh user: passed in the first run. The iPhone had become the owner just before
+It became a user with the right label code. Giving the device a name and removing the other phones were refused with NotAllowed, and the name had
+not changed. These are the two commands for an owner that Auris has. The example has none of its own
+It could use the light with a lease, and came back twice with its key, as a user
+The iPhone had gone to sleep then, so a second round further down shows that it still is the owner
+
+THE APP DELETED AND INSTALLED AGAIN, iPhone, on 1 January: it was still the owner and passed the whole test of the light
+iOS keeps the key of an app after the app is deleted. So deleting the app takes nobody's access away. Only the device can do that
+
+A KNOWN PHONE AFTER A FACTORY RESET, Android, a part of scripts/android_phone.sh pair, at commit 05b7838d, on 2 January: passed in the first run
+The phone was the owner. After the reset it came with new Bluetooth keys and its old key. The board did not have that key, and refused everything
+It answers an unknown key like a known one, so the refusal comes one step later. With the label code the phone became the owner again
+NOT TRIED: the old Bluetooth keys of the phone after the reset, because the test removes them
+
+THE SAME WITH THE IPHONE, and then both phones in one round, at commit f09e1ef8 for the phones and 05b7838d for the board, on 2 January
+Two tries before did not count. In the first, the app was in the background. In the second, "Lamp" was still in the Bluetooth settings of the iPhone.
+With its old Bluetooth keys it got no connection in three tries after the reset. That it works after removing "Lamp" was seen once
+Third try: the iPhone, owner before the reset, was refused with its old key. With the label code it became the owner again
+Then the Android phone joined as a user, and was refused both commands of the owner. After that the iPhone came back as the owner with its key
+The phones were connected one after the other, and not at once
+
+THE LOGS. Left out: what the board prints at its start, and the lines about each new connection
+
+wrong codes, iPhone
+01:16:41 Launched application with com.knoxpo.auris.phone-test bundle identifier.
+01:16:41 1. Ten wrong codes in one connection
+01:16:41 holding BOOT through the cable for 10 seconds, so that the device forgets all phones
+01:16:41   device | a new phone can pair for 60 seconds
+01:16:53      app: it is in front
+01:16:53 ok   the device has started again after BOOT was held
+01:16:53   device | a new phone can pair for 60 seconds
+01:16:57      app: it is in front
+01:16:58 ok   read the versions: Auris Connect 1.0, and messages of the product 1.1. This is not sealed yet
+01:16:58 ok   the device does not know this phone
+01:16:58   device | Refused(NotProved)
+01:16:58 ok   wrong code 1: refused with NotProved
+01:16:59   device | Refused(NotProved)
+01:16:59 ok   wrong code 2: refused with NotProved
+01:17:00   device | Refused(NotProved)
+01:17:00   device | Refused(Closed)
+01:17:00 ok   wrong code 3: refused with NotProved
+01:17:00 ok   the right code after 3 wrong ones, without a new press: refused with Closed
+01:17:00   device | a new phone can pair for 60 seconds
+01:17:01   device | Refused(NotProved)
+01:17:01 ok   wrong code 4: refused with NotProved
+01:17:02   device | Refused(NotProved)
+01:17:02 ok   wrong code 5: refused with NotProved
+01:17:03   device | Refused(NotProved)
+01:17:03   device | Refused(Closed)
+01:17:03 ok   wrong code 6: refused with NotProved
+01:17:03 ok   the right code after 6 wrong ones, without a new press: refused with Closed
+01:17:03   device | a new phone can pair for 60 seconds
+01:17:04   device | Refused(NotProved)
+01:17:04 ok   wrong code 7: refused with NotProved
+01:17:05   device | Refused(NotProved)
+01:17:05 ok   wrong code 8: refused with NotProved
+01:17:06   device | Refused(NotProved)
+01:17:06 ok   wrong code 9: refused with NotProved
+01:17:06   device | Refused(Closed)
+01:17:06 ok   the right code after 9 wrong ones, without a new press: refused with Closed
+01:17:06   device | a new phone can pair for 60 seconds
+01:17:07   device | Refused(NotProved)
+01:17:07 ok   wrong code 10: refused with NotProved
+01:17:07 2. The device has to wait
+01:17:07   device | Refused(Blocked { wait_ms: 59341 })
+01:17:07 ok   the right code: refused with Blocked, for 59341 ms
+01:17:07   device | a new phone can pair for 60 seconds
+01:17:08 ok   somebody has pressed the button again
+01:17:08   device | Refused(Blocked { wait_ms: 58711 })
+01:17:08 ok   the right code: refused with Blocked, for 58711 ms
+01:17:08 ok   the wait is not longer than a minute
+01:17:08 ok   asking who the device is, without a proof: refused with NotProved
+01:17:08 ok   a command for the light, without a proof: refused with NotProved
+01:17:10   device | Refused(Blocked { wait_ms: 56521 })
+01:17:10 ok   the right code: refused with Blocked, for 56521 ms
+01:17:12   device | Refused(Blocked { wait_ms: 54481 })
+01:17:12 ok   the right code: refused with Blocked, for 54481 ms
+01:17:14   device | Refused(Blocked { wait_ms: 52441 })
+01:17:14 ok   the right code: refused with Blocked, for 52441 ms
+01:17:16   device | Refused(Blocked { wait_ms: 50161 })
+01:17:16 ok   the right code: refused with Blocked, for 50161 ms
+01:17:19   device | Refused(Blocked { wait_ms: 48001 })
+01:17:19 ok   the right code: refused with Blocked, for 48001 ms
+01:17:21   device | Refused(Blocked { wait_ms: 45811 })
+01:17:21 ok   the right code: refused with Blocked, for 45811 ms
+01:17:23   device | Refused(Blocked { wait_ms: 43741 })
+01:17:23 ok   the right code: refused with Blocked, for 43741 ms
+01:17:25   device | Refused(Blocked { wait_ms: 41581 })
+01:17:25 ok   the right code: refused with Blocked, for 41581 ms
+01:17:27   device | Refused(Blocked { wait_ms: 39481 })
+01:17:27 ok   the right code: refused with Blocked, for 39481 ms
+01:17:27 3. A restart in the middle of the wait
+01:17:29      bridge: The connection has timed out unexpectedly. (CBErrorDomain 6)
+01:17:30 >>> PLEASE REMOVE "Lamp" in the Bluetooth settings, and open this app again, within 25 seconds
+01:17:36      app: it is in the background, so it hears nothing
+01:17:46      app: it is in front
+01:17:55   device | a new phone can pair for 60 seconds
+01:17:58      app: it is in front
+01:17:59   device | Refused(Blocked { wait_ms: 30326 })
+01:17:59 ok   the right code: refused with Blocked, for 30326 ms
+01:17:59 ok   the whole wait has started again
+01:17:59 4. The right code after the wait
+01:18:30   device | a new phone can pair for 60 seconds
+01:18:32 ok   the device has shown that it knows the label code
+01:18:32   device | Paired(Owner)
+01:18:32 ok   this phone is the owner. The device said so in a sealed message
+01:18:32   device | the connection has ended: Disconnected(Reason(19))
+01:18:32   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11344 }
+01:18:33 ok   the phone has left
+01:18:34 phone test done over the radio, all passed
+01:18:35 The app terminated with the exit code 0.
+
+too late, iPhone
+01:19:41 Launched application with com.knoxpo.auris.phone-test bundle identifier.
+01:19:41 The right code, more than 60 seconds after the button
+01:19:41   device | a new phone can pair for 60 seconds
+01:19:42      app: it is in front
+01:20:03   device | the connection has ended: Disconnected(Reason(8))
+01:20:03   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11272 }
+01:20:04 ok   read the versions: Auris Connect 1.0, and messages of the product 1.1. This is not sealed yet
+01:20:45   device | Refused(Closed)
+01:20:45 ok   the right code 63 seconds after the button: refused with Closed
+01:20:45   device | the connection has ended: Disconnected(Reason(19))
+01:20:45   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11288 }
+01:20:46 ok   the phone has left
+01:20:47 phone test done over the radio, all passed
+01:20:48 The app terminated with the exit code 0.
+
+user and too late, Android
+01:21:34 1. A new phone, and the right label code
+01:21:34   device | a new phone can pair for 60 seconds
+01:21:40 ok   read the versions: Auris Connect 1.0, and messages of the product 1.1. This is not sealed yet
+01:21:40 ok   the device does not know this phone
+01:21:41 ok   the device has shown that it knows the label code
+01:21:41   device | Paired(User)
+01:21:41 ok   this phone is the User. The device said so in a sealed message
+01:21:41 2. What only the owner may do
+01:21:41 ok   a user may ask who the device is
+01:21:41 ok   giving the device a name: refused with NotAllowed
+01:21:41 ok   removing all other phones, also the owner: refused with NotAllowed
+01:21:42 ok   the name has not changed
+01:21:43   device | the connection has ended: Disconnected(Reason(19))
+01:21:43 3. The light as a user
+01:21:43 The phone comes back with its stored key
+01:21:43   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11344 }
+01:21:44 ok   a request without a proof: refused with NotProved
+01:21:44   device | CameBack(User)
+01:21:44 ok   both have shown the stored key, and the phone is the User
+01:21:44 ok   the device has the ID that was stored with the key
+01:21:44 ok   the phone has the whole state, and the light is off
+01:21:44 ok   without the lease, the light cannot be changed
+01:21:45   device | the light is at 50%
+01:21:45 ok   with the lease, the light is at 50%, and the state says so
+01:21:46   device | the light is off, because the lease has ended: Time
+01:21:46 ok   the lease has ended by itself after a second, and the light went off
+01:21:46   device | the light is at 80%
+01:21:47   device | the connection has ended: Disconnected(Reason(19))
+01:21:47 ok   the phone has left while the light was at 80%
+01:21:47   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11344 }
+01:21:47   device | the light is off, because the lease has ended: Connection
+01:21:48 ok   a request without a proof: refused with NotProved
+01:21:48   device | CameBack(User)
+01:21:49 ok   the light is off, and only that came as a change
+01:21:50   device | the connection has ended: Disconnected(Reason(19))
+01:21:50 The right code, more than 60 seconds after the button
+01:21:50   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11344 }
+01:21:50   device | a new phone can pair for 60 seconds
+01:22:53   device | Refused(Closed)
+01:22:53 ok   the right code 63 seconds after the button: refused with Closed
+01:22:54   device | the connection has ended: Disconnected(Reason(19))
+01:22:54 ok   the phone has left
+01:22:54   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11344 }
+01:22:55 phone test done over the radio, all passed
+
+deleted and installed again, iPhone
+20:14:23 Launched application with com.knoxpo.auris.phone-test bundle identifier.
+20:14:24      app: it is in front
+20:14:51 The phone comes back with its stored key
+20:14:52      app: it is in front
+20:14:53 ok   read the versions: Auris Connect 1.0, and messages of the product 1.1. This is not sealed yet
+20:14:53 ok   a request without a proof: refused with NotProved
+20:14:54   device | CameBack(Owner)
+20:14:54 ok   both have shown the stored key, and the phone is the owner
+20:14:54 ok   the device has the ID that was stored with the key
+20:14:54 ok   the phone has the whole state, and the light is off
+20:14:54 ok   without the lease, the light cannot be changed
+20:14:54   device | the light is at 50%
+20:14:54 ok   with the lease, the light is at 50%, and the state says so
+20:14:55   device | the light is off, because the lease has ended: Time
+20:14:55 ok   the lease has ended by itself after a second, and the light went off
+20:14:55   device | the light is at 80%
+20:14:55   device | the connection has ended: Disconnected(Reason(19))
+20:14:55   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+20:14:55   device | the light is off, because the lease has ended: Connection
+20:14:56 ok   the phone has left while the light was at 80%
+20:14:57 ok   a request without a proof: refused with NotProved
+20:14:57   device | CameBack(Owner)
+20:14:58 ok   the light is off, and only that came as a change
+20:14:58   device | the connection has ended: Disconnected(Reason(19))
+20:14:58   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+20:14:59 phone test done over the radio, all passed
+20:15:00 The app terminated with the exit code 0.
+
+after a factory reset, Android
+01:55:32 A known phone after a factory reset
+01:55:45 ok   the device has started again after BOOT was held
+01:55:50 ok   connected, and Bluetooth is encrypted. That does not say who the phone is
+01:55:50 ok   the device does not know this phone any more
+01:55:51 ok   the app sees from the answer that the device does not have the key from before
+01:55:51 ok   an app that goes on all the same: refused with NotProved
+01:55:51 ok   asking who the device is, after that: refused with NotProved
+01:55:52   device | Paired(Owner)
+01:55:52 ok   the device has shown that it knows the label code
+01:55:52 ok   this phone is the Owner. The device said so in a sealed message
+01:55:52 ok   the name from before is gone
+01:55:54 phone test done over the radio, all passed
+
+after a factory reset, iPhone, second try
+02:20:40 A known phone after a factory reset
+02:20:53 ok   the device has started again after BOOT was held
+02:21:41      try 1 did not work: the device did not let this side in
+02:22:29      try 2 did not work: the device did not let this side in
+02:23:17 FAIL no connection. the device did not let this side in
+02:23:17 phone test done, FAILED
+02:23:18 The app terminated with the exit code 1.
+02:23:18 FAIL the program for the phone ended with 1
+02:23:18 phone test done, FAILED
+
+after a factory reset, iPhone, third try
+02:27:22 A known phone after a factory reset
+02:27:34 ok   the device has started again after BOOT was held
+02:27:40 ok   read the versions: Auris Connect 1.0, and messages of the product 1.1. This is not sealed yet
+02:27:40 ok   the device does not know this phone any more
+02:27:40 ok   the app sees from the answer that the device does not have the key from before
+02:27:40   device | Refused(NotProved)
+02:27:40 ok   an app that goes on all the same: refused with NotProved
+02:27:40 ok   asking who the device is, after that: refused with NotProved
+02:27:41 ok   the device has shown that it knows the label code
+02:27:41   device | Paired(Owner)
+02:27:41 ok   this phone is the Owner. The device said so in a sealed message
+02:27:41 ok   the name from before is gone
+02:27:43 phone test done over the radio, all passed
+02:27:44 The app terminated with the exit code 0.
+
+then the Android phone as a user
+02:27:48 1. A new phone, and the right label code
+02:27:54 ok   read the versions: Auris Connect 1.0, and messages of the product 1.1. This is not sealed yet
+02:27:54 ok   the device does not know this phone
+02:27:55 ok   the device has shown that it knows the label code
+02:27:55   device | Paired(User)
+02:27:55 ok   this phone is the User. The device said so in a sealed message
+02:27:55 2. What only the owner may do
+02:27:55 ok   a user may ask who the device is
+02:27:55 ok   giving the device a name: refused with NotAllowed
+02:27:55 ok   removing all other phones, also the owner: refused with NotAllowed
+02:27:55 ok   the name has not changed
+02:27:56 3. The light as a user
+02:27:56 The phone comes back with its stored key
+02:27:58 ok   a request without a proof: refused with NotProved
+02:27:58   device | CameBack(User)
+02:27:58 ok   both have shown the stored key, and the phone is the User
+02:27:58 ok   the device has the ID that was stored with the key
+02:27:58 ok   the phone has the whole state, and the light is off
+02:27:58 ok   without the lease, the light cannot be changed
+02:27:58   device | the light is at 50%
+02:27:58 ok   with the lease, the light is at 50%, and the state says so
+02:27:59   device | the light is off, because the lease has ended: Time
+02:28:00 ok   the lease has ended by itself after a second, and the light went off
+02:28:00   device | the light is at 80%
+02:28:01 ok   the phone has left while the light was at 80%
+02:28:01   device | the light is off, because the lease has ended: Connection
+02:28:03 ok   a request without a proof: refused with NotProved
+02:28:03   device | CameBack(User)
+02:28:03 ok   the light is off, and only that came as a change
+02:28:04 The right code, more than 60 seconds after the button
+02:29:08   device | Refused(Closed)
+02:29:08 ok   the right code 63 seconds after the button: refused with Closed
+02:29:09 ok   the phone has left
+02:29:10 phone test done over the radio, all passed
+
+then the iPhone again
+02:29:14 The phone comes back with its stored key
+02:29:16 ok   read the versions: Auris Connect 1.0, and messages of the product 1.1. This is not sealed yet
+02:29:16 ok   a request without a proof: refused with NotProved
+02:29:16   device | CameBack(Owner)
+02:29:16 ok   both have shown the stored key, and the phone is the Owner
+02:29:16 ok   the device has the ID that was stored with the key
+02:29:16 ok   the phone has the whole state, and the light is off
+02:29:16 ok   without the lease, the light cannot be changed
+02:29:16   device | the light is at 50%
+02:29:17 ok   with the lease, the light is at 50%, and the state says so
+02:29:18   device | the light is off, because the lease has ended: Time
+02:29:18 ok   the lease has ended by itself after a second, and the light went off
+02:29:18   device | the light is at 80%
+02:29:18   device | the light is off, because the lease has ended: Connection
+02:29:18 ok   the phone has left while the light was at 80%
+02:29:20 ok   a request without a proof: refused with NotProved
+02:29:20   device | CameBack(Owner)
+02:29:20 ok   the light is off, and only that came as a change
+02:29:22 phone test done over the radio, all passed
+02:29:23 The app terminated with the exit code 0.

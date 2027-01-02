@@ -1,5 +1,5 @@
+//! Linker settings. The auris package brings the script.
 fn main() {
-    for script in ["kernel", "radio"] {
-        println!("cargo:rustc-link-arg-bins=-Tauris-{script}.x");
-    }
+    println!("cargo:rustc-link-arg-bins=-nostartfiles");
+    println!("cargo:rustc-link-arg-bins=-Tauris-kernel.x");
 }

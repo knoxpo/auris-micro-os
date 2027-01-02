@@ -1,0 +1,24 @@
+[package]
+name = "auris-pairing"
+description = "Who may pair with a device, how often a label code may be tried, and which phones are known. Not reviewed by an outside expert yet"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = ["crates-io"]
+
+[dependencies]
+auris-boot.workspace = true
+auris-storage.workspace = true
+p256.workspace = true
+sha2.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+# The phone in the tests. No program for a device may have it.
+auris-phone.workspace = true
+# Where the settings are in each profile of the ESP32.
+auris-chip-esp32.workspace = true
+# The phone in the tests, so that both sides are not from us.
+spake2plus.workspace = true

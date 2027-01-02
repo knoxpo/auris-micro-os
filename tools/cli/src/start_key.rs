@@ -26,7 +26,7 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
     };
     files::check_name(&name)?;
     let file = file(&name)?;
-    let new = files::create(&file)?;
+    let new = files::create(&file, "the private key")?;
     let key = signing::new_key(new).and_then(|()| Key::read(&file));
     let key = key.map_err(|e| {
         // It is ours, and holds no whole key.

@@ -29,7 +29,8 @@ impl Source {
     pub const SECOND_TIMER: Self = Self(15);
     /// The edges that `pin` watches, for all pins together.
     pub const PINS: Self = Self(22);
-    /// Requests by software, which [`raise`](Self::raise) makes. The runtime uses the first one.
+    /// Requests by software, which [`raise`](Self::raise) makes. The runtime uses the first one. The second one
+    /// stops core 1 for a flash write, so a program that has started core 1 cannot use it.
     pub const SOFTWARE: [Self; 4] = [Self(24), Self(25), Self(26), Self(27)];
     /// The input of `serial`.
     pub const SERIAL: Self = Self(34);
@@ -47,8 +48,11 @@ impl Source {
     /// # Safety
     /// The line must have a handler once it is enabled, and no other source.
     #[cfg(target_arch = "xtensa")]
+    #[cfg_attr(feature = "second-core", track_caller)]
     pub unsafe fn connect(self, line: u32) {
         const LINE_OF_SOURCE_0: usize = 0x3FF0_0104;
+        #[cfg(feature = "second-core")]
+        crate::second_core::check_source(self);
         // SAFETY: each source has its own register, and only this module makes sources.
         unsafe { crate::reg::write(LINE_OF_SOURCE_0 + 4 * self.0 as usize, line) };
     }
@@ -56,7 +60,10 @@ impl Source {
     /// The register of a software request.
     #[cfg(target_arch = "xtensa")]
     #[inline(always)]
+    #[cfg_attr(feature = "second-core", track_caller)]
     fn request(self) -> usize {
+        #[cfg(feature = "second-core")]
+        crate::second_core::check_source(self);
         debug_assert!(Self::SOFTWARE.contains(&self));
         0x3FF0_00DC + 4 * (self.0 & 3) as usize
     }
@@ -65,6 +72,7 @@ impl Source {
     /// cycles later.
     #[cfg(target_arch = "xtensa")]
     #[inline(always)]
+    #[cfg_attr(feature = "second-core", track_caller)]
     pub fn raise(self) {
         // SAFETY: the address is always one of the four request registers.
         unsafe { crate::reg::write(self.request(), 1) };
@@ -73,6 +81,7 @@ impl Source {
     /// Ends the request, and waits until the processor no longer sees it.
     #[cfg(target_arch = "xtensa")]
     #[inline(always)]
+    #[cfg_attr(feature = "second-core", track_caller)]
     pub fn clear(self) {
         // SAFETY: as in `raise`. Reading back waits for the write.
         unsafe {

@@ -22,6 +22,7 @@ auris-log.workspace = true
 auris-ota.workspace = true
 auris-ota-link.workspace = true
 auris-pack.workspace = true
+auris-pairing.workspace = true
 auris-shell.workspace = true
 cliclack.workspace = true
 console.workspace = true
@@ -32,7 +33,7 @@ sha2.workspace = true
 strsim.workspace = true
 toml_edit.workspace = true
 unicode-width.workspace = true
-zeroize.workspace = true
+zeroize = { workspace = true, features = ["alloc"] }
 
 [dev-dependencies]
 auris-chip-esp32.workspace = true

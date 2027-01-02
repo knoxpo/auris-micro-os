@@ -3,7 +3,10 @@
 
 use crate::reg;
 
+// Without core 1, or for the way into sleep and the end of pretended sleep.
+#[cfg(any(not(feature = "second-core"), feature = "sleep"))]
 const OPTIONS0: usize = 0x3FF4_8000;
+#[cfg(any(not(feature = "second-core"), feature = "sleep"))]
 pub(crate) const SYSTEM_RESET: u32 = 1 << 31;
 const CONFIG0: usize = 0x3FF4_808C;
 const STAGE0_TIMEOUT: usize = 0x3FF4_8090;
@@ -19,6 +22,20 @@ const SLOW_CLOCK_TRIM: u32 = 0xFF << 14;
 /// Slow clock with that trim, about 150 kHz. It varies between chips, so timeouts are approximate.
 const TICKS_PER_SECOND: u32 = 150_000;
 
+/// Every change begins with this. Core 1 must not: it could lock the registers again in the middle of a change by core 0,
+/// and its own feed would hide that core 0 hangs.
+///
+/// # Safety
+/// Only in here, and `PROTECT` has to be 0 again in the end.
+#[inline(always)]
+#[cfg_attr(feature = "second-core", track_caller)]
+unsafe fn unlock() {
+    #[cfg(feature = "second-core")]
+    crate::second_core::only_core_0();
+    // SAFETY: only lets this module change the watchdog.
+    unsafe { reg::write(PROTECT, KEY) };
+}
+
 /// Resets the whole chip unless [`stop`] or another `start` comes in time.
 pub fn start(seconds: u32) {
     // Enabled, stage 0 resets everything, longest reset pulses, no other stage.
@@ -26,7 +43,7 @@ pub fn start(seconds: u32) {
     // SAFETY: unlocking, setting and locking the watchdog affects nothing else. The trim shares
     // its register only with settings that `clock::set` makes at start.
     unsafe {
-        reg::write(PROTECT, KEY);
+        unlock();
         reg::write(CONFIG0, 0);
         reg::write(REGULATOR, reg::read(REGULATOR) | SLOW_CLOCK_TRIM);
         reg::write(STAGE0_TIMEOUT, seconds * TICKS_PER_SECOND);
@@ -42,7 +59,7 @@ pub fn start(seconds: u32) {
 pub fn feed() {
     // SAFETY: as in `start`.
     unsafe {
-        reg::write(PROTECT, KEY);
+        unlock();
         reg::write(FEED, 1 << 31);
         reg::write(PROTECT, 0);
     }
@@ -51,7 +68,7 @@ pub fn feed() {
 pub fn stop() {
     // SAFETY: as in `start`.
     unsafe {
-        reg::write(PROTECT, KEY);
+        unlock();
         reg::write(FEED, 1 << 31);
         reg::write(CONFIG0, 0);
         reg::write(PROTECT, 0);
@@ -69,6 +86,17 @@ pub fn stop_rom_timer() {
 }
 
 /// Resets the chip now.
+#[cfg(feature = "second-core")]
+pub fn reset() -> ! {
+    // An ordinary restart is no wake-up, and there both look the same.
+    #[cfg(feature = "pretended-sleep")]
+    crate::sleep::forget_note();
+    crate::second_core::take_over();
+    crate::second_core::restart()
+}
+
+/// Resets the chip now.
+#[cfg(not(feature = "second-core"))]
 pub fn reset() -> ! {
     // An ordinary restart is no wake-up, and there both look the same.
     #[cfg(feature = "pretended-sleep")]
@@ -76,6 +104,8 @@ pub fn reset() -> ! {
     reset_now()
 }
 
+/// The reset without that, for the end of pretended sleep. Nothing sleeps while core 1 runs, so it is in reset.
+#[cfg(any(not(feature = "second-core"), feature = "sleep"))]
 #[inline(always)]
 pub(crate) fn reset_now() -> ! {
     // A short watchdog would do it too, but it stays armed and fires again before the

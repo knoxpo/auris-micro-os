@@ -1,0 +1,16 @@
+[package]
+name = "auris-protocol"
+description = "The Auris Device Protocol: frames, messages, replies and errors between a device and an app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = ["crates-io"]
+
+[lib]
+# The doctest shows that nobody can make a `Verified` by hand. All others are checked in the tests.
+[dependencies]
+auris-pairing.workspace = true
+auris-seal.workspace = true
+zeroize.workspace = true

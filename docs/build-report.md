@@ -47,7 +47,8 @@ it. Otherwise the build fails with exit code 1.
 
 - A package asks by being in the project's own `Cargo.toml`. If only another package brings it, that
   does not count.
-- The feature `update` of `auris` in the project's own `Cargo.toml` asks for updates.
+- In the project's own `Cargo.toml`, the feature `update` of `auris` asks for updates, and `bluetooth` for
+  the radio.
 - An analog device in the board file asks for the ADC. So does a release with a signed shell, because it takes
   its random numbers from the ADC while the radio is off.
 - The [power service](power.md) in `auris.toml` asks for battery code if its source is a battery. On mains it

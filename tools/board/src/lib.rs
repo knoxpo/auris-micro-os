@@ -19,7 +19,7 @@ mod rules;
 mod shell;
 mod sleep;
 mod target;
-mod toml;
+pub mod toml;
 
 use std::{cell::RefCell, fmt, fs, path::Path};
 

@@ -5,6 +5,8 @@ use std::{
     env, fs, io,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    thread,
+    time::Duration,
 };
 
 use sha2::{Digest, Sha256};
@@ -22,6 +24,8 @@ use crate::{
 };
 
 const COMPILER: &str = "ESP32 compiler";
+const SOURCE: &str = "source of its standard library";
+const GCC: &str = "its GCC";
 const LINK: &str = "name in rustup";
 
 /// Something to install.
@@ -29,12 +33,12 @@ pub struct Part {
     name: &'static str,
     version: String,
     there: bool,
-    /// In MB, on an Apple silicon Mac. Others differ a little.
+    /// In MB. Of a small one on an Apple silicon Mac, because others differ only a little.
     size: u32,
     address: String,
     folder: PathBuf,
-    /// No checksum in this command belongs to it.
-    unknown: bool,
+    /// What of it has no checksum in this command.
+    unknown: Vec<String>,
 }
 
 pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
@@ -87,8 +91,7 @@ fn emulator_download() -> Download {
             "https://github.com/espressif/qemu/releases/download/esp-develop-{number}/qemu-xtensa-softmmu-esp_develop_{file}-aarch64-apple-darwin.tar.xz"
         ),
         sha256: Some(version("QEMU_SHA256_aarch64_apple_darwin").into()),
-        // Unpacked here, so it needs no right to run.
-        is_zip: true,
+        is_archive: true,
     }
 }
 
@@ -158,10 +161,7 @@ fn unpack_emulator(folder: &Path, download: &Download) -> Result<(), Failure> {
     let work = Work::in_folder(folder)?;
     let archive = work.fetch(download)?;
     let new = work.0.join("new");
-    create(&new)?;
-    let mut tar = Command::new("tar");
-    tar.arg("-xf").arg(&archive).arg("-C").arg(&new);
-    finish("unpacking", &mut tar, "")?;
+    unpack(&archive, &new)?;
     if !emulator::is_right(&emulator::program_in(&new)) {
         return Err(Failure::failed(
             "the emulator does not start, so it was not installed. It needs libraries from Homebrew: brew install libgcrypt glib pixman sdl2 libslirp",
@@ -198,7 +198,10 @@ pub fn go(
     let parts = plan(choices, computer, &home)?;
     let is_complete = parts.iter().all(|part| part.there);
     let downloads = parts.iter().any(|part| !part.there && part.size > 0);
-    let needs = missing_programs(downloads);
+    let compiler = parts
+        .iter()
+        .any(|part| !part.there && part.name == COMPILER);
+    let needs = missing_programs(downloads, compiler);
     let fields = || vec![("parts", array(parts.iter().map(Part::json)))];
     if !json {
         output::print(&describe(&parts, needs.is_empty()));
@@ -272,7 +275,7 @@ pub fn lock(home: &Path) -> Result<fs::File, Failure> {
     Ok(lock)
 }
 
-/// The name that rustup, espup and espflash use for this computer. This program can have
+/// The name that rustup, the ESP32 compiler and espflash use for this computer. This program can have
 /// another one: on Linux it does not depend on a C library, but they do.
 fn computer(system: &str, processor: &str) -> Result<&'static str, Failure> {
     Ok(match (system, processor) {
@@ -310,6 +313,10 @@ impl Part {
             ("download_mb", self.size.to_string()),
             ("address", string(&self.address)),
             ("folder", string(&self.folder.display().to_string())),
+            (
+                "without_checksum",
+                array(self.unknown.iter().map(|name| string(name))),
+            ),
         ])
     }
 }
@@ -324,7 +331,7 @@ fn plan(choices: &[Choice], computer: &str, home: &Path) -> Result<Vec<Part>, Fa
             there,
             size,
             folder: toolchain::tool_folder(home, name, &download.version),
-            unknown: download.sha256.is_none(),
+            unknown: download.unknown(name),
             version: download.version,
             address: download.address,
         }
@@ -345,10 +352,10 @@ fn plan(choices: &[Choice], computer: &str, home: &Path) -> Result<Vec<Part>, Fa
                 size: 91,
                 address: "https://static.rust-lang.org/dist".into(),
                 folder: toolchain::rustup_toolchains()?,
-                unknown: false,
+                unknown: Vec::new(),
             });
         }
-        parts.extend(plan_compiler(choice, rustup, computer, home)?);
+        parts.extend(plan_compiler(choice, rustup, computer)?);
     }
     if let Some(choice) = of(Tool::Espflash) {
         let found = Espflash::look(choice);
@@ -366,22 +373,18 @@ fn plan(choices: &[Choice], computer: &str, home: &Path) -> Result<Vec<Part>, Fa
     Ok(parts)
 }
 
-/// The compiler, what installs it, and its name in rustup.
-fn plan_compiler(
-    choice: &Choice,
-    rustup: bool,
-    computer: &str,
-    home: &Path,
-) -> Result<Vec<Part>, Failure> {
+/// The compiler, and its name in rustup.
+fn plan_compiler(choice: &Choice, rustup: bool, computer: &str) -> Result<Vec<Part>, Failure> {
     let part = |version: String, there, folder| Part {
         name: COMPILER,
         version,
         there,
-        size: 289,
-        address: "https://github.com/esp-rs/rust-build and Espressif's releases of GCC and LLVM"
-            .into(),
+        size: compiler_size(computer),
+        address:
+            "https://github.com/esp-rs/rust-build and https://github.com/espressif/crosstool-NG"
+                .into(),
         folder,
-        unknown: false,
+        unknown: Vec::new(),
     };
     let found = match rustup {
         true => Compiler::look(choice).and_then(|found| found.gcc.clone().map(|_| found)),
@@ -417,31 +420,20 @@ fn plan_compiler(
     if link == State::Foreign {
         return Err(links::refuse(&name)?);
     }
-    let mut parts = Vec::new();
-    // It has no other use than to install the compiler.
-    if found.is_err() {
-        let download = Download::new("ESPUP", None, computer);
-        parts.push(Part {
-            name: "espup",
-            there: espup(home).is_some(),
-            size: 11,
-            folder: toolchain::tool_folder(home, "espup", &download.version),
-            version: download.version,
-            address: download.address,
-            unknown: false,
-        });
+    let mut compiler = part(number.into(), found.is_ok(), folder.clone());
+    for (name, download) in compiler_files(number, &gcc, computer) {
+        compiler.unknown.extend(download.unknown(name));
     }
-    parts.push(part(number.into(), found.is_ok(), folder.clone()));
-    parts.push(Part {
+    let name_in_rustup = Part {
         name: LINK,
         version: name,
         there: link == State::Right,
         size: 0,
         address: String::new(),
         folder,
-        unknown: false,
-    });
-    Ok(parts)
+        unknown: Vec::new(),
+    };
+    Ok(vec![compiler, name_in_rustup])
 }
 
 fn describe(parts: &[Part], complete: bool) -> String {
@@ -471,16 +463,22 @@ fn describe(parts: &[Part], complete: bool) -> String {
     text += &format!("\n\nAbout {size} MB to download.");
     let missing = |name: &str| parts.iter().any(|p| p.name == name && !p.there);
     if missing(COMPILER) {
-        text += " The compiler takes 1.4 GB on the disk.\nespup downloads the compiler. It trusts the address (HTTPS) and compares no checksum.";
+        text += " The compiler takes 1.2 GB on the disk.";
         text += "\nIt gets a folder of its own. No toolchain that is there already changes.";
     }
-    for part in parts.iter().filter(|p| !p.there && p.unknown) {
+    let unknown = parts.iter().filter(|p| !p.there).flat_map(|p| &p.unknown);
+    let unknown: Vec<_> = unknown.map(String::as_str).collect();
+    let mut each = "Each";
+    if !unknown.is_empty() {
         text += &format!(
             "\nThis command knows no checksum for {}, so it trusts the address (HTTPS).",
-            part.title()
+            unknown.join(" and ")
         );
+        each = "Each other";
     }
-    text += "\nThe other files are compared with checksums in this command. No password is needed.";
+    text += &format!(
+        "\n{each} file that `auris` downloads is compared with a checksum in this command. No password is needed."
+    );
     if !complete {
         text += "\nSomething has to be installed by hand first:";
     }
@@ -488,21 +486,22 @@ fn describe(parts: &[Part], complete: bool) -> String {
 }
 
 /// What only the system's own installer can bring, and how.
-fn missing_programs(downloads: bool) -> Vec<String> {
+fn missing_programs(downloads: bool, compiler: bool) -> Vec<String> {
     let mut missing: Vec<_> = toolchain::check_c_linker()
         .err()
         .map(|failure| failure.message().to_owned())
         .into_iter()
         .collect();
-    let programs: &[&str] = if cfg!(target_os = "linux") {
-        &["curl", "unzip"]
-    } else {
-        &["curl", "tar"]
+    // The tar of Linux leaves this format to the program xz, and the script in the archives needs bash.
+    let programs: &[&str] = match (cfg!(target_os = "linux"), compiler) {
+        (true, true) => &["curl", "unzip", "tar", "xz", "bash"],
+        (true, false) => &["curl", "unzip"],
+        (false, _) => &["curl", "tar"],
     };
     for program in programs {
         if downloads && toolchain::in_path(program).is_none() {
             let hint = if cfg!(target_os = "linux") {
-                ". Install it, such as with `sudo apt install curl unzip`"
+                ". Install it, such as with `sudo apt install curl unzip tar xz-utils bash`"
             } else {
                 ", although the system brings it. Check PATH"
             };
@@ -521,30 +520,48 @@ fn install(part: &Part, choices: &[Choice], computer: &str, home: &Path) -> Resu
             let mut rustup = Command::new(file);
             rustup.args(["-y", "--no-modify-path", "--profile", "minimal"]);
             rustup.args(["--default-toolchain", "none"]);
-            finish("rustup-init", &mut rustup, "")
+            finish("rustup-init", &mut rustup)
         }
         "Rust" => {
             let mut rustup = toolchain::rustup();
             rustup.args(["toolchain", "install", &part.version, "--no-self-update"]);
-            finish("rustup", rustup.args(["--profile", "minimal"]), "")
+            finish("rustup", rustup.args(["--profile", "minimal"]))
         }
         COMPILER => install_compiler(home, choices, part, computer),
         LINK => links::make(&part.version, &part.folder),
-        "espup" => get("ESPUP", None),
         _ => get("ESPFLASH", Some(&part.version)),
     }
 }
 
-/// Lets espup work in a home of rustup that is only for this, and gives the finished folder its name.
-/// So espup sees no toolchain that is there, and cannot replace one.
+/// The files that make the compiler, each with what it is for people.
+fn compiler_files(number: &str, gcc: &str, computer: &str) -> Vec<(&'static str, Download)> {
+    let mut files = vec![(COMPILER, Download::new("XTENSA", Some(number), computer))];
+    // The archive for Windows has it already.
+    if !computer.contains("windows") {
+        files.push((SOURCE, Download::new("XTENSA_SRC", Some(number), computer)));
+    }
+    files.push((GCC, Download::new("XTENSA_GCC", Some(gcc), computer)));
+    files
+}
+
+/// In MB, from the sizes of the files.
+fn compiler_size(computer: &str) -> u32 {
+    match computer {
+        "aarch64-apple-darwin" => 237,
+        "aarch64-unknown-linux-gnu" => 272,
+        "x86_64-unknown-linux-gnu" => 282,
+        _ => 422,
+    }
+}
+
+/// Puts the compiler and its GCC together beside the others. The folder gets its name only when both
+/// work and have the right versions. rustup has no part in this.
 fn install_compiler(
     home: &Path,
     choices: &[Choice],
     part: &Part,
     computer: &str,
 ) -> Result<(), Failure> {
-    let program = espup(home).ok_or_else(|| Failure::failed("espup is gone again"))?;
-    let parent = toolchain::compilers_folder()?;
     let folder = &part.folder;
     if folder.exists() && !links::is_ours(folder) {
         return Err(Failure::failed(format!(
@@ -552,51 +569,28 @@ fn install_compiler(
             folder.display()
         )));
     }
-    let work = Work::in_folder(&parent)?;
+    let work = Work::in_folder(&home.join("toolchains"))?;
     let name = folder.file_name().unwrap_or_default().to_string_lossy();
     let (_, gcc) = name
         .split_once("-gcc-")
         .expect("the plan has both in the name");
-    let mut espup = Command::new(program);
-    espup.args(["install", "--targets", "esp32", "--name", "auris"]);
-    espup.args(["--toolchain-version", &part.version]);
-    espup.args(["--crosstool-toolchain-version", gcc]);
-    espup.args(["--stable-version", version("RUST_VERSION")]);
-    // Settings for the shell, which would name this folder. Nobody needs them.
-    let export = if cfg!(windows) {
-        "export.ps1"
-    } else {
-        "export.sh"
-    };
-    espup.arg("--export-file").arg(work.0.join(export));
-    // The released espup looks for liblzma in Homebrew. macOS has its own copy here.
-    if cfg!(target_os = "macos") {
-        espup.env("DYLD_FALLBACK_LIBRARY_PATH", "/usr/lib");
+    let new = work.0.join("new");
+    for (kind, download) in compiler_files(&part.version, gcc, computer) {
+        let archive = work.fetch(&download)?;
+        if kind == GCC {
+            // Without one more folder, because Windows has a limit for the length of a path.
+            let place = match cfg!(windows) {
+                true => new.clone(),
+                false => new.join("xtensa-esp-elf").join(format!("esp-{gcc}")),
+            };
+            unpack(&archive, &place)?;
+        } else {
+            unpack_rust(&archive, &work.0, kind)?;
+        }
+        // They are large.
+        let _ = fs::remove_file(&archive);
     }
-    // It calls rustup, which can be new. A rust-toolchain.toml in the current folder must not count,
-    // and rustup must not install what one names.
-    let path = env::var_os("PATH").unwrap_or_default();
-    let folders = [toolchain::cargo_home()?.join("bin")];
-    let folders = folders.into_iter().chain(env::split_paths(&path));
-    let path = env::join_paths(folders)
-        .map_err(|e| Failure::failed(format!("cannot add Cargo's folder to PATH: {e}")))?;
-    espup.env("PATH", path).env("RUSTUP_AUTO_INSTALL", "0");
-    espup.env("RUSTUP_HOME", &work.0).current_dir(&work.0);
-    // It keeps one link to its libclang for each person, ~/.espup/esp-clang, and replaces it each time.
-    // In a home of its own, the link of another installation stays as it is.
-    let espup_home = work.0.join("home");
-    create(&espup_home)?;
-    espup.env("HOME", espup_home);
-    espup.env("CARGO_HOME", toolchain::cargo_home()?);
-    espup.env_remove("RUSTUP_TOOLCHAIN");
-    // Everybody behind one internet address shares this limit, such as in an office.
-    let hint = ". If that is about a rate limit, GitHub takes no more requests from your internet address for up to an hour. Wait, or set GITHUB_TOKEN";
-    let settings = UserSettings::save(&work.0)?;
-    let done = finish("espup", &mut espup, hint);
-    settings.restore()?;
-    done?;
 
-    let new = work.0.join("toolchains").join("auris");
     let choice = choices.iter().find(|choice| choice.tool == Tool::Compiler);
     let choice = Choice {
         wanted: Wanted::Path(new.clone()),
@@ -607,13 +601,13 @@ fn install_compiler(
         let message = failure
             .message()
             .replace(&format!(". {}", choice.fix()), "");
-        Failure::failed(format!("espup made no compiler that works: {message}"))
+        Failure::failed(format!("the downloaded compiler does not work: {message}"))
     };
     let found = Compiler::look(&choice).map_err(failed)?;
     let its_gcc = found.gcc.map_err(failed)?.version;
     if found.number != part.version || its_gcc != gcc {
         return Err(Failure::failed(format!(
-            "espup brought the compiler {}, and not {}",
+            "the downloaded compiler is {}, and not {}",
             with_gcc(&found.number, Some(&its_gcc)),
             with_gcc(&part.version, Some(gcc))
         )));
@@ -628,218 +622,57 @@ fn install_compiler(
     rename(&new, folder)
 }
 
-/// On Windows, espup writes into the settings of the user, where every other program sees them. It
-/// saves them first, and afterwards takes back only what leads into the folder of the installation. So
-/// whatever somebody else changes in the meantime stays. The saved file is in that folder, so the next
-/// `setup` does the same after one that was stopped.
-struct UserSettings(Option<PathBuf>);
-
-impl UserSettings {
-    const KEY: &str = r"HKCU\Environment";
-    const FILE: &str = "environment.reg";
-
-    fn save(folder: &Path) -> Result<Self, Failure> {
-        if !cfg!(windows) {
-            return Ok(Self(None));
-        }
-        Self::export(&folder.join(Self::FILE))?;
-        Ok(Self(Some(folder.to_owned())))
+/// Adds one archive of Rust to the folder `new` in `work`.
+fn unpack_rust(archive: &Path, work: &Path, kind: &str) -> Result<(), Failure> {
+    let from = &work.join("from");
+    unpack(archive, from)?;
+    // For Windows, this folder is the compiler. Elsewhere there is one with parts, and a script that
+    // joins them.
+    if cfg!(windows) {
+        return rename(&from.join("esp"), &work.join("new"));
     }
-
-    fn export(file: &Path) -> Result<(), Failure> {
-        let mut reg = Command::new("reg");
-        finish(
-            "reg",
-            reg.args(["export", Self::KEY]).arg(file).arg("/y"),
-            "",
-        )
-    }
-
-    fn restore(&self) -> Result<(), Failure> {
-        let Some(folder) = &self.0 else {
-            return Ok(());
-        };
-        let now = folder.join("environment-now.reg");
-        Self::export(&now)?;
-        let read = |file: &Path| {
-            fs::read(file)
-                .map(|bytes| utf16(&bytes))
-                .map_err(|e| Failure::failed(format!("cannot read {}: {e}", file.display())))
-        };
-        // What was in PATH of this command can be in the settings now, and nobody has added it there.
-        let mut inherited = env::var("PATH").unwrap_or_default();
-        if let Ok(cargo) = toolchain::cargo_home() {
-            inherited += &format!(";{}", cargo.join("bin").display());
-        }
-        let back = restored(
-            &read(&folder.join(Self::FILE))?,
-            &read(&now)?,
-            &folder.to_string_lossy(),
-            &inherited,
-        );
-        let Some(back) = back else {
-            return Ok(());
-        };
-        let file = folder.join("environment-back.reg");
-        let bytes: Vec<u8> = std::iter::once(0xfeff)
-            .chain(back.encode_utf16())
-            .flat_map(u16::to_le_bytes)
-            .collect();
-        fs::write(&file, bytes)
-            .map_err(|e| Failure::failed(format!("cannot write {}: {e}", file.display())))?;
-        let mut reg = Command::new("reg");
-        finish("reg", reg.arg("import").arg(&file), "")
-    }
-}
-
-/// What `reg export` writes, or plain text.
-fn utf16(bytes: &[u8]) -> String {
-    let Some(rest) = bytes.strip_prefix(&[0xff, 0xfe]) else {
-        return String::from_utf8_lossy(bytes).into_owned();
+    let inside = fs::read_dir(from).ok().and_then(|mut all| all.next());
+    let Some(Ok(inside)) = inside else {
+        return Err(Failure::failed(format!("{} is empty", archive.display())));
     };
-    from_utf16le(rest)
-}
-
-fn from_utf16le(bytes: &[u8]) -> String {
-    let units = bytes.as_chunks::<2>().0.iter();
-    let units: Vec<u16> = units.map(|pair| u16::from_le_bytes(*pair)).collect();
-    String::from_utf16_lossy(&units)
-}
-
-/// A value in a .reg file.
-struct Value {
-    text: String,
-    /// `hex(2):`, for a text with names of variables in it, such as `%USERPROFILE%`.
-    expands: bool,
-    /// Its line as it was.
-    line: String,
-}
-
-/// The value of one name in the text of a .reg file. A long one goes over several lines.
-fn value_of(file: &str, name: &str) -> Option<Value> {
-    let start = format!("\"{name}\"=").to_lowercase();
-    let mut lines = file.lines().map(str::trim_end);
-    let first = lines.find(|line| line.to_lowercase().starts_with(&start))?;
-    let mut line = first.to_owned();
-    while line.ends_with('\\') && line.contains("=hex") {
-        line.pop();
-        line.push_str(lines.next()?.trim_start());
+    // It takes a space or a `=` in a path for its own, so it gets only names in the current folder.
+    let mut script = Command::new("bash");
+    script.current_dir(work);
+    script.arg(
+        Path::new("from")
+            .join(inside.file_name())
+            .join("install.sh"),
+    );
+    script.arg("--prefix=new");
+    script.arg("--disable-ldconfig");
+    if kind == COMPILER {
+        script.arg("--without=rust-docs-json-preview,rust-docs");
     }
-    let data = &line[start.len()..];
-    let (text, expands) = match data.strip_prefix("hex(2):") {
-        Some(hex) => {
-            let bytes = hex.split(',').filter(|byte| !byte.is_empty());
-            let bytes: Vec<u8> = bytes
-                .map(|byte| u8::from_str_radix(byte.trim(), 16))
-                .collect::<Result<_, _>>()
-                .ok()?;
-            let text = from_utf16le(&bytes);
-            (text.trim_end_matches('\0').to_owned(), true)
-        }
-        None => {
-            let quoted = data.strip_prefix('"')?.strip_suffix('"')?;
-            let mut text = String::new();
-            let mut chars = quoted.chars();
-            while let Some(c) = chars.next() {
-                text.push(if c == '\\' { chars.next()? } else { c });
-            }
-            (text, false)
-        }
-    };
-    Some(Value {
-        text,
-        expands,
-        line,
-    })
+    finish("the script in the archive", &mut script)?;
+    fs::remove_dir_all(from)
+        .map_err(|e| Failure::failed(format!("cannot delete {}: {e}", from.display())))
 }
 
-fn line_of(name: &str, text: &str, expands: bool) -> String {
-    if !expands {
-        let text = text.replace('\\', "\\\\").replace('"', "\\\"");
-        return format!("\"{name}\"=\"{text}\"");
+/// Unpacks into this folder, and makes it if it is not there.
+fn unpack(archive: &Path, folder: &Path) -> Result<(), Failure> {
+    create(folder)?;
+    // The tar of macOS and Windows reads a zip file too, the one of Linux does not.
+    let is_zip = archive.extension().is_some_and(|end| end == "zip");
+    let mut program;
+    if cfg!(target_os = "linux") && is_zip {
+        program = Command::new("unzip");
+        program.arg("-q").arg(archive).arg("-d").arg(folder);
+    } else {
+        program = Command::new("tar");
+        // For root, the files would belong to a number that means somebody else here.
+        program.arg("--no-same-owner");
+        program.arg("-xf").arg(archive).arg("-C").arg(folder);
     }
-    let bytes = text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes);
-    let bytes: Vec<_> = bytes.map(|byte| format!("{byte:02x}")).collect();
-    format!("\"{name}\"=hex(2):{}", bytes.join(","))
-}
-
-/// What to import so that nothing leads into `temporary` any more. `before` and `now` are exports of
-/// the settings, and `inherited` is the PATH that the installer got. `None` if nothing has to change.
-fn restored(before: &str, now: &str, temporary: &str, inherited: &str) -> Option<String> {
-    let plain = |path: &str| {
-        let path = path.replace('/', "\\").to_lowercase();
-        path.trim_end_matches('\\').to_owned()
-    };
-    let temporary = plain(temporary);
-    let inside = |path: &str| plain(path).starts_with(&temporary);
-    let entries = |text: &str| -> Vec<String> {
-        let entries = text.split(';').filter(|entry| !entry.is_empty());
-        entries.map(str::to_owned).collect()
-    };
-    let mut lines = Vec::new();
-    for name in ["LIBCLANG_PATH", "CLANG_PATH"] {
-        if value_of(now, name).is_some_and(|value| inside(&value.text)) {
-            lines.push(match value_of(before, name) {
-                Some(old) => old.line,
-                None => format!("\"{name}\"=-"),
-            });
-        }
-    }
-    let path = value_of(now, "PATH");
-    if let Some(path) = path.filter(|path| entries(&path.text).iter().any(|e| inside(e))) {
-        let old = value_of(before, "PATH");
-        let mut kept = old.as_ref().map_or(Vec::new(), |old| entries(&old.text));
-        let known: Vec<_> = kept
-            .iter()
-            .chain(&entries(inherited))
-            .map(|e| plain(e))
-            .collect();
-        let added: Vec<_> = entries(&path.text)
-            .into_iter()
-            .filter(|entry| !inside(entry) && !known.contains(&plain(entry)))
-            .collect();
-        lines.push(match old {
-            Some(old) if added.is_empty() => old.line,
-            old => {
-                let expands = old.map_or(path.expands, |old| old.expands);
-                kept.extend(added);
-                match kept.is_empty() {
-                    true => "\"PATH\"=-".into(),
-                    false => line_of("PATH", &kept.join(";"), expands),
-                }
-            }
-        });
-    }
-    (!lines.is_empty()).then(|| {
-        format!(
-            "Windows Registry Editor Version 5.00\r\n\r\n[HKEY_CURRENT_USER\\Environment]\r\n{}\r\n",
-            lines.join("\r\n")
-        )
-    })
-}
-
-/// The one that this command installed, or else one in PATH, if it is the right version.
-fn espup(home: &Path) -> Option<PathBuf> {
-    let version = version("ESPUP_VERSION");
-    let own = toolchain::tool_folder(home, "espup", version).join(toolchain::exe("espup"));
-    let right = |program: &PathBuf| {
-        let mut espup = Command::new(program);
-        if cfg!(target_os = "macos") {
-            espup.env("DYLD_FALLBACK_LIBRARY_PATH", "/usr/lib");
-        }
-        let output = espup.arg("--version").output();
-        output
-            .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == format!("espup {version}"))
-    };
-    [Some(own), toolchain::in_path("espup")]
-        .into_iter()
-        .flatten()
-        .find(right)
+    finish("unpacking", &mut program)
 }
 
 /// Runs an installer. What it prints goes to the error output, so that JSON stays alone.
-/// `hint` follows the message if it fails.
-fn finish(name: &str, command: &mut Command, hint: &str) -> Result<(), Failure> {
+fn finish(name: &str, command: &mut Command) -> Result<(), Failure> {
     let status = command
         .stdin(Stdio::null())
         .stdout(io::stderr())
@@ -849,7 +682,7 @@ fn finish(name: &str, command: &mut Command, hint: &str) -> Result<(), Failure> 
         return Ok(());
     }
     Err(Failure::failed(format!(
-        "{name} failed. Its message is above{hint}"
+        "{name} failed. Its message is above"
     )))
 }
 
@@ -858,37 +691,65 @@ struct Download {
     version: String,
     address: String,
     sha256: Option<String>,
-    is_zip: bool,
+    /// Otherwise it is a program.
+    is_archive: bool,
 }
 
 impl Download {
     /// `key` is the start of the names in scripts/versions.env. Without a number, it is the one there.
     fn new(key: &str, number: Option<&str>, computer: &str) -> Self {
-        let tested = version(&format!("{key}_VERSION"));
+        // The source belongs to the compiler, and is the same for every computer.
+        let is_source = key == "XTENSA_SRC";
+        let tested = match is_source {
+            true => version("XTENSA_VERSION"),
+            false => version(&format!("{key}_VERSION")),
+        };
         let number = number.unwrap_or(tested);
-        let exe = if computer.contains("windows") {
-            ".exe"
-        } else {
-            ""
+        let (exe, archive) = match computer.contains("windows") {
+            true => (".exe", "zip"),
+            false => ("", "tar.xz"),
         };
         let address = match key {
             "RUSTUP" => format!(
                 "https://static.rust-lang.org/rustup/archive/{number}/{computer}/rustup-init{exe}"
             ),
-            "ESPUP" => format!(
-                "https://github.com/esp-rs/espup/releases/download/v{number}/espup-{computer}{exe}"
+            "XTENSA" => format!(
+                "https://github.com/esp-rs/rust-build/releases/download/v{number}/rust-{number}-{computer}.{archive}"
             ),
+            "XTENSA_SRC" => format!(
+                "https://github.com/esp-rs/rust-build/releases/download/v{number}/rust-src-{number}.tar.xz"
+            ),
+            "XTENSA_GCC" => {
+                let computer = computer
+                    .replace("-unknown", "")
+                    .replace("pc-windows-msvc", "w64-mingw32");
+                format!(
+                    "https://github.com/espressif/crosstool-NG/releases/download/esp-{number}/xtensa-esp-elf-{number}-{computer}.{archive}"
+                )
+            }
             _ => format!(
                 "https://github.com/esp-rs/espflash/releases/download/v{number}/espflash-{computer}.zip"
             ),
         };
-        let sha256 = version(&format!("{key}_SHA256_{}", computer.replace('-', "_")));
+        let sha256 = match is_source {
+            true => version("XTENSA_SRC_SHA256"),
+            false => version(&format!("{key}_SHA256_{}", computer.replace('-', "_"))),
+        };
         Self {
             version: number.into(),
-            is_zip: address.ends_with(".zip"),
+            is_archive: key != "RUSTUP",
             address,
             sha256: (number == tested).then(|| sha256.into()),
         }
+    }
+
+    /// What to call it if it has no checksum.
+    fn unknown(&self, name: &str) -> Vec<String> {
+        let unknown = self.sha256.is_none();
+        unknown
+            .then(|| format!("{name} {}", self.version))
+            .into_iter()
+            .collect()
     }
 }
 
@@ -908,10 +769,6 @@ impl Work {
         // Left behind by one that was interrupted.
         for entry in fs::read_dir(tools).into_iter().flatten().flatten() {
             if entry.file_name().to_string_lossy().starts_with(NAME) {
-                // One that was stopped while espup ran may have left changed settings.
-                if cfg!(windows) && entry.path().join(UserSettings::FILE).is_file() {
-                    UserSettings(Some(entry.path())).restore()?;
-                }
                 let _ = fs::remove_dir_all(entry.path());
             }
         }
@@ -935,12 +792,33 @@ impl Work {
             &["--silent", "--show-error"]
         });
         curl.arg("--output").arg(&file).arg(&download.address);
-        let status = curl.stdin(Stdio::null()).status();
-        if !status.map_err(|e| no_start("curl", &e))?.success() {
-            return Err(Failure::failed(format!(
-                "cannot download {}. The message of curl is above",
-                download.address
-            )));
+        // Gives up on a server that says nothing for a minute.
+        curl.args(["--connect-timeout", "30"]);
+        curl.args(["--speed-limit", "1000", "--speed-time", "60"]);
+        // After a break in the middle, it goes on where that was. The checksum shows if that went wrong.
+        curl.args(["--continue-at", "-"]).stdin(Stdio::null());
+        let mut pauses = [1, 2, 4, 8, 16].into_iter();
+        loop {
+            let status = curl.status().map_err(|e| no_start("curl", &e))?;
+            if status.success() {
+                break;
+            }
+            let code = status.code();
+            // The server cannot send a part only, so from the start.
+            if code == Some(33) {
+                let _ = fs::remove_file(&file);
+            }
+            // Only what a part of the file came before: no network, a lost connection, and too slow.
+            let is_break = code == Some(33)
+                || file.is_file()
+                    && matches!(code, Some(6 | 7 | 16 | 18 | 28 | 35 | 52 | 55 | 56 | 92));
+            let Some(pause) = pauses.next().filter(|_| is_break) else {
+                return Err(Failure::failed(format!(
+                    "cannot download {}. The message of curl is above",
+                    download.address
+                )));
+            };
+            thread::sleep(Duration::from_secs(pause));
         }
         let bytes = fs::read(&file)
             .map_err(|e| Failure::failed(format!("cannot read {}: {e}", file.display())))?;
@@ -952,7 +830,7 @@ impl Work {
                 download.address
             )));
         }
-        if !download.is_zip {
+        if !download.is_archive {
             allow_running(&file)?;
         }
         Ok(file)
@@ -972,19 +850,8 @@ fn install_tool(home: &Path, name: &str, download: &Download) -> Result<(), Fail
     let new = work.0.join("new");
     create(&new)?;
     let program = new.join(toolchain::exe(name));
-    if download.is_zip {
-        // The tar of macOS and Windows reads this format, the one of Linux does not.
-        let mut unpack = Command::new(if cfg!(target_os = "linux") {
-            "unzip"
-        } else {
-            "tar"
-        });
-        if cfg!(target_os = "linux") {
-            unpack.arg("-q").arg(&file).arg("-d").arg(&new);
-        } else {
-            unpack.arg("-xf").arg(&file).arg("-C").arg(&new);
-        }
-        finish("unpacking", &mut unpack, "")?;
+    if download.is_archive {
+        unpack(&file, &new)?;
         allow_running(&program)?;
     } else {
         rename(&file, &program)?;
@@ -1037,61 +904,50 @@ mod tests {
         "x86_64-pc-windows-msvc",
     ];
 
-    /// As `reg export` writes it, and as espup may leave it.
-    #[test]
-    fn only_settings_that_lead_into_the_installation_change_back() {
-        const HEAD: &str =
-            "Windows Registry Editor Version 5.00\r\n\r\n[HKEY_CURRENT_USER\\Environment]\r\n";
-        let temporary = r"C:\Users\A\.auris\toolchains\.download-7";
-        let file = |lines: &[&str]| format!("{HEAD}{}\r\n", lines.join("\r\n"));
-        let back = |before: &str, now: &str| {
-            restored(before, now, temporary, r"C:\Windows;C:\Users\A\.cargo\bin")
-        };
-        let mine = line_of("Path", r"%USERPROFILE%\bin;D:\tools", true);
-        let old_clang = r#""LIBCLANG_PATH"="D:\\clang\\bin""#;
-        let before = file(&[&mine, old_clang]);
-        // Nothing of the installation is there, so whatever changed is somebody else's.
-        assert_eq!(back(&before, &file(&[r#""Path"="E:\\new""#])), None);
-
-        // espup has written the whole PATH of its own process, as plain text, and more.
-        let path = format!(
-            r"{temporary}\toolchains\auris\bin;%USERPROFILE%\bin;D:\tools;C:\Windows;C:\Users\A\.cargo\bin"
-        );
-        let clang = line_of("LIBCLANG_PATH", &format!(r"{temporary}\llvm"), false);
-        let new_clang = line_of("CLANG_PATH", &format!(r"{temporary}\llvm\clang.exe"), false);
-        let now = file(&[&line_of("PATH", &path, false), &clang, &new_clang]);
-        let expected = file(&[old_clang, r#""CLANG_PATH"=-"#, &mine]);
-        assert_eq!(back(&before, &now), Some(expected));
-
-        // What another program added in the meantime stays.
-        let now = file(&[
-            &line_of("PATH", &format!(r"{path};E:\new"), false),
-            old_clang,
-        ]);
-        let expected = file(&[&line_of("PATH", r"%USERPROFILE%\bin;D:\tools;E:\new", true)]);
-        assert_eq!(back(&before, &now), Some(expected));
-        let read = value_of(&before, "PATH").unwrap();
-        assert!(read.expands && read.text == r"%USERPROFILE%\bin;D:\tools");
-        // A long value goes over several lines.
-        let long = mine.replacen(",00,", ",00,\\\r\n  ", 2);
-        assert_eq!(value_of(&file(&[&long]), "path").unwrap().text, read.text);
-    }
-
     #[test]
     fn every_computer_has_every_file() {
         assert_eq!(computer("macos", "aarch64").ok(), Some(COMPUTERS[0]));
         assert!(computer("macos", "x86_64").is_err());
         assert!(computer("windows", "aarch64").is_err());
         for computer in COMPUTERS {
-            for key in ["RUSTUP", "ESPUP", "ESPFLASH"] {
+            let keys = ["RUSTUP", "XTENSA", "XTENSA_GCC", "ESPFLASH"];
+            for key in keys {
                 let file = Download::new(key, None, computer);
                 let sha256 = file.sha256.unwrap();
                 assert_eq!(sha256.len(), 64, "{key} {computer}");
                 let hex = |c: char| c.is_ascii_digit() || ('a'..='f').contains(&c);
                 assert!(sha256.chars().all(hex));
-                assert!(file.address.contains(computer) && file.address.contains(&file.version));
+                assert!(file.address.contains(&file.version));
+                // Espressif has its own names for the computers.
+                assert!(key == "XTENSA_GCC" || file.address.contains(computer));
             }
         }
+        // As the files in the two releases are called.
+        let names = |computer| {
+            let files = compiler_files("1.100.0.0", "16.1.0_20260609", computer);
+            let names = files.iter().map(|(_, file)| {
+                assert!(file.sha256.is_some() && file.is_archive);
+                file.address.rsplit('/').next().unwrap().to_owned()
+            });
+            names.collect::<Vec<_>>()
+        };
+        for (computer, gcc) in [
+            (COMPUTERS[0], "aarch64-apple-darwin"),
+            (COMPUTERS[1], "x86_64-linux-gnu"),
+            (COMPUTERS[2], "aarch64-linux-gnu"),
+        ] {
+            let expected = [
+                format!("rust-1.100.0.0-{computer}.tar.xz"),
+                "rust-src-1.100.0.0.tar.xz".into(),
+                format!("xtensa-esp-elf-16.1.0_20260609-{gcc}.tar.xz"),
+            ];
+            assert_eq!(names(computer), expected);
+        }
+        let expected = [
+            "rust-1.100.0.0-x86_64-pc-windows-msvc.zip",
+            "xtensa-esp-elf-16.1.0_20260609-x86_64-w64-mingw32.zip",
+        ];
+        assert_eq!(names(COMPUTERS[3]), expected);
         // A version that nobody has compared yet.
         let other = Download::new("ESPFLASH", Some("4.8.0"), COMPUTERS[0]);
         assert!(other.sha256.is_none() && other.address.contains("/v4.8.0/"));
@@ -1106,6 +962,7 @@ mod tests {
 mod downloads {
     use std::{
         io::{Read, Write},
+        iter,
         net::TcpListener,
         thread,
     };
@@ -1151,7 +1008,7 @@ mod downloads {
             version: "1.2.3".into(),
             address: format!("{address}/{name}"),
             sha256: Some(digest.iter().map(|byte| format!("{byte:02x}")).collect()),
-            is_zip: name.ends_with(".zip"),
+            is_archive: name.contains('.'),
         }
     }
 
@@ -1193,7 +1050,7 @@ mod downloads {
         let folder = home.join("to");
 
         let other = archive("QEMU emulator version 1 (other)");
-        let file = download(serve(Some(other.clone())), "qemu.tar.xz.zip", &other);
+        let file = download(serve(Some(other.clone())), "qemu.tar.xz", &other);
         let failure = unpack_emulator(&folder, &file).unwrap_err();
         assert!(
             failure.message().contains("does not start"),
@@ -1203,7 +1060,7 @@ mod downloads {
         assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
 
         let right = archive(&format!("QEMU emulator version 9 (esp_develop_{number})"));
-        let file = download(serve(Some(right.clone())), "qemu.tar.xz.zip", &right);
+        let file = download(serve(Some(right.clone())), "qemu.tar.xz", &right);
         unpack_emulator(&folder, &file).unwrap();
         assert!(emulator::is_right(&emulator::program_in(&folder)));
         assert!(unpack_emulator(&folder, &file).is_err());
@@ -1213,14 +1070,14 @@ mod downloads {
     #[test]
     fn a_tool_appears_only_when_it_is_right() {
         let home = home("tool");
-        let file = download(serve(Some(PROGRAM.into())), "espup-x", PROGRAM);
-        install_tool(&home, "espup", &file).unwrap();
-        assert_eq!(run(&home, "espup"), "works");
-        assert_eq!(tools(&home), ["espup-1.2.3"]);
+        let file = download(serve(Some(PROGRAM.into())), "tool-x", PROGRAM);
+        install_tool(&home, "tool", &file).unwrap();
+        assert_eq!(run(&home, "tool"), "works");
+        assert_eq!(tools(&home), ["tool-1.2.3"]);
 
         // Another file than expected, and none at all. What is there stays.
         let other = serve(Some(b"#!/bin/sh\necho bad\n".into()));
-        let failure = install_tool(&home, "espup", &download(other, "espup-x", PROGRAM));
+        let failure = install_tool(&home, "tool", &download(other, "tool-x", PROGRAM));
         let message = failure.unwrap_err().message().to_owned();
         assert!(
             message.contains("is not the expected file, so it was deleted"),
@@ -1233,8 +1090,8 @@ mod downloads {
                 .message()
                 .starts_with("cannot download http")
         );
-        assert_eq!(tools(&home), ["espup-1.2.3"]);
-        assert_eq!(run(&home, "espup"), "works");
+        assert_eq!(tools(&home), ["tool-1.2.3"]);
+        assert_eq!(run(&home, "tool"), "works");
         fs::remove_dir_all(&home).unwrap();
     }
 
@@ -1270,27 +1127,85 @@ mod downloads {
         fs::remove_dir_all(&home).unwrap();
     }
 
-    /// Downloads about 30 MB. Run it after a change of scripts/versions.env:
+    #[test]
+    fn a_download_goes_on_after_a_break() {
+        let home = home("break");
+        let whole: Vec<u8> = (0..100_000).map(|i| (i % 251) as u8).collect();
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", server.local_addr().unwrap());
+        let file = download(address, "file.tar.xz", &whole);
+        let sent = whole.clone();
+        let server = thread::spawn(move || {
+            let (total, half) = (sent.len(), sent.len() / 2);
+            // The first answer stops in the middle of what it has promised.
+            let first = format!("HTTP/1.1 200 OK\r\nContent-Length: {total}\r\n\r\n");
+            let rest = format!(
+                "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {half}-{}/{total}\r\nConnection: close\r\n\r\n",
+                total - half,
+                total - 1
+            );
+            for (head, body) in [(first, &sent[..half]), (rest, &sent[half..])] {
+                let (mut stream, _) = server.accept().unwrap();
+                let mut asked = [0; 4096];
+                let length = stream.read(&mut asked).unwrap();
+                let asked = String::from_utf8_lossy(&asked[..length]).to_lowercase();
+                let is_rest = asked.contains(&format!("range: bytes={half}-"));
+                assert_eq!(is_rest, head.contains("206"), "{asked}");
+                stream.write_all(head.as_bytes()).unwrap();
+                stream.write_all(body).unwrap();
+            }
+        });
+        let work = Work::new(&home).unwrap();
+        let fetched = work.fetch(&file).unwrap();
+        assert!(fs::read(fetched).unwrap() == whole);
+        server.join().unwrap();
+
+        // This one always sends the whole file, and breaks off the first time.
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", server.local_addr().unwrap());
+        let file = download(address, "other.tar.xz", &whole);
+        let sent = whole.clone();
+        // How often it is asked depends on the version of curl, so it goes on until the tests end.
+        thread::spawn(move || {
+            for length in [sent.len() / 2, 0]
+                .into_iter()
+                .chain(iter::repeat(sent.len()))
+            {
+                let (mut stream, _) = server.accept().unwrap();
+                let _ = stream.read(&mut [0; 4096]);
+                let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", sent.len());
+                let _ = stream.write_all(head.as_bytes());
+                let _ = stream.write_all(&sent[..length]);
+            }
+        });
+        let fetched = work.fetch(&file).unwrap();
+        assert!(fs::read(fetched).unwrap() == whole);
+        drop(work);
+        fs::remove_dir_all(&home).unwrap();
+    }
+
+    /// Downloads up to 440 MB. Run it after a change of scripts/versions.env:
     /// `cargo test -p auris-cli --target-dir target/host -- --ignored`
     #[test]
     #[ignore = "uses the network"]
     fn the_real_files_are_right() {
         let home = home("real");
         let computer = computer(env::consts::OS, env::consts::ARCH).unwrap();
-        for (name, key) in [("espup", "ESPUP"), ("espflash", "ESPFLASH")] {
-            let file = Download::new(key, None, computer);
-            install_tool(&home, name, &file).unwrap();
-            let program = toolchain::tool_folder(&home, name, &file.version);
-            let mut program = Command::new(program.join(toolchain::exe(name)));
-            program.env("DYLD_FALLBACK_LIBRARY_PATH", "/usr/lib");
-            let output = program.arg("--version").output().unwrap();
-            let version = String::from_utf8(output.stdout).unwrap();
-            assert_eq!(version.trim(), format!("{name} {}", file.version));
-        }
-        // Only the download. Nothing is installed.
+        let file = Download::new("ESPFLASH", None, computer);
+        install_tool(&home, "espflash", &file).unwrap();
+        let program = toolchain::tool_folder(&home, "espflash", &file.version);
+        let mut program = Command::new(program.join(toolchain::exe("espflash")));
+        let output = program.arg("--version").output().unwrap();
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(text.trim(), format!("espflash {}", file.version));
+        // Only the downloads. None of these is installed.
         let work = Work::new(&home).unwrap();
         work.fetch(&Download::new("RUSTUP", None, computer))
             .unwrap();
+        let (rust, gcc) = (version("XTENSA_VERSION"), version("XTENSA_GCC_VERSION"));
+        for (_, file) in compiler_files(rust, gcc, computer) {
+            work.fetch(&file).unwrap();
+        }
         drop(work);
         fs::remove_dir_all(&home).unwrap();
     }

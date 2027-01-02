@@ -1,0 +1,122 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+		A00000000000000000000001 /* Project */ = {
+			isa = PBXProject;
+			buildConfigurationList = A00000000000000000000002;
+			developmentRegion = en;
+			knownRegions = (en, Base);
+			mainGroup = A00000000000000000000003;
+			productRefGroup = A00000000000000000000004;
+			targets = (A00000000000000000000005);
+		};
+		A00000000000000000000003 = {
+			isa = PBXGroup;
+			children = (A00000000000000000000006, A00000000000000000000007, A00000000000000000000008, A00000000000000000000004);
+			sourceTree = "<group>";
+		};
+		A00000000000000000000004 /* Products */ = {
+			isa = PBXGroup;
+			children = (A00000000000000000000009);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		A00000000000000000000006 /* App */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = App;
+			sourceTree = "<group>";
+		};
+		A00000000000000000000007 /* Bridge.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ../../phone/bridge/Bridge.swift;
+			sourceTree = "<group>";
+		};
+		A00000000000000000000008 /* Lines.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = ../../phone/bridge/Lines.swift;
+			sourceTree = "<group>";
+		};
+		A00000000000000000000009 /* AurisPhone.app */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			path = AurisPhone.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		A0000000000000000000000A = {
+			isa = PBXBuildFile;
+			fileRef = A00000000000000000000007;
+		};
+		A0000000000000000000000B = {
+			isa = PBXBuildFile;
+			fileRef = A00000000000000000000008;
+		};
+		A0000000000000000000000C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (A0000000000000000000000A, A0000000000000000000000B);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A00000000000000000000005 /* AurisPhone */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A0000000000000000000000D;
+			buildPhases = (A0000000000000000000000C);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (A00000000000000000000006);
+			name = AurisPhone;
+			productName = AurisPhone;
+			productReference = A00000000000000000000009;
+			productType = "com.apple.product-type.application";
+		};
+		A0000000000000000000000E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				SDKROOT = iphoneos;
+			};
+			name = Release;
+		};
+		A0000000000000000000000F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				// The team comes from scripts/iphone_test.sh, and is never in this file.
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Auris Test";
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "This test app plays the phone for an ESP32 with the Auris example \"connect\". It connects only to that device.";
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1;
+				OTHER_LDFLAGS = "$(SRCROOT)/../../../target/ios/aarch64-apple-ios/release/libauris_phone_app.a";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.knoxpo.auris.phone-test";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_OBJC_BRIDGING_HEADER = App/Bridging.h;
+				SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		A00000000000000000000002 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (A0000000000000000000000E);
+			defaultConfigurationName = Release;
+		};
+		A0000000000000000000000D = {
+			isa = XCConfigurationList;
+			buildConfigurations = (A0000000000000000000000F);
+			defaultConfigurationName = Release;
+		};
+	};
+	rootObject = A00000000000000000000001;
+}

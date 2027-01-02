@@ -50,6 +50,8 @@ pub mod cut_points;
 pub mod flash;
 #[cfg(target_arch = "xtensa")]
 pub mod radio;
+#[cfg(all(target_arch = "xtensa", feature = "second-core"))]
+pub mod second_core;
 #[cfg(target_arch = "xtensa")]
 pub mod second_timer;
 #[cfg(all(target_arch = "xtensa", not(feature = "cut-points")))]
@@ -58,6 +60,8 @@ pub mod serial;
 pub mod signed_start;
 #[cfg(target_arch = "xtensa")]
 pub mod timer;
+#[cfg(any(test, all(target_arch = "xtensa", feature = "second-core")))]
+mod two_cores;
 #[cfg(all(target_arch = "xtensa", not(feature = "cut-points")))]
 pub mod watchdog;
 #[cfg(target_arch = "xtensa")]
@@ -78,6 +82,8 @@ pub use cut_points::hooked::{flash, serial, watchdog};
 compile_error!("the tests with cut-points have no signed start");
 #[cfg(all(feature = "cut-points", feature = "sleep"))]
 compile_error!("the tests with cut-points have no sleep");
+#[cfg(all(feature = "cut-points", feature = "second-core"))]
+compile_error!("the tests with cut-points have no second core");
 
 /// The layout that this bootloader or program is built for.
 pub const FLASH: FlashLayout = if cfg!(feature = "nano") {
@@ -104,7 +110,10 @@ pub mod reg {
     /// # Safety
     /// `address` must be a register that may be read now.
     #[inline(always)]
+    #[cfg_attr(feature = "second-core", track_caller)]
     pub unsafe fn read(address: usize) -> u32 {
+        #[cfg(feature = "second-core")]
+        crate::second_core::check_register(address);
         // SAFETY: promised by the caller.
         unsafe { (address as *const u32).read_volatile() }
     }
@@ -112,8 +121,23 @@ pub mod reg {
     /// # Safety
     /// `address` must be a register, and `value` must be valid for it now.
     #[inline(always)]
+    #[cfg_attr(feature = "second-core", track_caller)]
     pub unsafe fn write(address: usize, value: u32) {
+        #[cfg(feature = "second-core")]
+        crate::second_core::check_register(address);
         // SAFETY: promised by the caller.
         unsafe { (address as *mut u32).write_volatile(value) }
     }
+}
+
+/// Whether core 1 runs a function of the program. The chip must not sleep then: the function has no way to
+/// say that it is done, and light sleep would stop it in the middle.
+// At the end, because messages of a panic hold line numbers.
+#[cfg(target_arch = "xtensa")]
+#[inline(always)]
+pub fn second_core_runs() -> bool {
+    #[cfg(feature = "second-core")]
+    return second_core::is_released();
+    #[cfg(not(feature = "second-core"))]
+    false
 }

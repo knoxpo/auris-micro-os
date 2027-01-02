@@ -1,0 +1,25 @@
+The parts of pairing step 7 together, ON THE ESP32, but without a radio and without a real phone. 29 December 2026.
+settings commit: f411da0955d0, profile micro, scripts/run.sh connect-test 300 "connect-test: "
+settings board: ESP32 DevKit V1, revision 3.1, 4 MiB of flash. Nothing wired to it
+The device and a simulated phone run on the same chip, each with the real Bluetooth host. The packets go from one to
+the other in memory. The flash is simulated in RAM, and the random numbers of the proofs are fixed. So this shows the
+calculation, the threads and the memory. IT DOES NOT SHOW the radio, writes to flash beside it, or a phone.
+No outside expert has reviewed this code
+
+All checks passed at the first run: pairing with the label code, the owner, sealed messages, a phone that comes back,
+a factory reset, and the search for secrets in memory after each of them.
+
+TIME                                                             ESP32        emulator
+the answer to the share of the phone came after               1,046 ms          501 ms
+the longest step of the door until then                         348 ms           58 ms
+an answer to another question of the same phone meanwhile       9.3 ms          0.2 ms at most
+a thread between Bluetooth and the door waited                 18.6 ms          0.2 ms at most
+a phone that came back was in after                              36 ms            2 ms
+The answer leaves at a multiple of 0.5 s. Here the calculation was not over after the first 0.5 s, so it left after 1 s.
+Nobody has looked yet at what the 18.6 ms are.
+
+STACK, bytes used                 ESP32     emulator       of
+thread of Bluetooth              12,444       12,348   28,672
+thread of the door               10,812       10,812   16,384
+the simulated phone              10,768       10,736   20,480
+Since the device sends its ID one message earlier, the answer to the share comes after 1,549 ms, and some more has changed: pairing-id-first.txt

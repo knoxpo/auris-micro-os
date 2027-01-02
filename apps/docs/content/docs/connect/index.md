@@ -1,19 +1,21 @@
 ---
 description: What Auris Connect will be, what already works over Bluetooth, and what does not.
 branch: main
-code: [docs/roadmap.md, docs/go-or-no-go.md, examples/esp32/bluetooth/src/main.rs, crates/auris/src/lib.rs]
+code: [docs/roadmap.md, docs/go-or-no-go.md, examples/esp32/bluetooth/src/main.rs, crates/auris/src/bluetooth.rs, crates/connect/src/lib.rs]
 ---
 
 # Auris Connect
 
 Auris Connect is the part of Auris for connections to phones and other devices, at first over Bluetooth LE.
 
-**An iPhone has paired with an example on the ESP32, and stayed connected for an hour.** That is the groundwork. There is no Bluetooth in the `auris` package yet, so a project from `auris new` cannot use it in a supported way.
+**An iPhone has paired with an example on the ESP32, and stayed connected for an hour.** That is the groundwork. Your own program can use it with the feature `bluetooth` of the `auris` package, and an iPhone [has paired with an example of that](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/bluetooth-iphone-7647d94.txt) too. The hour was not repeated with it.
 
 ## What works
 
 | What | State |
 |---|---|
+| [Bluetooth in your program](device.md) | Services, values and connections. Tested without a radio |
+| [Pairing with the code on the label](pairing.md) | An owner, users and sealed messages. Tested without a radio and with simulated phones, and not reviewed by an outside expert |
 | [The `bluetooth` example](first-connection.md) | A phone can see it, connect, pair, and get a number every second |
 | [The Bluetooth host](host.md) | TrouBLE, connected to the radio driver by `auris-bluetooth` |
 | [The radio driver](radio-copy.md) | Starts the controller on the kernel and the hardware layer of Auris |
@@ -24,10 +26,10 @@ Auris Connect is the part of Auris for connections to phones and other devices, 
 
 ## What does not exist yet
 
-- **An interface for your program.** The example names the packages below `auris` itself, and those can change.
-- **Stored keys.** A phone pairs again on each connection.
-- **A decision about who may pair,** and what a paired phone may do.
-- **Reconnecting,** and a protocol for devices.
+- **Stored keys on real devices.** A program can [keep them](device.md#let-a-phone-come-back). That was tested with simulated phones: on a computer and, without the radio and without a restart, [on the ESP32](../../../../../benchmarks/connect-test-esp32.txt). Not with a real phone.
+- **An app.** The device side of [pairing](pairing.md) and of the [messages](../../../../../docs/connect-messages.md) is there, but only simulated phones know the other side.
+- **Pairing on real devices.** It ran on an ESP32 only with a simulated phone and without the radio, and nobody has printed a label.
+- **The outside review of pairing and sealing.** Do not rely on them before.
 - **Updates over Bluetooth.**
 - **Classic Bluetooth, Wi-Fi and other radios.**
 

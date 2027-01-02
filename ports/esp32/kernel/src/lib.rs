@@ -192,6 +192,8 @@ fn auris_port_reschedule() -> bool {
 
 #[unsafe(no_mangle)]
 fn auris_port_enter() -> usize {
+    #[cfg(feature = "second-core")]
+    auris_chip_esp32::second_core::only_core_0();
     let state: usize;
     // SAFETY: masks levels 1 to 3. As the compiler must assume memory changes here, it
     // moves no access out of the critical section.
@@ -212,11 +214,17 @@ fn auris_port_exit(state: usize) {
 #[unsafe(no_mangle)]
 fn auris_port_enter_window() -> usize {
     // Handlers in RAM go on, also `alarm`. A switch waits until the window ends.
-    interrupt::hold_flash_handlers() as usize
+    let held = interrupt::hold_flash_handlers() as usize;
+    // Only now, so that no other thread can let core 1 go on before this window ends.
+    #[cfg(feature = "second-core")]
+    auris_chip_esp32::second_core::park();
+    held
 }
 
 #[unsafe(no_mangle)]
 fn auris_port_exit_window(state: usize) {
+    #[cfg(feature = "second-core")]
+    auris_chip_esp32::second_core::unpark();
     interrupt::release_flash_handlers(state as u32);
 }
 
@@ -266,18 +274,19 @@ fn auris_port_idle() {
     unsafe { asm!("waiti 0") };
 }
 
+// From here on at the end, because messages of a panic hold line numbers. So a program without these
+// modules stays the same to the byte.
 #[cfg(feature = "sleep")]
 pub mod awake;
 #[cfg(feature = "light-sleep")]
 pub mod idle;
 #[cfg(feature = "light-sleep")]
 pub mod levels;
-
-// At the end, because messages of a panic hold line numbers. So a program without these drivers
-// stays the same to the byte.
 pub mod one_wire;
 pub mod pulse;
 pub mod rmt;
+#[cfg(feature = "second-core")]
+pub mod second_core;
 pub mod spi;
 pub mod uart;
 

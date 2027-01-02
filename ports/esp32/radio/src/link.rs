@@ -4,6 +4,7 @@ use core::{
     mem,
     task::{Context, Poll, ready},
 };
+use esp_wifi_sys_esp32::include::CONFIG_BTDM_CTRL_BLE_MAX_CONN_EFF;
 
 use auris_bluetooth::{Link, Refused};
 use auris_chip_esp32::random;
@@ -39,6 +40,7 @@ impl Wake {
 }
 
 impl Link for Radio {
+    const CONNECTIONS: usize = CONFIG_BTDM_CTRL_BLE_MAX_CONN_EFF as usize;
     type Packet = Packet;
 
     fn poll_receive(&self, cx: &mut Context) -> Poll<Packet> {

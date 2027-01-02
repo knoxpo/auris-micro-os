@@ -1,0 +1,9 @@
+Phase 6 on the ESP32, 28 December 2026, commit 7de66017b8a8, profile micro.
+Board: ESP32 DevKit V1, chip revision 3.1, 4 MB, with nothing wired to it.
+
+bluetooth    written with the auris package alone. The controller runs after 222 ms, and the device
+             advertises as "Auris". No phone connected in this run
+async-test   ok. A device and two phones, all simulated on the chip without a radio, connected, and one
+             paired twice, in 1778 ms. Stack of main: 30476 of 32768 bytes used
+
+Not tested: a real phone with this version, two phones at once, and the heap of the radio for them.

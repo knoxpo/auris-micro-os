@@ -64,12 +64,11 @@ build() (
     if [ $name = bench ]; then cp "$root/auris/examples/esp32/bench/boards/bench.toml" boards/device.toml; fi
     cp "$root/plain.toml" Cargo.toml
     add_packages "$root/auris" "$example/Cargo.toml"
-    if grep -q '^auris = .*"async"' "$example/Cargo.toml"; then
-      sed -i.bak '/^auris = /s/"esp32"/"esp32", "async"/' Cargo.toml
+    # The features of `auris` that the example asks for.
+    features=$(sed -n 's/^auris = .*features = \[\(.*\)\].*/\1/p' "$example/Cargo.toml")
+    if [ -n "$features" ]; then
+      sed -i.bak "/^auris = /s/\"esp32\"/$features/" Cargo.toml
       rm Cargo.toml.bak
-    fi
-    if [ $name = bluetooth ]; then
-      sed -i.bak 's/^\(.*\)-Tauris-kernel.x\(.*\)/&\n\1-Tauris-radio.x\2/' build.rs
     fi
     # The build before has dropped what it did not need. All versions have to come from here.
     cp "$root/auris/Cargo.lock" Cargo.lock

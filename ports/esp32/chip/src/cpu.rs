@@ -11,9 +11,43 @@ pub fn cycles() -> u32 {
     n
 }
 
+/// Which core runs this: 0 or 1.
+#[cfg(feature = "second-core")]
+#[inline(always)]
+pub fn number() -> usize {
+    let id: u32;
+    // SAFETY: only reads a register. The two cores have the numbers CDCD and ABAB, so this bit differs.
+    unsafe { asm!("rsr.prid {0}", out(reg) id, options(pure, nomem, nostack)) };
+    (id >> 13 & 1) as usize
+}
+
+/// Runs `work` with every interrupt of level 1 to 3 masked. Keep it to a few instructions. Level 4 stays open
+/// for the repair of fault 3.15, whose handler uses nothing of a program.
+#[cfg(feature = "second-core")]
+#[inline(always)]
+#[track_caller]
+pub fn masked<R>(work: impl FnOnce() -> R) -> R {
+    let state = mask();
+    let result = work();
+    // SAFETY: from `mask` above.
+    unsafe { restore(state) };
+    result
+}
+
 /// Runs `work` with every interrupt of level 1 to 5 masked. Keep it to a few instructions.
+#[cfg(not(feature = "second-core"))]
 #[inline(always)]
 pub fn masked<R>(work: impl FnOnce() -> R) -> R {
+    masked_whole(work)
+}
+
+/// Runs `work` with every interrupt of level 1 to 5 masked. With two cores, only for what no interrupt at all
+/// may come into, because it also holds up the repair of fault 3.15.
+#[inline(always)]
+#[cfg_attr(feature = "second-core", track_caller)]
+pub(crate) fn masked_whole<R>(work: impl FnOnce() -> R) -> R {
+    #[cfg(feature = "second-core")]
+    crate::second_core::only_core_0();
     let state: u32;
     // SAFETY: masks interrupts and puts the old state back. The compiler must assume that memory
     // changes at both, so it moves no access out of `work`.
@@ -27,7 +61,10 @@ pub fn masked<R>(work: impl FnOnce() -> R) -> R {
 /// Masks level 1 to 3, as the kernel's critical sections do, for code that cannot pass a closure.
 /// Returns the state for [`restore`].
 #[inline(always)]
+#[cfg_attr(feature = "second-core", track_caller)]
 pub fn mask() -> u32 {
+    #[cfg(feature = "second-core")]
+    crate::second_core::only_core_0();
     let state: u32;
     // SAFETY: as in `masked`.
     unsafe { asm!("rsil {0}, 3", out(reg) state) };

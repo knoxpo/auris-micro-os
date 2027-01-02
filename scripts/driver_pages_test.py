@@ -44,11 +44,13 @@ def follow(name, folder):
 def start(kind, folder):
     """As `follow`, for a new driver of this kind."""
     name = kinds[kind]
+    # A computer that was set up earlier has this compiler only as `esp`. Plain Cargo does not find it there by itself.
+    cargo = "RUSTUP_TOOLCHAIN=$ESP cargo"
     for command, where in [
         (f"auris driver new {name} --kind {kind} --os-path $AURIS", folder),
-        ("cargo fmt --check", folder / name),
+        (f"{cargo} fmt --check", folder / name),
         ("auris driver test", folder / name / "src"),
-        ("cargo clippy --all-targets -- -D warnings", folder / name),
+        (f"{cargo} clippy --all-targets -- -D warnings", folder / name),
     ]:
         code, output = run(command, where)
         if code or re.search(r"^warning", output, re.M):

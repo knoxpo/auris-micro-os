@@ -11,6 +11,7 @@ AURIS_TOOLS=${AURIS_HOME:-$HOME/.auris}
 # pinned versions, and no choice of `auris tools use`.
 ESP=auris-esp32-$XTENSA_VERSION-gcc-$XTENSA_GCC_VERSION
 [ -e "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$ESP" ] || ESP=esp
+export ESP
 ESP_GCC=${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$ESP/xtensa-esp-elf/esp-$XTENSA_GCC_VERSION/xtensa-esp-elf/bin
 # The folder of espflash holds only the pinned one, which has to win over any other version.
 export PATH="$ESP_GCC:$AURIS_TOOLS/tools/espflash-$ESPFLASH_VERSION:$HOME/.cargo/bin:/opt/homebrew/opt/rustup/bin:$PATH"
@@ -62,6 +63,15 @@ check_port() {
     echo "$port is in use by $(ps -o command= -p "$user")" >&2
     return 1
   fi
+}
+
+# Keeps only printable characters, tabs and line ends of its input.
+printable() {
+  local at_once=
+  # Without a terminal behind it, `tr` keeps its output for a while, and a request to press a button comes too late. That of
+  # Linux has no option against it.
+  if LC_ALL=C tr -ucd a </dev/null >/dev/null 2>&1; then at_once=-u; fi
+  LC_ALL=C tr $at_once -cd "\11\12\40-\176"
 }
 
 # Fails if the ESP32 compiler or its GCC is not the pinned version.

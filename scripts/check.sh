@@ -16,6 +16,8 @@ host() {
     # Goes on after a failure, so that one run shows every problem.
     cargo test --locked --no-fail-fast --features auris-kernel/trace --target-dir target/host &&
     cargo test --locked -p auris-kernel --features near-wraps --target-dir target/host &&
+    # Optimised, because only then what was moved away stays in memory, and a test looks for that.
+    cargo test --locked --release -p auris-connect --target-dir target/host &&
     # The processor time of each thread, which is off in the runs above, also in the shell.
     cargo clippy --locked -p auris-kernel -p auris-shell --all-targets --features auris-kernel/times,auris-shell/times --target-dir target/host -- -D warnings &&
     cargo test --locked -p auris-kernel -p auris-shell --features auris-kernel/times,auris-shell/times --target-dir target/host &&
@@ -37,6 +39,13 @@ host() {
     # And with both, for schedules.
     cargo clippy --locked -p auris-os --all-targets --features light-sleep,schedule --target-dir target/host -- -D warnings &&
     cargo test --locked -p auris-os --features light-sleep,schedule --target-dir target/host &&
+    # And with Bluetooth and the messages of Connect.
+    cargo clippy --locked -p auris-os --all-targets --features connect --target-dir target/host -- -D warnings &&
+    cargo clippy --locked -p auris-os --all-targets --features bluetooth --target-dir target/host -- -D warnings &&
+    cargo test --locked -p auris-os --features connect --test bluetooth --test connect --test secured --test secured_breaks --test reconnect --test third_phone --target-dir target/host &&
+    cargo test --locked -p auris-os --features bluetooth --test bluetooth --test stored_keys --test stuck_phones --test phone_shares --target-dir target/host &&
+    cargo clippy --locked -p auris-os --all-targets --features bluetooth-signal --target-dir target/host -- -D warnings &&
+    cargo test --locked -p auris-os --features bluetooth-signal --test lost_phones --target-dir target/host &&
     # Alone, because another package can switch on features of syn that this one forgot to ask for.
     cargo build --locked -p auris-macros --target-dir target/host &&
     /usr/bin/python3 -I scripts/mistakes_test.py target/host &&
@@ -45,10 +54,16 @@ host() {
     # The part of the bench without a chip. Its program does not build here.
     rustc --edition 2024 --test -D warnings examples/esp32/bench/src/states.rs -o target/host/bench-states &&
     target/host/bench-states &&
+    # And the part of the Bluetooth example without a radio.
+    rustc --edition 2024 --test -D warnings examples/esp32/bluetooth/src/record.rs -o target/host/bluetooth-record &&
+    target/host/bluetooth-record &&
     release_mode &&
+    only_tests_have_the_phone &&
+    scripts/mac_phone_test.sh stand-in &&
     /usr/bin/python3 -I scripts/page_examples_test.py &&
     /usr/bin/python3 -I scripts/board_test.py &&
     /usr/bin/python3 -I scripts/flash_file_test.py &&
+    /usr/bin/python3 -I scripts/bluetooth_stack_test.py &&
     /usr/bin/python3 -I scripts/test_log_test.py &&
     /usr/bin/python3 -I scripts/stress_test.py &&
     /usr/bin/python3 -I scripts/power_cuts_test.py &&
@@ -62,6 +77,22 @@ alone() {
   for name in bh1750 veml7700; do
     cargo "$1" --manifest-path "examples/packages/$name/Cargo.toml" "${@:2}" || return
   done
+}
+# `auris-phone` plays the phone in tests. No other package may use it for more than that, and it does not build for a chip.
+only_tests_have_the_phone() {
+  local users out
+  users=$(cargo tree --locked --workspace --all-features --target all -e normal,build -i auris-phone --depth 1 --prefix none) || return
+  # Its own line, and that of the iPhone test app, which nobody uses.
+  [ "$(grep -vc '^auris-phone-app ' <<<"$users")" -eq 1 ] || { echo "$users"; echo "auris-phone is only for tests"; return 1; }
+  users=$(cargo tree --locked --workspace --all-features --target all -e normal,build -i spake2plus --depth 1 --prefix none | tail -n +2) || return
+  [[ "$users" == "auris-phone "* ]] && [ "$(wc -l <<<"$users")" -eq 1 ] ||
+    { echo "$users"; echo "spake2plus is only for tests"; return 1; }
+  out=$(cargo check --locked -p auris-phone --lib --target "$RISCV_TARGET" --target-dir target/riscv 2>&1)
+  if [ $? -eq 0 ] || ! grep -qF "No program for a device may have it" <<<"$out"; then
+    echo "$out"
+    echo "a build of auris-phone for a chip did not stop with its message"
+    return 1
+  fi
 }
 # The `auris` command as a release: it names its version of Auris, and nothing of this computer.
 release_mode() {
@@ -90,15 +121,33 @@ riscv() {
     echo "a part that is only for tests is in the auris package"
     return 1
   fi
-  cargo build --locked --release -p auris-kernel -p auris-async -p auris-bluetooth -p auris-boot -p auris-clock -p auris-crash -p auris-device \
-    -p auris-link -p auris-log -p auris-names -p auris-one-wire -p auris-ota -p auris-ota-link -p auris-shell -p auris-signature -p auris-sleep -p auris-storage -p auris-supervisor -p auris-power \
+  cargo build --locked --release -p auris-kernel -p auris-async -p auris-bluetooth -p auris-bluetooth-device \
+    -p auris-boot -p auris-clock -p auris-connect -p auris-crash -p auris-device -p auris-link -p auris-log -p auris-names -p auris-one-wire \
+    -p auris-ota -p auris-ota-link -p auris-pairing -p auris-power -p auris-protocol -p auris-seal -p auris-shell \
+    -p auris-signature -p auris-sleep -p auris-storage -p auris-supervisor \
     -p auris-adc-voltage -p auris-ds18b20 -p auris-gpio-button -p auris-gpio-led -p auris-pwm-led -p auris-vl53l0x \
     --target "$RISCV_TARGET" --target-dir target/riscv &&
     alone build --locked --release --target "$RISCV_TARGET" --target-dir target/riscv
 }
 esp32() {
-  # Every crate in the workspace, except the tools for this computer.
-  build_esp32 --workspace --exclude auris-pack --exclude auris-cli --exclude auris-board --exclude auris-c &&
+  local seals="auris-seal auris-protocol auris-connect example-esp32-connect example-esp32-connect-test example-esp32-seal-test"
+  # Every crate in the workspace, except the tools for this computer. What seals messages is built alone, because it
+  # turns on a feature of `aes`, and Cargo would give that to the other programs with Bluetooth in the same build too.
+  # So are the programs for core 1, because they turn on `second-core` of the packages that every program has. The radio
+  # beside core 1 is one of them only with a feature.
+  build_esp32 --workspace --exclude auris-pack --exclude auris-cli --exclude auris-board --exclude auris-c \
+    --exclude auris-schema --exclude auris-phone --exclude auris-phone-app \
+    $(printf ' --exclude %s' $seals) --exclude example-esp32-second-core-test --exclude example-esp32-second-core-bench &&
+    build_esp32 $(printf ' -p %s' $seals) &&
+    build_esp32 -p example-esp32-second-core-test &&
+    build_esp32 -p example-esp32-second-core-bench --features starts &&
+    build_esp32 -p example-esp32-radio-start --features second-core &&
+    # Sleep has to build beside core 1, although a program sleeps only until it starts that core.
+    build_esp32 -p example-esp32-second-core-test --features auris-start-esp32/light-sleep,auris-start-esp32/pretended-sleep \
+      -p auris-start-esp32 &&
+    build_esp32 -p example-esp32-sleep-test \
+      --features example-esp32-sleep-test/second-core,example-esp32-sleep-test/pretended-sleep &&
+    second_core_mistakes &&
     build_esp32 --manifest-path examples/packages/bh1750/Cargo.toml &&
     build_esp32 --manifest-path examples/packages/veml7700/Cargo.toml &&
     no_paths_in_examples &&
@@ -108,6 +157,9 @@ esp32() {
     scripts/flash_file.sh target/esp32/xtensa-esp32-none-elf/release/auris-bootloader-esp32 \
       target/esp32/xtensa-esp32-none-elf/release/example-esp32-start-test 0.0.1 target/flash/micro-start-test &&
     short target/flash/micro-start-test/boot.bin &&
+    /usr/bin/python3 -I scripts/bluetooth_stack.py \
+      target/esp32/xtensa-esp32-none-elf/release/example-esp32-bluetooth \
+      target/esp32/xtensa-esp32-none-elf/release/example-esp32-connect &&
     refuses_unoptimised && for_the_emulator &&
     scripts/light_test.sh
 }
@@ -154,7 +206,8 @@ small() {
   local AURIS_PROFILE=$1 test tests out built=target/esp32/xtensa-esp32-none-elf/release
   export AURIS_PROFILE
   choose_layout || return
-  tests="kernel-test start-test crash-test board-test flash-test chip-test bus-test uart-test spi-test pulse-test panic-test io-test storage-test signature-test supervisor-test shell-test log-test sleep-test light-sleep-test clock-test schedule-test"
+  # `second-core-test` turns a feature on, which is no problem here: each of these is a build of its own.
+  tests="kernel-test start-test crash-test board-test flash-test chip-test bus-test uart-test spi-test pulse-test panic-test io-test storage-test signature-test supervisor-test second-core-test shell-test log-test sleep-test light-sleep-test clock-test schedule-test"
   [ "$AURIS_PROFILE" = nano ] || tests+=" ota-test update-test update-power trial-test"
   for test in $tests; do
     build_esp32 -p auris-bootloader-esp32 -p "example-esp32-$test" $layout_args &&
@@ -189,6 +242,25 @@ stops_for_nano() {
     echo "a build of $1 for Nano did not stop with its message"
     return 1
   fi
+}
+# What core 1 must not do does not compile. Each of these is a feature of its test program.
+second_core_mistakes() {
+  local mistake message out
+  while IFS='|' read -r mistake message; do
+    out=$(build_esp32 -p example-esp32-second-core-test --features "mistake-$mistake" 2>&1 </dev/null)
+    if [ $? -eq 0 ] || ! grep -qF -- "$message" <<<"$out"; then
+      echo "$out"
+      echo "mistake-$mistake on core 1 did not stop the build with its message"
+      return 1
+    fi
+  done <<'END'
+thread|expected fn pointer `fn(SecondCoreCx) -> _`
+lock|expected `&ThreadCx`, found `&SecondCoreCx`
+context|`cx` captured here
+end|expected fn pointer `fn(SecondCoreCx) -> !`
+stack|expected `&SecondCoreStack<_>`, found `&Stack<4096>`
+cell|`Cell<u32>` cannot be shared between threads safely
+END
 }
 # A program with a path of this computer would be another one on the next computer.
 no_paths_in_examples() {
@@ -364,6 +436,8 @@ if [ "${1:-}" = --affected ]; then affected; exit; fi
 for part in "$@"; do
   case " ${all//$'\n'/ } " in *" $part "*) ;; *) echo "there is no part $part. They are: ${all//$'\n'/ }"; exit 2 ;; esac
 done
+# `auris::board` looks up all packages without the network, also those that no part builds.
+cargo fetch --locked --quiet || exit 1
 lines=$all
 [ $# -eq 0 ] || lines=$*
 pids=()

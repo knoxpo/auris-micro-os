@@ -17,7 +17,7 @@ The checklist of all phases is the [roadmap](../../../../docs/roadmap.md). It ti
 | M4 Auris OTA core | 9 of 13 items done, 2 partly. Two need a second board | `main` |
 | Nano and Lite | 5 of 6 items done. Both run on the ESP32 | `main` |
 | M5 Packages and power | 10 of 19 items done, the other 9 partly | `main` |
-| [M6 Connect, over Bluetooth](#m6-connect-over-bluetooth) | Started, 0 of 7 items done | `phase/6-connect` |
+| [M6 Connect, over Bluetooth](#m6-connect-over-bluetooth) | Started, 1 of 9 items done | `main` |
 | [M7 Updates over Bluetooth](#m7-updates-over-bluetooth) | Not started, 8 items | |
 | [AR Application runtime](#ar-application-runtime) | Not started, 13 items | |
 | [M8 Release v0.1](#m8-release-v01) | Not started, 10 items | |
@@ -94,14 +94,14 @@ An iPhone paired with the [`bluetooth` example](connect/first-connection.md) on 
 
 ## The phases to come
 
-These are plans, in the order in which they are to be built. None of it is in `main` yet. M6, M7 and AR come before the release v0.1, which is M8. The others come after it.
+These are plans, in the order in which they are to be built. Only M6 has begun. M6, M7 and AR come before the release v0.1, which is M8. The others come after it.
 
 ### M6 Connect, over Bluetooth
 
 Your phone pairs with the device, comes back by itself, and may do only what its role allows. All messages are sealed. This phase also starts the second core for one function of a program.
 
-- **So far:** on the branch, simulated phones pair, come back with their key and exchange sealed messages. This runs on a computer, in the emulator and, without the radio, on the ESP32.
-- **Missing:** an app, a real phone, and a review by an outside expert.
+- **So far:** simulated phones pair, come back with their key and exchange sealed messages, on a computer, in the emulator and, without the radio, on the ESP32. One iPhone with a [test app](../../../../docs/iphone-as-phone.md) did it over Bluetooth, and came back after [400 breaks](../../../../benchmarks/connect-iphone-37b3d6fb.txt). The radio of one [Android phone](../../../../docs/android-as-phone.md) passed the same tests, with the rest on a Mac.
+- **Missing:** an app for a product, an Android phone that does all of it alone, and a review by an outside expert.
 - **Shown by:** 200 disconnects, each with the state restored, and every request from a phone that is not paired refused.
 
 ### M7 Updates over Bluetooth
@@ -151,11 +151,11 @@ Updates over Wi-Fi, and later over other networks. A new version goes to a few d
 
 ## What does not exist yet
 
-- **Bluetooth in the `auris` package.** Only [an example](connect/first-connection.md) can connect to a phone. It stores no keys, and anyone near can pair with it.
+- **An app for phones.** The `auris` package has [Bluetooth](connect/device.md) with the feature `bluetooth`, and [pairing with the code on the label](connect/pairing.md) with the feature `connect`. The pairing was tried with simulated phones, and over Bluetooth with one iPhone and [a test app](../../../../docs/iphone-as-phone.md). No outside expert has reviewed it, so do not rely on it.
 - **A number for the current in sleep.** [Deep sleep](sdk/sleep.md), [light sleep](sdk/light-sleep.md) and [sleep by itself](sdk/sleep-schedules.md) work [on the ESP32](../../../../benchmarks/sleep-esp32.txt), with nothing wired to it. Nobody has measured how much current they need, and no test ran for a night.
 - **The time of day from a phone or a network.** [The clock](sdk/clock.md) takes it from the cable, which works on the ESP32, and is ready for others.
 - **Updates from a phone or a network.** Signed updates work [over the USB cable](ota/cable.md).
-- **The second core.** Auris uses one core of the ESP32.
+- **Threads on the second core.** Auris uses one core of the ESP32. A program that names the kernel port itself can run [one function on the other core](kernel/second-core.md), and that was tried in the emulator and on one board. The supervisor does not watch it yet.
 - **A normal release.** Previews are on the [releases page](https://github.com/knoxpo/auris-micro-os/releases). If it is empty, [build the command yourself](contributing/setup.md).
 
 ## Computers

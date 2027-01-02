@@ -8,7 +8,7 @@ use std::{
     pin::pin,
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering::SeqCst},
+        atomic::{AtomicBool, AtomicU64, Ordering::SeqCst},
     },
     vec,
     vec::Vec,
@@ -25,6 +25,21 @@ use bt_hci::{
 
 use super::*;
 
+mod device;
+mod packets;
+
+/// The time is whatever a test says.
+struct Clock(AtomicU64);
+embassy_time_driver::time_driver_impl!(static CLOCK: Clock = Clock(AtomicU64::new(1_000)));
+impl embassy_time_driver::Driver for Clock {
+    fn now(&self) -> u64 {
+        self.0.load(SeqCst)
+    }
+    fn schedule_wake(&self, _: u64, _: &Waker) {
+        unreachable!("the transport only reads the clock")
+    }
+}
+
 #[derive(Default)]
 struct Wires {
     incoming: RefCell<VecDeque<Vec<u8>>>,
@@ -34,6 +49,7 @@ struct Wires {
 }
 
 impl Link for &Wires {
+    const CONNECTIONS: usize = 1;
     type Packet = Vec<u8>;
     fn poll_receive(&self, _: &mut Context) -> Poll<Vec<u8>> {
         match self.incoming.borrow_mut().pop_front() {
@@ -232,4 +248,128 @@ fn a_reset_forgets_what_was_left_to_do() {
     write(&hci, &Reset::new());
     assert_eq!(read(&hci), None);
     assert_eq!(wires.sent(), [[1, 3, 0x0C, 0]]);
+}
+
+/// How a request to pair can arrive: the bits that mark the start of a message, and its parts.
+const REQUEST: [u8; 11] = [7, 0, 6, 0, 1, 3, 0, 0x2D, 16, 1, 1];
+
+fn data(mark: u8, bytes: &[u8]) -> Vec<u8> {
+    [&[2, 1, mark << 4, bytes.len() as u8, 0], bytes].concat()
+}
+
+#[test]
+fn a_request_to_pair_only_passes_while_that_is_allowed() {
+    let wires = Wires::default();
+    let hci = Hci::new(&wires);
+    let arrives = |mark, bytes: &[u8]| {
+        wires.arrives(&data(mark, bytes));
+        read(&hci).unwrap().unwrap()[5..].to_vec()
+    };
+    let refused = [&[7, 0, 6, 0, 0xFF], &REQUEST[5..]].concat();
+    for mark in [0, 2] {
+        assert_eq!(arrives(mark, &REQUEST), refused);
+        // The kind of the message is only in the next packet, so the channel changes.
+        assert_eq!(arrives(mark, &REQUEST[..4]), [7, 0, 0, 0]);
+        assert_eq!(arrives(1, &REQUEST[4..]), REQUEST[4..]);
+        assert_eq!(arrives(mark, &REQUEST[..5]), refused[..5]);
+    }
+    let now = Instant::now();
+    hci.allow_pairing_until(now + embassy_time::Duration::from_micros(1));
+    assert_eq!(arrives(2, &REQUEST), REQUEST);
+    CLOCK.0.fetch_add(1, SeqCst);
+    assert_eq!(arrives(2, &REQUEST), refused);
+    hci.allow_pairing_until(Instant::MAX);
+    assert_eq!(arrives(2, &REQUEST), REQUEST);
+    hci.allow_pairing_until(Instant::MIN);
+    assert_eq!(arrives(2, &REQUEST), refused);
+}
+
+#[test]
+fn nothing_but_a_request_to_pair_is_changed() {
+    let wires = Wires::default();
+    let hci = Hci::new(&wires);
+    let mut others = vec![
+        data(1, &REQUEST),
+        data(2, &[]),
+        data(2, &REQUEST[..3]),
+        // Other messages for pairing, which are longer or shorter.
+        data(2, &[65, 0, 6, 0, 0x0C]),
+        data(2, &[17, 0, 6, 0, 3]),
+        data(2, &[2, 0, 6, 0, 5, 8]),
+        // About values: the shortest of a kind, the start of a longer one, and a limit that is high enough.
+        data(2, &[3, 0, 4, 0, 0x0A, 1, 0]),
+        data(2, &[7, 0, 4, 0, 0x06, 1]),
+        data(2, &[3, 0, 4, 0, 2, 23, 0]),
+        data(2, &[3, 0, 4, 0, 3, 0, 1]),
+        data(2, &[5, 0, 4, 0, 1, 0x0A, 1, 0, 1]),
+        data(2, &[3, 0, 4, 0, 0x20, 1, 0]),
+        // Find groups, with a short UUID.
+        data(2, &[7, 0, 4, 0, 0x10, 1, 0, 0xFF, 0xFF, 0, 0x28]),
+        // The same as a bad one, but in the middle of a message.
+        data(1, &[3, 0, 4, 0, 2, 0, 0]),
+    ];
+    // The same length on other channels.
+    others
+        .extend([4, 5, 0x40].map(|channel| data(2, &[7, 0, channel, 0, 1, 3, 0, 0x2D, 16, 1, 1])));
+    for packet in others {
+        wires.arrives(&packet);
+        assert_eq!(read(&hci), Some(Ok(packet)));
+    }
+}
+
+#[test]
+fn a_message_about_values_that_would_break_the_host_does_not_reach_it() {
+    let wires = Wires::default();
+    let hci = Hci::new(&wires);
+    let arrives = |bytes: &[u8]| {
+        wires.arrives(&data(2, bytes));
+        read(&hci).unwrap().unwrap()[5..].to_vec()
+    };
+    for kind in [2, 3] {
+        for low in [0, 3, 22] {
+            assert_eq!(
+                arrives(&[3, 0, 4, 0, kind, low, 0]),
+                [3, 0, 4, 0, kind, 23, 0]
+            );
+        }
+    }
+    let bad: [&[u8]; 14] = [
+        &[0, 0, 4, 0],
+        &[1, 0, 4, 0, 2],
+        // Longer than it says.
+        &[2, 0, 4, 0, 2, 0, 0],
+        &[6, 0, 4, 0, 6, 1, 0, 9, 0, 0],
+        &[4, 0, 4, 0, 8, 1, 0, 9],
+        &[2, 0, 4, 0, 0x0A, 1],
+        &[2, 0, 4, 0, 0x52, 1],
+        &[1, 0, 4, 0, 0x18],
+        &[4, 0, 4, 0, 1, 0x0A, 1, 0],
+        &[1, 0, 4, 0, 0x20],
+        &[2, 0, 4, 0, 0x20, 1],
+        // Find groups, with a long UUID. Not too short, but the host reads one byte too many.
+        &[21, 0, 4, 0, 0x10, 1, 0, 0xFF, 0xFF],
+        // The limit is not whole, and the kind is not there. The rest would come in the next packet.
+        &[3, 0, 4, 0, 2, 0],
+        &[3, 0, 4, 0],
+    ];
+    for bytes in bad {
+        let dropped = [&bytes[..2], &[0, 0], &bytes[4..]].concat();
+        assert_eq!(arrives(bytes), dropped);
+    }
+}
+
+#[test]
+fn a_device_takes_questions_but_no_answers() {
+    let wires = Wires::default();
+    let hci = device::device(&wires);
+    for kind in 0..=0xFF {
+        let bytes = [7, 0, 4, 0, kind, 23, 0, 23, 0, 23, 0];
+        wires.arrives(&data(2, &bytes));
+        let channel = if kind % 2 == 0 { 4 } else { 0 };
+        let mut expected = data(2, &bytes);
+        expected[7] = channel;
+        assert_eq!(read(&hci), Some(Ok(expected)), "{kind:#04x}");
+        // The program reads each one.
+        hci.has_read(ConnHandle::new(1), false);
+    }
 }

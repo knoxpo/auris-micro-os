@@ -11,15 +11,15 @@ nm=$ESP_GCC/xtensa-esp32-elf-nm
 # example drivers of the documentation, in examples/packages.
 packages_ok='auris(-[a-z0-9-]+)?|acme-(lumen|opt3001)|example-esp32-[a-z0-9-]+|embedded-hal(-async)?|embedded-io|sha2|digest|block-buffer|crypto-common|hybrid-array|typenum|cfg-if'
 espressif='esp_(hal|println|backtrace|bootloader|rom|sync|config|metadata|radio|rtos|phy|wifi|alloc|storage)|xtensa_lx|(^|[^_a-z])esp32::|[^0-9]5esp32'
-# What only a program that checks signatures may hold: the cryptography of RustCrypto.
-signature=auris-signature
+# What only a program that checks signatures or the label code may hold: the cryptography of RustCrypto.
+signature='auris-(signature|pairing)'
 signature_packages='base16ct|const-oid|crypto-bigint|der|ecdsa|elliptic-curve|ff|generic-array|group|hmac'
 signature_packages+='|p256|primeorder|rand[_-]core|rfc6979|sec1|signature|subtle|version_check|zeroize'
 # What only a program with the radio driver may hold: the package with the closed libraries, those
-# libraries, and the names of theirs that look like a package.
+# libraries, our linker script for them, and the names of theirs that look like a package.
 driver=auris-radio-esp32
 radio_package=esp-wifi-sys-esp32
-radio_files='lib(btdm-app|phy|rtc|coexist|printf)\.a'
+radio_files='lib(btdm-app|phy|rtc|coexist|printf)\.a|auris-radio\.x'
 radio_names=' __esp_radio_printf$'
 # What only a program with async tasks may hold, so with the feature `async` of the `auris` package:
 # Embassy, and small parts.
@@ -38,6 +38,9 @@ bluetooth_packages+='|hmac|inout|p256|ppv-lite86|primeorder|rand|rand_chacha|ran
 bluetooth_packages+='|convert_case|darling|darling_core|darling_macro|document-features|embassy-executor-macros|fnv'
 bluetooth_packages+='|ident_case|litrs|proc-macro2|quote|strsim|syn|trouble-host-macros|unicode-ident'
 bluetooth_packages+='|unicode-segmentation|version_check'
+# What only a program that seals messages may hold: AES and what clears its keys.
+seal=auris-seal
+seal_packages='aes|cipher|generic-array|inout|version_check|zeroize'
 fail() { echo "$1" >&2; exit 1; }
 tree() { cargo tree --locked --target $target -e normal,build,no-proc-macro --prefix none "$@" | awk '{ print $1 }' | sort -u; }
 
@@ -53,16 +56,23 @@ mkdir -p target/logs
 map=$PWD/target/logs/link-$$.map
 trap 'rm -f "$map"' EXIT
 build=(--config scripts/esp32.toml --locked --release --target $target -Zbuild-std=core,alloc)
-build_esp32 $(printf ' -p %s' $programs)
+# Sealing turns on a feature of `aes`. In one build with the programs with Bluetooth, they would get it too.
+seals="example-esp32-connect example-esp32-connect-test example-esp32-seal-test"
+# These turn on `second-core` of the packages that every program has.
+second_core="example-esp32-second-core-test example-esp32-second-core-bench"
+build_esp32 $(printf '%s\n' $programs | grep -vxF "$(printf '%s\n' $seals $second_core)" | sed 's/^/-p /')
+build_esp32 $(printf ' -p %s' $seals)
+build_esp32 $(printf ' -p %s' $second_core)
 
 for package in $programs; do
   packages=$(tree -p "$package")
   allowed=$packages_ok files_ok='' names_ok='' result="none from Espressif"
-  if grep -qx "$signature" <<<"$packages"; then allowed+="|$signature_packages"; fi
+  if grep -qxE "$signature" <<<"$packages"; then allowed+="|$signature_packages"; fi
   if grep -qxF "$async" <<<"$packages"; then allowed+="|$async_packages"; fi
   if grep -qxF "$bluetooth" <<<"$packages"; then
     allowed+="|$async_packages|$bluetooth_packages"
   fi
+  if grep -qxF "$seal" <<<"$packages"; then allowed+="|$seal_packages"; fi
   if grep -qxF "$driver" <<<"$packages"; then
     allowed+="|$radio_package" files_ok="|$radio_files" names_ok=$radio_names
     result="from Espressif only the radio libraries"

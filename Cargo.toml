@@ -25,8 +25,10 @@ auris = { package = "auris-os", path = "crates/auris", version = "=0.1.0-preview
 # The operating system. Runs on any processor that has a port.
 auris-async = { path = "crates/async", version = "=0.1.0-preview.2" }
 auris-bluetooth = { path = "crates/bluetooth", version = "=0.1.0-preview.2" }
+auris-bluetooth-device = { path = "crates/bluetooth-device", version = "=0.1.0-preview.2" }
 auris-boot = { path = "crates/boot", version = "=0.1.0-preview.2" }
 auris-clock = { path = "crates/clock", version = "=0.1.0-preview.2" }
+auris-connect = { path = "crates/connect", version = "=0.1.0-preview.2" }
 auris-crash = { path = "crates/crash", version = "=0.1.0-preview.2" }
 auris-device = { path = "crates/device", version = "0.1.0" }
 auris-kernel = { path = "crates/kernel", version = "=0.1.0-preview.2" }
@@ -36,7 +38,10 @@ auris-macros = { path = "crates/macros", version = "=0.1.0-preview.2" }
 auris-one-wire = { path = "crates/one-wire", version = "=0.1.0-preview.2" }
 auris-ota = { path = "crates/ota", version = "=0.1.0-preview.2" }
 auris-ota-link = { path = "crates/ota-link", version = "=0.1.0-preview.2" }
+auris-pairing = { path = "crates/pairing", version = "=0.1.0-preview.2" }
 auris-power = { path = "crates/power", version = "=0.1.0-preview.2" }
+auris-protocol = { path = "crates/protocol", version = "=0.1.0-preview.2" }
+auris-seal = { path = "crates/seal", version = "=0.1.0-preview.2" }
 auris-shell = { path = "crates/shell", version = "=0.1.0-preview.2" }
 auris-signature = { path = "crates/signature", version = "=0.1.0-preview.2" }
 auris-sleep = { path = "crates/sleep", version = "=0.1.0-preview.2" }
@@ -66,6 +71,8 @@ auris-sht3x = { path = "examples/packages/sht3x" }
 auris-board = { path = "tools/board", version = "=0.1.0-preview.2" }
 auris-c = { path = "tools/c", version = "=0.1.0-preview.2" }
 auris-pack = { path = "tools/pack", version = "=0.1.0-preview.2" }
+# The phone of the tests. Only for [dev-dependencies].
+auris-phone = { path = "tools/phone" }
 
 # The traits between chip drivers and the drivers of components. They hold no code of their own.
 embedded-hal = "=1.0.0"
@@ -75,8 +82,14 @@ embedded-hal-async = "=1.0.0"
 sha2 = { version = "=0.11.3", default-features = false }
 # Checks the signature of an update, for the same reason. It brings ecdsa, signature and rfc6979.
 p256 = { version = "=0.13.2", default-features = false, features = ["ecdsa"] }
-# Clears a private key from the memory of this computer. p256 uses the same one.
-zeroize = "=1.9.2"
+# Seals messages. TrouBLE brings the same one. `zeroize` clears its keys when they are dropped.
+aes = { version = "=0.8.4", default-features = false, features = ["zeroize"] }
+# Clears a private key from the memory of this computer, and the secrets of pairing and sealing from that
+# of a device. p256 uses the same one.
+zeroize = { version = "=1.9.2", default-features = false }
+# The app in tests of pairing. Only for tests on this computer: it brings a second P-256, and nobody outside has
+# reviewed it.
+spake2plus = "=0.1.0"
 # Lists, text input and the spinner of the auris command. It draws again in place, and gives the
 # terminal back after Ctrl-C.
 cliclack = "=0.5.8"
@@ -120,23 +133,23 @@ embassy-time-queue-utils = "=0.3.2"
 bt-hci = "=0.9.0"
 embedded-io = "=0.7.1"
 heapless = "=0.9.4"
-static_cell = "=2.1.1"
 trouble-host = { version = "=0.7.0", default-features = false, features = ["central", "default-packet-pool-mtu-255", "derive", "gatt", "peripheral", "security"] }
 
 # Tests cut the power at every step of an update and check signatures again and again. Without optimisation these
 # take ten times as long. The checks for overflow and the debug assertions stay on. Not auris-chip-esp32:
 # a build of it without optimisation has to stop, and scripts/check.sh tests that.
+# The three with 3 are the P-256 of the pairing tests, which is ten times slower without it.
 [profile.dev.package]
 auris-boot.opt-level = 1
 auris-ota.opt-level = 1
 auris-ota-link.opt-level = 1
 auris-signature.opt-level = 1
 auris-storage.opt-level = 1
-crypto-bigint.opt-level = 1
+crypto-bigint.opt-level = 3
 ecdsa.opt-level = 1
 elliptic-curve.opt-level = 1
-p256.opt-level = 1
-primeorder.opt-level = 1
+p256.opt-level = 3
+primeorder.opt-level = 3
 sha2.opt-level = 1
 
 [profile.release]

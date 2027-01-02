@@ -1,6 +1,7 @@
 //! See `auris::board!`, `#[auris::main]`, `#[auris::thread]`, `#[auris::task]`, `#[auris::command]`,
-//! `#[auris::kept]` and `auris::log`.
+//! `#[auris::kept]`, `auris::log`, and in `auris::bluetooth`, `#[device]` and `#[service]`.
 
+mod bluetooth;
 mod command;
 mod entry;
 mod kept;
@@ -40,6 +41,18 @@ pub fn task(settings: TokenStream, item: TokenStream) -> TokenStream {
     let mut task = TokenStream::from(entry::task(settings.into()));
     task.extend(item);
     task
+}
+
+/// Described in the `auris` package, which passes it on as `auris::bluetooth::device`.
+#[proc_macro_attribute]
+pub fn bluetooth_device(settings: TokenStream, item: TokenStream) -> TokenStream {
+    bluetooth::expand(bluetooth::Decorator::Device, settings.into(), item.into()).into()
+}
+
+/// Described in the `auris` package, which passes it on as `auris::bluetooth::service`.
+#[proc_macro_attribute]
+pub fn bluetooth_service(settings: TokenStream, item: TokenStream) -> TokenStream {
+    bluetooth::expand(bluetooth::Decorator::Service, settings.into(), item.into()).into()
 }
 
 /// Described in the `auris` package, which passes it on with its feature `sleep`.

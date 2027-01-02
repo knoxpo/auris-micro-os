@@ -8,6 +8,10 @@ license.workspace = true
 repository.workspace = true
 publish = ["crates-io"]
 
+[features]
+# Core 1, see `auris-kernel-esp32`.
+second-core = ["auris-chip-esp32/second-core"]
+
 [lib]
 test = false
 doctest = false

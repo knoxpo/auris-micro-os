@@ -26,12 +26,10 @@ pub struct PrivateKey {
 impl PrivateKey {
     /// Makes a new key. The file must not be there yet.
     pub fn create(file: &Path, id: u32) -> Result<Self, Failure> {
-        prepare(file)?;
+        prepare(file, "the private key")?;
         let mut bytes = Zeroizing::new([0; 32]);
         let key = loop {
-            random(&mut bytes).map_err(|e| {
-                Failure::failed(format!("this computer gives no random numbers: {e}"))
-            })?;
+            random(&mut *bytes)?;
             // Of 2^32 numbers, about one is too large.
             if let Ok(key) = SigningKey::from_slice(&*bytes) {
                 break key;
@@ -117,8 +115,8 @@ impl PrivateKey {
     }
 }
 
-/// Makes the folder for a new private key, and refuses a place where it could get lost.
-fn prepare(file: &Path) -> Result<(), Failure> {
+/// Makes the folder for a new file with a secret, and refuses a place where it could get lost.
+fn prepare(file: &Path, secret: &str) -> Result<(), Failure> {
     check_new(file)?;
     let folder = match file.parent() {
         Some(folder) if !folder.as_os_str().is_empty() => folder,
@@ -126,16 +124,16 @@ fn prepare(file: &Path) -> Result<(), Failure> {
     };
     create_folder(folder)
         .map_err(|e| Failure::failed(format!("cannot create {}: {e}", folder.display())))?;
-    check_git(folder, file)
+    check_git(folder, file, secret)
 }
 
 fn open(file: &Path) -> Result<File, Failure> {
     open_new(file).map_err(|e| Failure::failed(format!("cannot create {}: {e}", file.display())))
 }
 
-/// A new, empty file for a private key, which only its owner can read.
-pub fn create(file: &Path) -> Result<File, Failure> {
-    prepare(file)?;
+/// A new, empty file for a secret, which only its owner can read. `secret` says what it is, for messages.
+pub fn create(file: &Path, secret: &str) -> Result<File, Failure> {
+    prepare(file, secret)?;
     open(file)
 }
 
@@ -181,7 +179,7 @@ pub fn check_new(file: &Path) -> Result<(), Failure> {
 
 fn exists(file: &Path) -> Failure {
     Failure::failed(format!(
-        "{} is there already, and a key is never overwritten. Choose another name, or move it away",
+        "{} is there already, and is never overwritten. Choose another name, or move it away",
         file.display()
     ))
 }
@@ -203,8 +201,8 @@ pub fn write_public(file: &Path, key: &[u8; 65]) -> Result<(), Failure> {
     })
 }
 
-/// Refuses a place where the next `git add` would take the key.
-fn check_git(folder: &Path, file: &Path) -> Result<(), Failure> {
+/// Refuses a place where the next `git add` would take the secret.
+fn check_git(folder: &Path, file: &Path, secret: &str) -> Result<(), Failure> {
     let folder = folder
         .canonicalize()
         .map_err(|e| Failure::failed(format!("cannot open {}: {e}", folder.display())))?;
@@ -224,9 +222,16 @@ fn check_git(folder: &Path, file: &Path) -> Result<(), Failure> {
         return Ok(());
     }
     Err(Failure::failed(format!(
-        "{} is in a Git repository that would take the private key. Choose a place outside, or add it to .gitignore first",
+        "{} is in a Git repository that would take {secret}. Choose a place outside, or add it to .gitignore first",
         file.display()
     )))
+}
+
+/// Makes one folder that only its owner can open. Fails if something has this name already.
+#[cfg(unix)]
+pub fn create_private_folder(folder: &Path) -> io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    fs::DirBuilder::new().mode(0o700).create(folder)
 }
 
 /// Folders that it makes are only for their owner.
@@ -265,8 +270,14 @@ fn check_rights(file: &Path, open: &File) -> Result<(), Failure> {
     Ok(())
 }
 
+/// Random numbers of the operating system, at most 256 bytes.
+pub fn random(bytes: &mut [u8]) -> Result<(), Failure> {
+    from_system(bytes)
+        .map_err(|e| Failure::failed(format!("this computer gives no random numbers: {e}")))
+}
+
 #[cfg(unix)]
-fn random(bytes: &mut [u8; 32]) -> io::Result<()> {
+fn from_system(bytes: &mut [u8]) -> io::Result<()> {
     let place = bytes.as_mut_ptr().cast();
     // Both give up to 256 bytes at once, and all of them or an error.
     // SAFETY: the buffer has this length.
@@ -289,6 +300,11 @@ fn open_new(_: &Path) -> io::Result<File> {
 }
 
 #[cfg(windows)]
+pub fn create_private_folder(_: &Path) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
+#[cfg(windows)]
 fn create_folder(_: &Path) -> io::Result<()> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
@@ -302,7 +318,7 @@ fn check_rights(_: &Path, _: &File) -> Result<(), Failure> {
 }
 
 #[cfg(windows)]
-fn random(_: &mut [u8; 32]) -> io::Result<()> {
+fn from_system(_: &mut [u8]) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
 }
 

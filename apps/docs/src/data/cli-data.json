@@ -1,7 +1,7 @@
 {
-  "commit": "49c072ba",
+  "commit": "80107f32",
   "version": "auris 0.1.0-preview.2",
-  "overview": "The command line of Auris Micro OS. Alone, in a terminal, it shows a list to choose from.\n\nusage: auris <command> [options]\n\n  new                 Create a project\n  build               Compile and check the program, without a board\n  flash               Build, write it to the board, and restart the board\n  monitor             Restart the board and show its output\n  test                Run the tests of the project on the board or in the emulator\n  bench               Measure on the board, and store the results\n  shell               Type commands to the program that runs on the board\n  board check         Check what is wired to which pin\n  board init          Start a new board file\n  driver new          Start a driver of your own\n  driver test         Run the tests of a driver on this computer\n  inspect pins        Show which pins are used and which are free\n  inspect memory      Show what takes the memory\n  inspect crashes     Show the crash records of the board\n  inspect tasks       Show the threads of the running program, their stacks and processor time\n  inspect power       Show how the device sleeps, and what keeps it awake\n  ota key             Make the key that signs updates\n  ota sign            Build and sign an update\n  ota install         Send a signed update to a device that runs\n  ota recover         Send a program to a device that has none it can start\n  start-key           Make the key for signed start\n  time set            Give the device the time of this computer\n  time zone           Print the time zone line for auris.toml\n  explain             Say why something is in the program, or what a code means\n  add                 Add a package to the project, after showing what it brings\n  publish             Put a package into a marketplace of yours\n  marketplace add     Add a package repository of GitHub\n  marketplace list    Show the marketplaces on this computer\n  marketplace remove  Take a marketplace out\n  setup               Install the compiler and tools for the ESP32\n  doctor              Check this computer and this project\n  tools list          Show the versions on this computer, and which one counts here\n  tools use           Choose the version of a tool for this project or this computer\n  tools remove        Delete a version that Auris installed\n  completion          Print the script that completes with the Tab key\n  help                Show every command, or explain one\n\nAll commands:\n  --json      print the result as JSON, and never ask. `monitor` prints one JSON object\n              per line of output, and one at the end\n  --no-input  never ask. So do AURIS_NO_INPUT=1, CI=1 and a pipe instead of a terminal\n  --help      explain a command. Also -h\n  --version   print the version. Also -V\n\n`auris <command> --help` explains one command.\n\nexit codes: 0 success, 1 failed, 2 wrong usage, 3 the board was not found or does not answer,\n4 a budget is exceeded, 130 a question was cancelled",
+  "overview": "The command line of Auris Micro OS. Alone, in a terminal, it shows a list to choose from.\n\nusage: auris <command> [options]\n\n  new                 Create a project\n  build               Compile and check the program, without a board\n  flash               Build, write it to the board, and restart the board\n  monitor             Restart the board and show its output\n  test                Run the tests of the project on the board or in the emulator\n  bench               Measure on the board, and store the results\n  shell               Type commands to the program that runs on the board\n  board check         Check what is wired to which pin\n  board init          Start a new board file\n  driver new          Start a driver of your own\n  driver test         Run the tests of a driver on this computer\n  inspect pins        Show which pins are used and which are free\n  inspect memory      Show what takes the memory\n  inspect crashes     Show the crash records of the board\n  inspect tasks       Show the threads of the running program, their stacks and processor time\n  inspect power       Show how the device sleeps, and what keeps it awake\n  ota key             Make the key that signs updates\n  ota sign            Build and sign an update\n  ota install         Send a signed update to a device that runs\n  ota recover         Send a program to a device that has none it can start\n  start-key           Make the key for signed start\n  provision           Give a device its identity and the code for its label\n  time set            Give the device the time of this computer\n  time zone           Print the time zone line for auris.toml\n  explain             Say why something is in the program, or what a code means\n  add                 Add a package to the project, after showing what it brings\n  publish             Put a package into a marketplace of yours\n  marketplace add     Add a package repository of GitHub\n  marketplace list    Show the marketplaces on this computer\n  marketplace remove  Take a marketplace out\n  setup               Install the compiler and tools for the ESP32\n  doctor              Check this computer and this project\n  tools list          Show the versions on this computer, and which one counts here\n  tools use           Choose the version of a tool for this project or this computer\n  tools remove        Delete a version that Auris installed\n  completion          Print the script that completes with the Tab key\n  help                Show every command, or explain one\n\nAll commands:\n  --json      print the result as JSON, and never ask. `monitor` prints one JSON object\n              per line of output, and one at the end\n  --no-input  never ask. So do AURIS_NO_INPUT=1, CI=1 and a pipe instead of a terminal\n  --help      explain a command. Also -h\n  --version   print the version. Also -V\n\n`auris <command> --help` explains one command.\n\nexit codes: 0 success, 1 failed, 2 wrong usage, 3 the board was not found or does not answer,\n4 a budget is exceeded, 130 a question was cancelled",
   "start": [
     [
       "new",
@@ -34,6 +34,10 @@
     [
       "start-key",
       "Make the key for signed start"
+    ],
+    [
+      "provision",
+      "Give a device its identity and the code for its label"
     ],
     [
       "explain",
@@ -132,6 +136,10 @@
     [
       "start-key",
       "Make the key for signed start"
+    ],
+    [
+      "provision",
+      "Give a device its identity and the code for its label"
     ],
     [
       "explain",
@@ -312,6 +320,7 @@
     "ota install",
     "ota recover",
     "start-key",
+    "provision",
     "time set",
     "time zone",
     "explain",
@@ -337,6 +346,7 @@
     "bench": "Each file in benches/ is a whole program with `auris::bench`, and needs [[bench]] with\nharness = false in Cargo.toml. It builds each, writes it to the board, restarts it and reads its\nlines. With <name>, only that one. The results go into benchmarks/ in the project, with the Git ID\nof the project, the compiler, the release profile, the board file and the size of the program.\n\nIt writes over the program on the board, and may use the data that the project stores there.\n`auris flash` puts the program back.\n\nusage: auris bench <name> [options]\n\n  --port <PORT>  the board's serial port. Without it, AURIS_PORT or the only USB adapter\n  --seconds <N>  wait this long for the last line of each file. Without it, 60\n  --locked       fail if Cargo.lock would change. For automatic builds\n  --json         print the result as JSON, and never ask. `monitor` prints one JSON object\n                 per line of output, and one at the end\n  --no-input     never ask. So do AURIS_NO_INPUT=1, CI=1 and a pipe instead of a terminal\n  --help         explain a command. Also -h\n\nexample: auris bench clock",
     "shell": "Asks the running device, without a restart: which threads there are, how much of their stacks\nthey used, what the last crashes left. The program needs the feature `shell` of Auris, and can\nbring commands of its own.\nWith <command>, in quotes if it has several words, it runs only that one. Then the exit code is\n0 if it worked, 1 if the device says no, 2 for a command or arguments that do not exist, and 3\nif no shell answers, the time is over, or nobody knows if the command ran.\n\nusage: auris shell <command> [options]\n\n  --port <PORT>  the board's serial port. Without it, AURIS_PORT or the only USB adapter\n  --app <NAME>   only this app: its commands, without its name, and what it prints\n  --timeout <N>  wait this many seconds for the end of <command>, and not 60\n  --key <FILE>   signs for the shell of a release, and not ~/.auris/keys/<program>-shell.key\n  --json         print the result as JSON, and never ask. `monitor` prints one JSON object\n                 per line of output, and one at the end\n  --no-input     never ask. So do AURIS_NO_INPUT=1, CI=1 and a pipe instead of a terminal\n  --help         explain a command. Also -h\n\nexample: auris shell \"priority 1 5\"",
     "start-key": "Makes the private key that signs programs for signed start, in ~/.auris/keys/<name>.start.pem, where\nonly you can read it. It is not encrypted. Without <name>, it is the name of the project. From then\non, builds of that project are signed, and `auris flash --signed-start on` makes the bootloader of a\nboard start nothing else. This is not the secure boot of the chip: whoever has the cable can turn it\noff. Needs the program openssl. No key is ever overwritten.\n\nusage: auris start-key <name> [options]\n\n  --json      print the result as JSON, and never ask. `monitor` prints one JSON object\n              per line of output, and one at the end\n  --no-input  never ask. So do AURIS_NO_INPUT=1, CI=1 and a pipe instead of a terminal\n  --help      explain a command. Also -h\n\nexample: auris start-key",
+    "provision": "Makes a random ID and a random label code, writes the ID and a record that checks the code into the\nfactory data of the board, and reads it back. The code itself goes only into the label file, which\nonly you can read: ~/.auris/labels/<name>-<identity>.txt. It is never on the screen.\n\nA device that has an identity keeps it, unless you say --replace. Then its printed label is\nworthless, and phones that were paired do not recognise it any more, so its program has to forget\nthem. Programs and settings stay. Run it in a project, which says where the factory data is.\n\nNo outside expert has reviewed the pairing yet, so sell no device with such a label.\n\nusage: auris provision [options]\n\n  --port <PORT>   the board's serial port. Without it, AURIS_PORT or the only USB adapter\n  --label <FILE>  where the label file goes. It must not be there yet\n  --replace       give a new identity to a device that has one. Its printed label is worthless then\n  --json          print the result as JSON, and never ask. `monitor` prints one JSON object\n                  per line of output, and one at the end\n  --no-input      never ask. So do AURIS_NO_INPUT=1, CI=1 and a pipe instead of a terminal\n  --help          explain a command. Also -h\n\nexample: auris provision",
     "explain": "For a code from a message, such as HW-001, it shows the long version. For a package, a driver, a\ndevice from the board file, or one of radio, ADC, update and battery, it builds the project and\nsays whether it is in the program, why, and what it takes.\n\nusage: auris explain <what> [options]\n\n  --locked    fail if Cargo.lock would change. For automatic builds\n  --json      print the result as JSON, and never ask. `monitor` prints one JSON object\n              per line of output, and one at the end\n  --no-input  never ask. So do AURIS_NO_INPUT=1, CI=1 and a pipe instead of a terminal\n  --help      explain a command. Also -h\n\nexample: auris explain auris-kernel",
     "add": "Looks at a package in a copy of the project first: where it and every other new package come from,\nwhether they fit the project, and which of them run code on this computer when they are built.\nThen it asks. Before a yes, nothing of them runs and the project does not change. <package> is a\nname, or a name with a version, such as acme-pressure@1.2. Without a terminal it does not ask, and\nadds only packages that run no code, unless --allow-build-scripts is there, and that bring no new\naddress into the project, unless --allow-addresses is there. A name with the prefix of a marketplace\nis taken from there, and any other one from crates.io.\n\nusage: auris add <package> [options]\n\n  --registry <NAME>      a marketplace or a registry. Without it, by the prefix of the name\n  --git <URL>            take it from this Git repository. --tag or --rev fixes the version\n  --tag <TAG>            the tag in the Git repository\n  --rev <COMMIT>         the commit in the Git repository\n  --path <DIR>           take it from this folder\n  --features <LIST>      features to turn on, such as a,b\n  --no-default-features  without the features that are on by default\n  --allow-build-scripts  add it without asking, even if packages run code on this computer\n  --allow-addresses      add it without asking, even from a new address\n  --json                 print the result as JSON, and never ask. `monitor` prints one JSON object\n                         per line of output, and one at the end\n  --no-input             never ask. So do AURIS_NO_INPUT=1, CI=1 and a pipe instead of a terminal\n  --help                 explain a command. Also -h\n\nexample: auris add acme-pressure",
     "publish": "Checks the package in the current folder, packs it with Cargo, which also builds the packed copy,\nand adds it to the clone of a marketplace on this computer, in one commit there. publish in its\nCargo.toml names the marketplace. It pulls the clone first. It never pushes, but shows the command\nfor it. A version is never replaced. If something fails, the package is not added, and only what was\npulled stays.\n\nusage: auris publish [options]\n\n  --json      print the result as JSON, and never ask. `monitor` prints one JSON object\n              per line of output, and one at the end\n  --no-input  never ask. So do AURIS_NO_INPUT=1, CI=1 and a pipe instead of a terminal\n  --help      explain a command. Also -h\n\nexample: auris publish",
@@ -679,6 +689,38 @@
       }
     ],
     "start-key": [
+      {
+        "name": "--json",
+        "about": "print the result as JSON, and never ask. `monitor` prints one JSON object",
+        "value": ""
+      },
+      {
+        "name": "--no-input",
+        "about": "never ask. So do AURIS_NO_INPUT=1, CI=1 and a pipe instead of a terminal",
+        "value": ""
+      },
+      {
+        "name": "--help",
+        "about": "explain a command. Also -h",
+        "value": ""
+      }
+    ],
+    "provision": [
+      {
+        "name": "--port",
+        "about": "the board's serial port. Without it, AURIS_PORT or the only USB adapter",
+        "value": "<PORT>"
+      },
+      {
+        "name": "--label",
+        "about": "where the label file goes. It must not be there yet",
+        "value": "<FILE>"
+      },
+      {
+        "name": "--replace",
+        "about": "give a new identity to a device that has one. Its printed label is worthless then",
+        "value": ""
+      },
       {
         "name": "--json",
         "about": "print the result as JSON, and never ask. `monitor` prints one JSON object",

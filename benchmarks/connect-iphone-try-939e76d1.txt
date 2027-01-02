@@ -1,0 +1,23 @@
+A short try of scripts/iphone_test.sh hour, 2 January 2027
+An iPhone on battery, with its test app in the background. The ESP32 ran the example connect.
+
+version                        939e76d1
+result of the script           FAILED. The connection held, but the app never wrote its result
+
+What the board saw
+the connection lasted          361 s, and the phone ended it
+signal                         -79 to -104 dBm, which is very weak
+longest pause of the radio     28 ms
+memory of the radio            11,216 bytes, 11,328 at most
+
+What the app saw
+in the background              for the whole time after the start
+answers after 5 minutes        265, and at most 1,260 ms from one to the next
+
+Why it failed: at its end the app asked the Mac whether the board had noticed that the phone left. In this test nothing
+connects the app with the Mac, so it waited for ever. Repaired in 8362237a.
+
+A second try with 8362237a and one minute failed too: no phone connected. The app was in the background before it had a
+connection. Why is not known, perhaps the iPhone was locked.
+
+NOT RUN: an hour. This says nothing about the two connections that were lost before.

@@ -12,7 +12,7 @@ supported chip is the ESP32, revision 3.0 or newer.
 
 | Folder | Contents |
 |---|---|
-| `crates/` | The operating system, independent of the processor: the `auris` package that programs use, kernel, async tasks, Bluetooth, boot logic, updates, settings, supervisor, crash records, the rules of the power service, of sleep and of the time of day, and the tree of names |
+| `crates/` | The operating system, independent of the processor: the `auris` package that programs use, kernel, async tasks, Bluetooth, boot logic, updates, settings, the rules of pairing, supervisor, crash records, the rules of the power service, of sleep and of the time of day, and the tree of names |
 | `ports/` | What each chip needs: register access, start-up code, thread switching, bootloader, and the [Bluetooth radio](ports/esp32/radio/ORIGIN.md) |
 | `targets/` | Supported chips and modules: processor, flash size, minimum revision |
 | `boards/` | Supported boards: the wiring around one target, in [this format](docs/board-files.md) |
@@ -101,8 +101,10 @@ result from there says nothing about the hardware.
 
 **Bluetooth** works in the `bluetooth` example: an iPhone has paired with it and stayed connected for
 [an hour](benchmarks/bluetooth-hour-iphone-227fd1c.txt).
-[This page](apps/docs/content/docs/connect/first-connection.md) shows how to try it. The `auris` package
-has no Bluetooth for your program yet. Images with the radio hold Espressif's closed libraries, and
+[This page](apps/docs/content/docs/connect/first-connection.md) shows how to try it. With the
+feature `bluetooth` of the `auris` package, [your program](apps/docs/content/docs/connect/device.md) can have
+it too, and an iPhone [has paired with an example of that](benchmarks/bluetooth-iphone-7647d94.txt). Images
+with the radio hold Espressif's closed libraries, and
 [a list](ports/esp32/radio/ORIGIN.md) says which, and what is still open about their licences.
 
 To start a project of your own, you need no copy of this repository:

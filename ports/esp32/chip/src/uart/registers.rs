@@ -55,7 +55,7 @@ impl Registers for Real {
     #[inline(always)]
     fn take_byte(&self) -> u8 {
         // SAFETY: only this driver takes bytes, and it checked that there is one.
-        cpu::masked(|| unsafe { reg::read(self.0.base()) } as u8)
+        cpu::masked_whole(|| unsafe { reg::read(self.0.base()) } as u8)
     }
 
     #[inline(always)]

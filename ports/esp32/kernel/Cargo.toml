@@ -13,6 +13,8 @@ publish = ["crates-io"]
 log = []
 # Records how long critical sections last. Costs time in each one.
 measure = []
+# Core 1 runs one function of the program, without the kernel. Costs time in each critical section.
+second-core = ["auris-chip-esp32/second-core", "auris-runtime-esp32/second-core"]
 # Counts writes to flash, because the chip must not sleep in the middle of one, and holds wake locks.
 sleep = ["dep:auris-sleep"]
 # Lets the idle thread do something else than wait, and threads wait for a level on a pin.

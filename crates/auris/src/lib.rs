@@ -197,6 +197,10 @@ pub use embedded_hal;
 #[cfg(feature = "async")]
 pub use {embassy_futures, embassy_sync, embassy_time};
 
+#[cfg(feature = "bluetooth")]
+pub mod bluetooth;
+#[cfg(feature = "connect")]
+pub use auris_connect as connect;
 // The start package has code only for the chip.
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
 pub mod power;

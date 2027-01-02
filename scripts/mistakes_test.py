@@ -1,5 +1,6 @@
-"""Compiles each file in crates/auris/tests/mistakes, and in mistakes_async, mistakes_log, mistakes_shell and
-mistakes_sleep with the feature of that name, and compares what the compiler says about it with the comments in the file:
+"""Compiles each file in crates/auris/tests/mistakes, and in mistakes_async, mistakes_bluetooth, mistakes_log,
+mistakes_shell and mistakes_sleep with the feature of that name, and compares what the compiler says about it with
+the comments in the file:
 
     //~ error at `prio`: there is no setting `prio`. There are `priority` and `stack`
     //~ also: a text that has to be somewhere in the same message
@@ -11,7 +12,7 @@ import json, os, re, subprocess, sys
 
 TESTS = "crates/auris/tests/mistakes"
 FOLDERS = {TESTS: []} | {f"{TESTS}_{feature}": [f"--features={feature}"]
-                         for feature in ("async", "log", "shell", "sleep")}
+                         for feature in ("async", "bluetooth", "log", "shell", "sleep")}
 
 
 def libraries(target, features):

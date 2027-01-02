@@ -127,7 +127,8 @@ fn next_wake(state: &State, now: u64, ticks: u64) -> Option<u64> {
         || cpu::interrupt_waits()
         || sleep::stays_awake()
         || is_writing()
-        || radio::is_on();
+        || radio::is_on()
+        || auris_chip_esp32::second_core_runs();
     if stays {
         return None;
     }

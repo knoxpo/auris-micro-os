@@ -54,6 +54,12 @@ async = [
     "dep:embassy-time",
     "dep:embedded-hal-async",
 ]
+# The module `bluetooth`, for a Bluetooth device with services. It runs in async tasks.
+bluetooth = ["async", "auris-start-esp32?/bluetooth", "dep:auris-bluetooth-device"]
+# How strong the signal of a phone is, with `Phone::signal`.
+bluetooth-signal = ["bluetooth", "auris-bluetooth-device/signal"]
+# The module `connect`, for the messages between a device and an app. They go over Bluetooth.
+connect = ["bluetooth", "dep:auris-connect"]
 # The flash layout, if it is not that of Micro. `auris build` chooses it from `auris.toml`, so a
 # project does not name it.
 nano = ["auris-start-esp32?/nano"]
@@ -69,6 +75,51 @@ name = "decorators_async"
 required-features = ["async"]
 
 [[test]]
+name = "bluetooth"
+required-features = ["bluetooth"]
+
+[[test]]
+name = "connect"
+required-features = ["connect"]
+
+[[test]]
+name = "stored_keys"
+required-features = ["bluetooth"]
+
+[[test]]
+name = "phone_shares"
+required-features = ["bluetooth"]
+
+[[test]]
+name = "lost_phones"
+required-features = ["bluetooth-signal"]
+
+[[test]]
+name = "secured"
+required-features = ["connect"]
+
+[[test]]
+name = "secured_breaks"
+required-features = ["connect"]
+
+[[test]]
+name = "reconnect"
+required-features = ["connect"]
+
+[[test]]
+name = "third_phone"
+required-features = ["connect"]
+
+[[test]]
+name = "stuck_phones"
+required-features = ["bluetooth"]
+
+# In place of the Mac's radio and the ESP32, for scripts/mac_phone_test.sh.
+[[example]]
+name = "phone_stand_in"
+required-features = ["connect"]
+
+[[test]]
 name = "kept"
 required-features = ["sleep"]
 
@@ -79,7 +130,9 @@ required-features = ["shell"]
 [dependencies]
 auris-adc-voltage.workspace = true
 auris-async = { workspace = true, optional = true }
+auris-bluetooth-device = { workspace = true, optional = true }
 auris-clock = { workspace = true, optional = true }
+auris-connect = { workspace = true, optional = true }
 auris-crash.workspace = true
 auris-device.workspace = true
 auris-ds18b20.workspace = true
@@ -104,7 +157,20 @@ embedded-hal-async = { workspace = true, optional = true }
 embedded-io.workspace = true
 
 [dev-dependencies]
+auris-bluetooth.workspace = true
+# The messages that auris-schema makes name this package.
+auris-protocol.workspace = true
+auris-boot.workspace = true
+auris-chip-esp32.workspace = true
 auris-mock-indicator.workspace = true
+auris-pairing = { path = "../pairing" }
+# The phone in the tests. No program for a device may have it.
+auris-phone.workspace = true
+auris-seal.workspace = true
+auris-storage.workspace = true
+bt-hci.workspace = true
 auris-pwm-led.workspace = true
 auris-link.workspace = true
 critical-section.workspace = true
+heapless.workspace = true
+trouble-host.workspace = true

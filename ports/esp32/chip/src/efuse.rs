@@ -95,6 +95,20 @@ fn decode_bluetooth(fuses3: u32) -> bool {
     fuses3 >> 1 & 1 == 0
 }
 
+/// Whether this chip has core 1. The factory switches it off in some variants.
+#[cfg(all(target_arch = "xtensa", feature = "second-core"))]
+pub fn has_second_core() -> bool {
+    decode_second_core(word(BLOCK0, 3))
+}
+
+#[cfg_attr(
+    not(all(target_arch = "xtensa", feature = "second-core")),
+    allow(dead_code)
+)]
+fn decode_second_core(fuses3: u32) -> bool {
+    fuses3 & 1 == 0
+}
+
 /// How the ADCs of this chip measure. Chips have one of the two, both or none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AdcCalibration {
@@ -190,6 +204,12 @@ mod tests {
     fn refuses_an_empty_address() {
         assert_eq!(decode_address(0, 0), Err(BadAddress::Missing));
         assert_eq!(decode_address(0, 0xFF << 16), Err(BadAddress::Missing));
+    }
+
+    #[test]
+    fn decodes_second_core() {
+        assert!(decode_second_core(!1));
+        assert!(!decode_second_core(1));
     }
 
     #[test]

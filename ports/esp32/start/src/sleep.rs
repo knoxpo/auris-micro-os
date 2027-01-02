@@ -193,6 +193,9 @@ pub fn locks(each: &mut dyn FnMut(&str, u32, u32)) {
     if radio::is_on() {
         each("radio", 0, 0);
     }
+    if auris_chip_esp32::second_core_runs() {
+        each(SECOND_CORE, 0, 0);
+    }
 }
 
 /// The drivers that work at this moment without a lock: UART, and for light sleep PWM. Deep sleep switches PWM off,
@@ -211,6 +214,9 @@ fn drivers(light: bool) -> [Option<&'static str>; 2] {
         ]
     })
 }
+
+/// What keeps the device awake once core 1 runs.
+const SECOND_CORE: &str = "core 1";
 
 /// One of more locks than have a place for their name.
 const NAMELESS: &str = "a lock without a name";
@@ -469,6 +475,10 @@ fn may_sleep(how: How) -> Result<(), Refusal> {
     }
     if radio::is_on() {
         return Err(Refusal::Radio);
+    }
+    // Here and not in a lock, because it never ends.
+    if auris_chip_esp32::second_core_runs() {
+        return Err(Refusal::Lock(SECOND_CORE));
     }
     if is_writing() {
         return Err(Refusal::Flash);

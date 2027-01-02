@@ -15,6 +15,8 @@ pub struct Extra {
     words: &'static [&'static str],
     /// Packages whose names do not say it.
     known: &'static [&'static str],
+    /// The features of the `auris` package that ask for it.
+    features: &'static [&'static str],
 }
 
 pub const EXTRAS: [Extra; 4] = [
@@ -30,21 +32,25 @@ pub const EXTRAS: [Extra; 4] = [
             "bluedroid",
         ],
         known: &["trouble-host", "esp-phy"],
+        features: &["bluetooth", "bluetooth-signal", "connect"],
     },
     Extra {
         name: "ADC",
         words: &["adc"],
         known: &[],
+        features: &[],
     },
     Extra {
         name: "update",
         words: &["update", "updates", "updater", "ota"],
         known: &[],
+        features: &["update"],
     },
     Extra {
         name: "battery",
         words: &["battery", "power", "charger"],
         known: &[],
+        features: &[],
     },
 ];
 
@@ -117,13 +123,13 @@ impl Extra {
         }
         found.sort();
         found.dedup();
-        if self.name == "update" {
+        for feature in self.features {
             let asks = |(user, features): &(String, Vec<String>)| {
-                user == root && features.iter().any(|f| f == "update")
+                user == root && features.iter().any(|f| f == feature)
             };
             let auris = packages.iter().filter(|p| p.auris && p.name == SYSTEM);
             if auris.flat_map(|p| &p.used_by).any(asks) {
-                asked_by.push("the feature update of auris in Cargo.toml".into());
+                asked_by.push(format!("the feature {feature} of auris in Cargo.toml"));
             }
         }
         // There is no service for radio and updates in auris.toml yet, so only Cargo.toml can ask for them.
@@ -327,22 +333,28 @@ mod tests {
         assert_eq!(unwanted(None, NO_FILE, name, &none), expected);
         let radio = ("auris_chip_esp32", "radio.rs");
         assert!(unwanted(None, radio, "", &none).starts_with("radio: "));
-        // Only the project itself can ask for updates with the feature of `auris`.
-        let update = ("auris_start_esp32", "update.rs");
-        for (user, feature, expected) in [
-            ("battery-lamp", "update", ""),
-            ("battery-lamp", "print", "update: auris-ota"),
-            ("other", "update", "update: auris-ota"),
+        // Only the project itself can ask with a feature of `auris`.
+        for (name, package_name, file) in [
+            ("update", "auris-ota", "update.rs"),
+            ("radio", "auris-radio-esp32", "bluetooth.rs"),
         ] {
-            let auris = Package {
-                used_by: vec![(user.into(), vec![feature.into()])],
-                ..package(SYSTEM, true, "")
-            };
-            let packages = [auris, package("auris-ota", true, "auris-start-esp32")];
-            let extra = EXTRAS.iter().find(|e| e.name == "update").unwrap();
-            let files = [update].into_iter();
-            let found = extra.find("battery-lamp", &packages, files, [].into_iter(), &none);
-            assert_eq!(found.is_unwanted(), !expected.is_empty(), "{found:?}");
+            let extra = EXTRAS.iter().find(|e| e.name == name).unwrap();
+            let feature = extra.features[0];
+            for (user, feature, wanted) in [
+                ("battery-lamp", feature, true),
+                ("battery-lamp", extra.features.last().unwrap(), true),
+                ("battery-lamp", "print", false),
+                ("other", feature, false),
+            ] {
+                let auris = Package {
+                    used_by: vec![(user.into(), vec![feature.into()])],
+                    ..package(SYSTEM, true, "")
+                };
+                let packages = [auris, package(package_name, true, "auris-start-esp32")];
+                let files = [("auris_start_esp32", file)].into_iter();
+                let found = extra.find("battery-lamp", &packages, files, [].into_iter(), &none);
+                assert_eq!(found.is_unwanted(), !wanted, "{found:?}");
+            }
         }
         // The shell of a release takes random numbers from it.
         for (features, expected) in [

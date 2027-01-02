@@ -11,7 +11,7 @@ code:
 
 # What was measured
 
-All of this is from 27 December 2026, with the [`bluetooth` example](first-connection.md) unless a line says otherwise. Each result comes from one or a few runs on one board.
+All of this is from 27 December 2026, with the [`bluetooth` example](first-connection.md) unless a line says otherwise. The example was written anew since then, on the [interface for programs](device.md). Its image is 2,144 bytes smaller now, and its size and [its stack](device.md#what-it-needs) were measured again. Each result comes from one or a few runs on one board.
 
 ## An hour of one connection
 
@@ -34,7 +34,7 @@ Results: [iPhone](../../../../../benchmarks/bluetooth-hour-iphone-227fd1c.txt), 
 | Stack of the thread with the host | 12,352 bytes | 16,384 |
 | Stack of the controller's thread | 1,632 bytes | 5,120 |
 
-These were the same with the iPhone and with the Mac. The heap did not grow during the hour. Pairing needs the most stack: before it, the thread with the host had used 9,180 bytes in the test with the Mac.
+These were the same with the iPhone and with the Mac. The heap did not grow during the hour. Pairing needs the most stack: before it, the thread with the host had used 9,180 bytes in the test with the Mac. The example has 24,576 bytes for that thread now, and used 11,872 of them when [an iPhone paired with the new version](https://github.com/knoxpo/auris-micro-os/blob/main/benchmarks/bluetooth-iphone-7647d94.txt).
 
 [Espressif's example](size-test.md) reached 15,884 bytes of heap with the same iPhone. The two programs are not the same, so this is a rough comparison.
 

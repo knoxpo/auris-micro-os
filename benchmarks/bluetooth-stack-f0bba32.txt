@@ -1,0 +1,60 @@
+Why pairing overran the stack of a Bluetooth program, and what it needs after the repair.
+Built on 28 December 2026.
+settings builds: before at 83756b6, after at f0bba32, profile micro
+settings image: espflash save-image, ESP32, dio, 40mhz, 4mb
+NOT RUN ON A BOARD. What an iPhone showed before the repair is in bluetooth-iphone-83756b6.txt
+
+WHICH COMMIT, example `bluetooth` as committed, frames in bytes
+            poll of the task   function that starts the task
+0d988d7                 3776   small
+a3ae10c                 3824     32
+5cf680a                10848   7232   the first one with the large frames
+d67d07f                10848   7232
+2c35089                10848   7232
+edacde9                10848   7232
+83756b6                10848   7232
+f0bba32                 3808      -   the repair
+
+THE REASON
+5cf680a added a `bool` to `Hci`. No size changed: `Hci` has 32 bytes and the future of the task 7184, before
+and after. But a `bool` has unused values, and the Rust compiler uses them to order the fields of a future.
+It moved `Hci` from the start of the future to byte 7144. The program makes the future on the stack and copies
+it to its place. LLVM shortens that copy to the 32 bytes in use if they are at the start. Now they were at the
+end, so it copied everything, and the stack holds a second future as long as the task runs.
+Shown with the sizes of all types from the compiler, and the steps of LLVM before and after its pass MemCpyOpt.
+Cross-check: with `Cell<bool>`, which hides the unused values, the frames are 3824 and 32 again.
+
+THE REPAIR
+`Bluetooth` holds only the driver, which has no bytes on the ESP32, and `run` makes `Hci` inside its future.
+The function `run` that the decorator writes is no async function any more, which would be one more future.
+
+FRAME OF THE POLL in other programs        before    after
+the lamp in the documentation               16320     3792   alone nearly the 16384 that the page gave it
+a closure that owns a struct                17024     3952
+the task pins the future                     9488     3808
+two futures with join                       16608     3808
+a struct and select                         17280     3952
+a helper async function that takes a struct 24752    17088   NOT REPAIRED. Give it by reference
+The lamp built with 0d988d7 has 14928. So that program had the fault before 5cf680a too.
+
+STACK UP TO THE END OF PAIRING, measured in the emulator, not hardware
+`pairing-stack`: the real host on both sides, no radio, the device alone in its thread
+                                           before    after
+after connecting                            23132     9084
+after pairing                               25468    11420
+sum of the frames, a calculation            24896    10864   so 572 and 556 less than measured
+On the ESP32, the sums are 592 and 576 less than measured: 11312 of 11904 for 0d988d7, 18384 of 18960 for
+83756b6 with a larger stack.
+
+THE STACK, 20480 bytes instead of 16384. A calculation:
+                                          example     lamp
+sum of the frames                           11344    12176
+and 640 for what the sum does not see       11984    12816
+and one more copy of the future             19104    19744
+scripts/bluetooth_stack.py adds this up in scripts/check.sh, for both. It fails for 83756b6, also with 20480.
+
+SIZES in bytes, example `bluetooth`        before    after
+image                                      404320   403376
+main data RAM, zeroed at start              42820    46788   4096 more stack, 128 less for the rest
+upper data RAM                              49152    49152
+`hello`, without Bluetooth                  41856    41856   the same file

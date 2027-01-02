@@ -54,6 +54,7 @@ if [ "$1" = emulator ]; then
   # An ordinary program has to notice that the emulator cannot sleep. The one for the board also shows here that its
   # stacks are large enough.
   make real "" ""
+  make core1 second-core "$pretended"
   exec /usr/bin/python3 -I scripts/sleep_test.py emulator "$work" \
     "$QEMU_FOLDER/qemu/bin/qemu-system-xtensa" "$(of_layout size)"
 fi

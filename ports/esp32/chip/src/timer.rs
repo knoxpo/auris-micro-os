@@ -56,7 +56,31 @@ pub unsafe fn set(us: u64) {
     });
 }
 
+/// Microseconds since the start. Both cores may call it at the same time, without a lock.
+#[cfg(feature = "second-core")]
+#[inline(always)]
+pub fn now() -> u64 {
+    // Not closures, because nothing would promise that those are inlined.
+    #[inline(always)]
+    fn high() -> u32 {
+        // SAFETY: reading changes nothing.
+        unsafe { reg::read(HIGH) }
+    }
+    #[inline(always)]
+    fn low() -> u32 {
+        // SAFETY: as above.
+        unsafe { reg::read(LOW) }
+    }
+    // SAFETY: only this module uses the timer.
+    unsafe {
+        reg::write(UPDATE, 1 << 31);
+        while reg::read(UPDATE) & 1 << 31 != 0 {}
+    }
+    crate::two_cores::whole_time(high, low)
+}
+
 /// Microseconds since the start.
+#[cfg(not(feature = "second-core"))]
 #[inline(always)]
 pub fn now() -> u64 {
     // SAFETY: only this module uses the timer. With interrupts masked, nobody else copies the

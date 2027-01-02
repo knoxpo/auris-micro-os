@@ -1,0 +1,117 @@
+Step 1 of the second core on a board. Measured on 29 December 2026.
+settings board: ESP32 DevKit V1, chip revision 3.1, both cores at 240 MHz, nothing wired to it
+settings flash: two data lines, 40 MHz
+settings programs: `second-core-test`, `second-core-bench`, `radio-start`, `kernel-test` and `crash-test`, profile micro
+settings builds: with `ports` as in commit 876dbe482f93, except where another commit is named
+
+TIMES (`second-core-bench`), average, and in brackets the shortest and the longest
+start, until core 1 runs the program      681 us  691 us in a run before
+start, until `start` returns             1637 us  it looks for the answer only once in a millisecond
+park core 1                               4.5 us  (4.4 to 40.0), 1000 times
+release core 1                            2.8 us  (2.8 to 10.7), 1000 times
+
+FLASH WINDOWS
+                       core 1 has not started        core 1 runs from flash
+empty window            1.66 us (1.65 to 40.7)        8.13 us (5.58 to 36.8)    2000 times each
+read 4 bytes            13.7 us (13.6 to 25.7)        20.5 us (17.9 to 65.1)    2000 times each
+read 256 bytes          48.6 us (48.6 to 52.5)        55.5 us (52.9 to 68.9)    2000 times each
+write 256 bytes          253 us (251 to 260)           304 us (302 to 307)      16 times each
+erase 4 KiB             14.2 ms (11.2 to 24.2)        14.0 ms (11.4 to 23.9)    20 times each
+Each window costs about 7 us more with core 1, and writing a page about 50 us more. Why the page costs more was not looked
+into. Core 1 stands still for the whole of each window.
+
+A LONG CALCULATION: the three steps of the check of a label code, with fixed test values and the right answer each time
+on core 0, core 1 in reset                          242 ms, and core 0 does nothing else
+on core 1                                           242 ms, three times
+"Work of core 0" is adding up a table of 256 words from flash. Both parts fit into the cache.
+work of core 0 alone, core 1 in reset               60,504 units a second
+work of core 0 while core 1 checks the code         62,003 units a second
+the same with core 1 in a short loop, and the repair   60,462 units a second
+So core 0 keeps its time. The 2 % more in the second line are no gain: the loop there asks another question to see its end.
+The first and the third line have the same loop, and differ by 0.07 %, which is what the repair takes.
+The estimate before was 0.35 s.
+Both cores share one flash chip. If both miss their caches all the time, each gets half of it, see below.
+
+THE REPAIR OF FAULT 3.15
+It comes every 20 ms on both cores. In one second:
+                       without it                          with it
+core 0 stood still     2 times,  24 us together            49 times, 675 us together, 14.3 us at most
+core 1 stood still     1 time,   15 us together            98 times, 711 us together,  8.2 us at most
+That is 0.07 % of each core. An interrupt of level 1 to 3 on core 0 can come about 14 us later because of it.
+
+TRYING TO RAISE FAULT 3.15
+Both cores go through 4 lines of code and 4 of constants that are 16 KiB apart, so all are in one set of the cache, and core 0
+masks its interrupts up to level 3. The watchdog would reset the chip after 3 s if both cores stood still. 20 s for each:
+                                          without the repair                 with the repair
+                                          rounds of a core   longest         rounds of a core   longest
+behind a jump, the same lines             315,000            63 us           315,000            91 us
+behind a jump, other lines                315,000            63 us           315,000            91 us
+behind a jump, other lines, with waits    309,000            85 us           309,000           107 us
+fetched ahead, the same lines             210,000            95 us           210,000           101 us
+fetched ahead, other lines                210,000            95 us           210,000           101 us
+fetched ahead, other lines, with waits    208,000           116 us           208,000           128 us
+THE FAULT NEVER CAME, also without the repair. An earlier run with four ways of 20 s each did not raise it either.
+So these runs do not show that the repair frees two locked cores. They only show that it runs on time, that core 1
+came to it each time, and what it costs. They also do not show that the chip cannot lock up without it.
+A round behind a jump takes 15,263 cycles, 63.6 us. 16 lines of 32 bytes take about that long at this speed of flash: 8 for each core. So
+nearly every line really came from flash. Nothing shows whether three misses ever came at the same moment.
+
+TESTS
+second-core-test, first run, as it was before this work (d754caf)    FAILED: a panic on core 1 left no record, and the
+                                                                     watchdog ended it. All other checks passed
+the same with 50 rounds of each end, before the repair of the stop   2 of 50 panics on core 1 without a record
+a probe for the cause: core 1 stops core 0 inside `s32c1i`           core 1 hung in 23 of 150 and 30 of 150 tries
+the same with core 0 in plain loads and stores                       0 of 150, twice
+the same with core 0 in `s32c1i` on another word of RAM              0 of 150. Why this differs is not known
+core 0 in `s32c1i`, and reset in the same write as the stop          0 of 300
+second-core-test after that                                          all passed, 270 starts. 0 of 50 wrong for each: a restart by
+                                                                     core 0, by core 1, a panic on core 0, on core 1, and on both
+second-core-test with the repair of fault 3.15                       all passed, twice, with the same 270 starts
+In it: both cores hang until the watchdog, core 1 overruns its stack and the guard notices, core 1 does not park, and
+5000 of 5000 empty flash windows with core 1 standing still
+1000 erases and 1000 pages while core 1 runs from flash              0 of 2000 reads wrong. Core 1 checked a label code and 128 KiB
+                                                                     of constants 4 times meanwhile, always right
+10,000,000 signals to core 1 (fault 3.16), 73 s                      none lost. Core 1 never uses the registers of
+                                                                     the fault, so this run does not try the fault itself
+the ROM's old RAM for core 1, 15,072 bytes, two patterns             0 words wrong, and 0 changed at the end of the two rows above
+radio-start with core 1 busy, 60 s                                   ok. 1105 advertisements of others heard, 0 dropped, and
+                                                                     6733 sums over 64 KiB of flash on core 1, 0 wrong
+kernel-test with the feature, core 1 not started                     0 failed, 0 skipped, longest masked time 8541 ns
+crash-test with the feature, core 1 not started                      all passed
+kernel-test without the feature                                      0 failed, 0 skipped, longest masked time 8904 ns
+hello, bench without the feature                                     run. `bench` finds no parts, because nothing is wired
+1000 starts of core 1 in a row (`second-core-bench` with `starts`)   0 wrong, after 940 restarts, 40 panics and 20 times that
+                                                                     both cores hung. Both missed their caches when it ended
+the same before, with a limit of 20 minutes                          not finished: about 980 starts, and none was wrong
+
+SIZES of kernel-test with the feature, without starting core 1, compared with the same program without it
+instruction RAM        3,360 bytes more
+code and constants     2,252 bytes more
+main data RAM          36 bytes more
+30 of 31 programs without the feature are the same to the byte as before the second core (feature/connect-joined).
+`radio-start` differs because its own source changed: new lines, and one new line that it prints for the test log.
+
+THE JOINED CODE, 31 December 2026, after phase/6-connect (commit ed00a16) was merged, commit 4f5125164ae4, the same board
+second-core-test                                                     all passed: 51 lines with "pass", none with "FAIL", 270 starts. The
+                                                                     repair of fault 3.15 ran 282 times before its check, and missed
+                                                                     core 1 0 times
+kernel-test with the feature, core 1 not started                     0 failed, 0 skipped, longest masked time 8541 ns
+crash-test with the feature, core 1 not started                      all passed
+hello without the feature                                            ran, and printed its lines
+30 of 31 programs without the feature are the same to the byte as in phase/6-connect, in the profile micro. The 31st is
+`radio-start`. With its new source in the old tree it is the same to the byte too.
+Not run again on the joined code: `second-core-bench`, `radio-start`, and the programs in the emulator.
+
+THE TURNS IN THE REPAIR, 31 December 2026, commit 58a9e4db86a3, the same board
+`second-core-test` now measures on both cores at once, for 1 s, how long each was taken away for more than 3 us at a time.
+core 0, in 50 repairs                                                52 times, 169,878 cycles together
+core 1, in 50 repairs                                                102 times, 177,837 cycles together
+second-core-test                                                     all passed: 53 lines with "pass", none with "FAIL", 270 starts.
+                                                                     Core 1 also set and read a pin, got a weak random number
+                                                                     and printed a line
+Two runs with a fault made on purpose, on the same code. The check failed in both, and the older checks of the repair passed:
+core 0 does not wait for the timer's second alarm                    core 0 86,476 cycles, core 1 52 times
+core 1 does not wait while core 0 has its turn                       core 0 169,556 cycles, core 1 52 times, 81,187 cycles
+
+NOT MEASURED: current of core 1, a phone that receives the advertisements while core 1 is busy, a connection with core 1 busy, a
+board with revision 3.0, and a longer run than those above.

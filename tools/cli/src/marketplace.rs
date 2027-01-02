@@ -32,21 +32,22 @@ const LIST: &str = "marketplaces.toml";
 /// compares this list with the repository.
 #[rustfmt::skip]
 const BROUGHT: &[&str] = &[
-    "base16ct", "block-buffer", "bt-hci", "btuuid", "byteorder", "cfg-if", "const-oid", "cordyceps",
-    "cpufeatures", "critical-section", "crypto-bigint", "crypto-common", "darling", "darling-core",
-    "darling-macro", "der", "digest", "document-features", "ecdsa", "elliptic-curve", "embassy-executor",
-    "embassy-executor-macros", "embassy-executor-timer-queue", "embassy-futures", "embassy-sync",
-    "embassy-time", "embassy-time-driver", "embassy-time-queue-utils", "embedded-hal",
-    "embedded-hal-async", "embedded-io", "embedded-io-async", "equivalent", "esp-wifi-sys-esp32", "ff",
-    "fnv", "futures-core", "futures-intrusive", "futures-sink", "generator", "generic-array", "group",
-    "hash32", "hashbrown", "heapless", "hmac", "hybrid-array", "ident-case", "indexmap", "lazy-static",
-    "libc", "litrs", "lock-api", "log", "loom", "matchers", "nb", "nu-ansi-term", "once-cell", "p256",
-    "pin-project-lite", "primeorder", "proc-macro2", "quote", "rand-core", "regex-automata",
-    "regex-syntax", "rfc6979", "scoped-tls", "scopeguard", "sec1", "sha2", "sharded-slab", "signature",
-    "smallvec", "stable-deref-trait", "strsim", "subtle", "syn", "thread-local", "toml-datetime",
-    "toml-edit", "toml-parser", "tracing", "tracing-attributes", "tracing-core", "tracing-log",
-    "tracing-subscriber", "typenum", "unicode-ident", "version-check", "void", "windows-link",
-    "windows-sys", "winnow", "zeroize",
+    "aes", "base16ct", "block-buffer", "bt-hci", "btuuid", "byteorder", "cfg-if", "cipher", "cmac", "const-oid",
+    "convert-case", "cordyceps", "cpufeatures", "critical-section", "crypto-bigint", "crypto-common", "darling",
+    "darling-core", "darling-macro", "dbl", "der", "digest", "document-features", "ecdsa", "elliptic-curve",
+    "embassy-executor", "embassy-executor-macros", "embassy-executor-timer-queue", "embassy-futures",
+    "embassy-sync", "embassy-time", "embassy-time-driver", "embassy-time-queue-utils", "embedded-hal",
+    "embedded-hal-async", "embedded-io", "embedded-io-async", "equivalent", "esp-wifi-sys-esp32", "ff", "fnv",
+    "futures", "futures-channel", "futures-core", "futures-intrusive", "futures-io", "futures-sink", "futures-task",
+    "futures-util", "generator", "generic-array", "group", "hash32", "hashbrown", "heapless", "hkdf", "hmac",
+    "hybrid-array", "ident-case", "indexmap", "inout", "lazy-static", "libc", "litrs", "lock-api", "log", "loom",
+    "matchers", "nb", "nu-ansi-term", "once-cell", "p256", "pin-project-lite", "portable-atomic", "ppv-lite86",
+    "primeorder", "proc-macro2", "quote", "rand", "rand-chacha", "rand-core", "regex-automata", "regex-syntax",
+    "rfc6979", "scoped-tls", "scopeguard", "sec1", "sha2", "sharded-slab", "signature", "smallvec",
+    "stable-deref-trait", "static-cell", "strsim", "subtle", "syn", "thread-local", "toml-datetime", "toml-edit",
+    "toml-parser", "tracing", "tracing-attributes", "tracing-core", "tracing-log", "tracing-subscriber",
+    "trouble-host", "trouble-host-macros", "typenum", "unicode-ident", "unicode-segmentation", "uuid",
+    "version-check", "void", "windows-link", "windows-sys", "winnow", "zerocopy", "zeroize",
 ];
 
 /// What `marketplace.toml` says.
@@ -1217,7 +1218,8 @@ mod tests {
                 };
                 let text: DocumentMut = text.parse().unwrap();
                 let name = text["package"]["name"].as_str().unwrap();
-                if !["auris-cli", "auris-pack"].contains(&name) {
+                // The two of the phone are only for tests, so no project gets them.
+                if !["auris-cli", "auris-pack", "auris-phone", "auris-phone-app"].contains(&name) {
                     names.extend(["-p".to_owned(), name.to_owned()]);
                 }
             }

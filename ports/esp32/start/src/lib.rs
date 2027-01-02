@@ -21,6 +21,8 @@ use auris_supervisor::{Supervisor, TRIAL};
 
 mod supervisor;
 
+#[cfg(feature = "bluetooth")]
+pub mod bluetooth;
 #[cfg(feature = "update")]
 pub mod update;
 

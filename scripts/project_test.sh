@@ -382,8 +382,6 @@ refuses 1 "that are not allowed: esp-hal (used by device)"
 # With the radio driver, its closed libraries are allowed, but only the driver may use them.
 sed "s|^auris = .*|&\nauris-radio-esp32 = { path = \"$repo/ports/esp32/radio\" }\nauris-chip-esp32 = { path = \"$repo/ports/esp32/chip\" }|" "$work/Cargo.toml" >Cargo.toml
 # The program has to start the radio, or the linker would leave the libraries out.
-cp build.rs "$work/build.rs"
-sed 's|^\(.*\)-Tauris-kernel.x\(.*\)|&\n\1-Tauris-radio.x\2|' "$work/build.rs" >build.rs
 cat >>src/main.rs <<'END'
 fn radio(cx: &ThreadCx) {
     // SAFETY: this program never runs.
@@ -400,7 +398,6 @@ cp "$work/radio.toml" Cargo.toml
 refuses 1 "that are not allowed: esp-wifi-sys-esp32 (used by device)"
 cp "$work/Cargo.toml" Cargo.toml
 cp "$work/main.rs" src/main.rs
-cp "$work/build.rs" build.rs
 
 # A package says what it supports, and the message names its file and line. It comes through another
 # package, and is refused before Cargo compiles anything, so its code may be wrong.
@@ -1011,7 +1008,7 @@ cat >src/main.rs <<'END'
 
 use auris::{Spawner, embassy_time::Timer, println};
 
-#[auris::main(priority = 10, stack = 16384)]
+#[auris::main(priority = 10, stack = 20480)]
 async fn main(spawner: Spawner) {
     spawner.spawn(blink().unwrap());
 }
@@ -1033,6 +1030,79 @@ used = {p["name"] for p in report["packages"] if p["in_image"]}
 assert {"auris-async", "embassy-executor"} <= used, used
 assert report["budgets"][0]["bytes"] < 50 * 1024, report["budgets"]
 END
+# A Bluetooth device needs only the feature `bluetooth`, and nothing in the build script.
+sed 's/"esp32"/"esp32", "bluetooth"/' "$work/Cargo.toml" >Cargo.toml
+cat >src/main.rs <<'END'
+#![no_std]
+#![no_main]
+#![forbid(unsafe_code)]
+
+use auris::{
+    ThreadCx,
+    bluetooth::{self, Bluetooth, Device, Event},
+};
+
+#[bluetooth::device(name = "Auris lamp")]
+struct Lamp {
+    light: Light,
+}
+
+#[bluetooth::service(uuid = "6b2f0010-7f0a-4c39-9d3c-1f6a3d1c5e20")]
+struct Light {
+    #[value(uuid = "6b2f0011-7f0a-4c39-9d3c-1f6a3d1c5e20", read, write)]
+    on: bool,
+}
+
+#[auris::main(priority = 10, stack = 20480)]
+fn main(cx: ThreadCx) -> ! {
+    // This blocks, so it cannot be in an async task.
+    let bluetooth = bluetooth::start(&cx).expect("the radio starts");
+    auris::run_tasks(&cx, |spawner| spawner.spawn(lamp(bluetooth).unwrap()))
+}
+
+#[auris::task]
+async fn lamp(bluetooth: Bluetooth) {
+    let ended = Lamp::run(bluetooth, serve).await;
+    panic!("Bluetooth has stopped: {ended:?}");
+}
+
+async fn serve(lamp: &Device<'_, Lamp>) -> bluetooth::Error {
+    loop {
+        let phone = match lamp.advertise().await {
+            Ok(phone) => phone,
+            Err(error) => return error,
+        };
+        loop {
+            match phone.next().await {
+                Event::Write(write) => {
+                    if let Some(on) = write.get(&lamp.light.on) {
+                        auris::println!("light {on}");
+                    }
+                    write.accept().await;
+                }
+                Event::Disconnected(_) => break,
+                _ => {}
+            }
+        }
+    }
+}
+END
+CARGO_NET_OFFLINE=true auris build
+no_paths_in_report
+/usr/bin/python3 -I - "$result/report.json" <<'END'
+import json, sys
+report = json.load(open(sys.argv[1]))
+used = {p["name"] for p in report["packages"] if p["in_image"]}
+assert {"auris-bluetooth", "auris-bluetooth-device", "auris-radio-esp32", "trouble-host"} <= used, used
+radio = next(c for c in report["optional_code"] if c["name"] == "radio")
+assert radio["compiled"] and radio["asked_by"] == ["the feature bluetooth of auris in Cargo.toml"], radio
+budgets = {b["name"]: b for b in report["budgets"]}
+assert all(b["ok"] for b in budgets.values()), budgets
+# The heap of the radio.
+assert budgets["upper data RAM"]["bytes"] >= 48 * 1024, budgets
+END
+# This is the program in the documentation. It has to be able to pair, too.
+/usr/bin/python3 -I "$repo/scripts/bluetooth_stack.py" "$CARGO_TARGET_DIR/$built/device"
 cp "$work/Cargo.lock" Cargo.lock
 cp "$work/Cargo.toml" Cargo.toml
 cp "$work/main.rs" src/main.rs

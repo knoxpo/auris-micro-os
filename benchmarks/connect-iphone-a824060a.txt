@@ -1,0 +1,1447 @@
+An iPhone pairs with the example `connect` on the ESP32, uses the light, and loses its connection 200 times. 1 January 2027.
+iPhone 17 with iOS 27.2.1, and the test app of tools/phone-app. ESP32 of revision 3.1. Over Bluetooth, iPhone and board side by side
+board: the example connect at commit a28d0a25, settings profile micro. app: commit a824060a. Both were built before the last commit of the script
+One iPhone and one board. NO OUTSIDE EXPERT HAS REVIEWED THE PAIRING OR THE SEALING. How to repeat it: docs/iphone-as-phone.md
+
+PAIRING, scripts/iphone_test.sh pair: all seven parts passed
+before any proof       asking who the device is, and giving it a name: both refused with NotProved
+wrong label code       the app sees that the codes differ. It goes on all the same: refused with NotProved
+right label code       the iPhone is the owner
+sealed messages        it reads who the device is, gives it a name and reads that back. The light without a lease: refused with NeedsLease
+comes back             with its stored key, without BOOT and without the label code. It is the owner, and the name is there
+without its key        the label code for the place of the owner: refused with OwnersPlace
+The first try was refused with Failed. The settings of the board were marked as damaged, probably by an earlier test of the flash. With that
+mark the board refuses every new owner, also after a factory reset. The settings were erased by hand for the next try
+
+LIGHT, scripts/iphone_test.sh light: passed
+The app was started new and had its key from the key store of iOS. The light went to 50% with a lease, and off when the lease ended after a
+second. The iPhone left at 80%, and the light went off
+
+200 BREAKS, scripts/iphone_test.sh breaks 200: passed in one run, in 10 minutes and 24 seconds
+50 by the phone, with a command on its way         25 by the phone, with the state on its way
+50 by the board, after an old message came again   25 by the phone, in the middle of its proof
+25 by the phone, with nothing on its way           25 by a reset of the board, with the light on
+In 150 of 200, something was being sent. In the 25 resets, the light was on
+After each break the iPhone came back as the owner without a button and without the code, had the state of the board, and the light was off
+One request before the proof in each of 201 connections, five kinds in turn: each refused with NotProved
+Only the changed records came, and all after a reset. No command was done twice
+seconds for one break and the way back: fastest 1.8, median 2.6, slowest 6.0
+heap of the radio after the tenth break 11,216 bytes, at most 11,328. After the last one the same, of 49,152. BUT IT STARTS ANEW WITH EACH
+RESET, so this shows a loss only within 8 breaks. Nobody has measured a longer row with a phone
+NOT AMONG THEM: the iPhone out of reach
+
+TWO RUNS BEFORE IT FAILED, after 26 and 12 breaks. In the second one, the app says that it was in the background for four minutes. iOS gives
+such an app no answers, so it gave up. The first one looks the same, but the app did not say yet where it was. An app that has to go on in the
+background needs more than this one has
+
+THE LOG of the 200 breaks. Left out: what the board prints at each start, and the lines about each new connection
+17:46:14 Launched application with com.knoxpo.auris.phone-test bundle identifier.
+17:46:14      app: it is in front
+17:46:15 ok   read the versions: Auris Connect 1.0, and messages of the product 1.1. This is not sealed yet
+17:46:15 ok   a request without a proof: refused with NotProved
+17:46:15   device | CameBack(Owner)
+17:46:16   device | the light is at 1%
+17:46:16   device | the connection has ended: Disconnected(Reason(19))
+17:46:16   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:46:16   device | the light is off, because the lease has ended: Connection
+17:46:17 ok   break 1 of 200: Command, 2.7 s
+17:46:18 ok   a request without a proof: refused with NotProved
+17:46:18   device | CameBack(Owner)
+17:46:18   device | the light is at 2%
+17:46:18   device | the light is at 3%
+17:46:18   device | the connection has ended: Broken
+17:46:18   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:46:18   device | the light is off, because the lease has ended: Connection
+17:46:18      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:46:19 ok   break 2 of 200: Replay, 2.5 s
+17:46:20 ok   a request without a proof: refused with NotProved
+17:46:21   device | CameBack(Owner)
+17:46:21   device | the light is at 3%
+17:46:21   device | the connection has ended: Disconnected(Reason(19))
+17:46:21   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:46:21   device | the light is off, because the lease has ended: Connection
+17:46:23 ok   break 3 of 200: Sync, 3.3 s
+17:46:23 ok   a request without a proof: refused with NotProved
+17:46:24   device | CameBack(Owner)
+17:46:24   device | the light is at 4%
+17:46:24   device | the light is at 5%
+17:46:24   device | the connection has ended: Broken
+17:46:24   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:46:24   device | the light is off, because the lease has ended: Connection
+17:46:24      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:46:26 ok   break 4 of 200: Replay, 3.6 s
+17:46:27 ok   a request without a proof: refused with NotProved
+17:46:27   device | CameBack(Owner)
+17:46:28   device | the connection has ended: Disconnected(Reason(19))
+17:46:28   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:46:31   device | the connection has ended: Disconnected(Reason(19))
+17:46:31   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:46:32 ok   break 5 of 200: Proof, 5.5 s
+17:46:33 ok   a request without a proof: refused with NotProved
+17:46:33   device | CameBack(Owner)
+17:46:33   device | the connection has ended: Disconnected(Reason(19))
+17:46:33   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:46:35 ok   break 6 of 200: Quiet, 3.1 s
+17:46:36 ok   a request without a proof: refused with NotProved
+17:46:36   device | CameBack(Owner)
+17:46:36   device | the light is at 7%
+17:46:36   device | the connection has ended: Disconnected(Reason(19))
+17:46:36   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:46:36   device | the light is off, because the lease has ended: Connection
+17:46:37 ok   break 7 of 200: Command, 2.5 s
+17:46:39 ok   a request without a proof: refused with NotProved
+17:46:39   device | CameBack(Owner)
+17:46:39   device | the light is at 8%
+17:46:41      bridge: The connection has timed out unexpectedly. (CBErrorDomain 6)
+17:46:42 ok   break 8 of 200: Restart, 5.0 s
+17:46:43 ok   a request without a proof: refused with NotProved
+17:46:43   device | CameBack(Owner)
+17:46:43   device | the light is at 9%
+17:46:44   device | the connection has ended: Disconnected(Reason(19))
+17:46:44   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:46:44   device | the light is off, because the lease has ended: Connection
+17:46:44 ok   break 9 of 200: Command, 2.2 s
+17:46:46 ok   a request without a proof: refused with NotProved
+17:46:46   device | CameBack(Owner)
+17:46:46   device | the light is at 10%
+17:46:46   device | the light is at 11%
+17:46:46   device | the connection has ended: Broken
+17:46:46   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:46:46   device | the light is off, because the lease has ended: Connection
+17:46:46      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:46:48 ok   break 10 of 200: Replay, 3.2 s
+17:46:49 ok   a request without a proof: refused with NotProved
+17:46:49   device | CameBack(Owner)
+17:46:49   device | the light is at 11%
+17:46:49   device | the connection has ended: Disconnected(Reason(19))
+17:46:49   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:46:49   device | the light is off, because the lease has ended: Connection
+17:46:51 ok   break 11 of 200: Sync, 3.2 s
+17:46:52 ok   a request without a proof: refused with NotProved
+17:46:52   device | CameBack(Owner)
+17:46:52   device | the light is at 12%
+17:46:52   device | the light is at 13%
+17:46:52   device | the connection has ended: Broken
+17:46:52   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:46:52   device | the light is off, because the lease has ended: Connection
+17:46:53      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:46:54 ok   break 12 of 200: Replay, 3.1 s
+17:46:55 ok   a request without a proof: refused with NotProved
+17:46:55   device | CameBack(Owner)
+17:46:55   device | the connection has ended: Disconnected(Reason(19))
+17:46:55   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:46:57   device | the connection has ended: Disconnected(Reason(19))
+17:46:57   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:46:58 ok   break 13 of 200: Proof, 4.4 s
+17:46:59 ok   a request without a proof: refused with NotProved
+17:46:59   device | CameBack(Owner)
+17:47:00   device | the connection has ended: Disconnected(Reason(19))
+17:47:00   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:47:00 ok   break 14 of 200: Quiet, 2.1 s
+17:47:02 ok   a request without a proof: refused with NotProved
+17:47:02   device | CameBack(Owner)
+17:47:02   device | the light is at 15%
+17:47:02   device | the connection has ended: Disconnected(Reason(19))
+17:47:02   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:47:02   device | the light is off, because the lease has ended: Connection
+17:47:03 ok   break 15 of 200: Command, 2.5 s
+17:47:04 ok   a request without a proof: refused with NotProved
+17:47:04   device | CameBack(Owner)
+17:47:04   device | the light is at 16%
+17:47:07      bridge: The connection has timed out unexpectedly. (CBErrorDomain 6)
+17:47:07 ok   break 16 of 200: Restart, 4.5 s
+17:47:09 ok   a request without a proof: refused with NotProved
+17:47:09   device | CameBack(Owner)
+17:47:09   device | the light is at 17%
+17:47:09   device | the connection has ended: Disconnected(Reason(19))
+17:47:09   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:47:09   device | the light is off, because the lease has ended: Connection
+17:47:10 ok   break 17 of 200: Command, 2.9 s
+17:47:11 ok   a request without a proof: refused with NotProved
+17:47:12   device | CameBack(Owner)
+17:47:12   device | the light is at 18%
+17:47:12   device | the light is at 19%
+17:47:12   device | the connection has ended: Broken
+17:47:12   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:47:12   device | the light is off, because the lease has ended: Connection
+17:47:12      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:47:14 ok   break 18 of 200: Replay, 3.4 s
+17:47:15 ok   a request without a proof: refused with NotProved
+17:47:15   device | CameBack(Owner)
+17:47:15   device | the light is at 19%
+17:47:15   device | the connection has ended: Disconnected(Reason(19))
+17:47:15   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:47:15   device | the light is off, because the lease has ended: Connection
+17:47:17 ok   break 19 of 200: Sync, 3.4 s
+17:47:19 ok   a request without a proof: refused with NotProved
+17:47:19   device | CameBack(Owner)
+17:47:19   device | the light is at 20%
+17:47:19   device | the light is at 21%
+17:47:19   device | the connection has ended: Broken
+17:47:19   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:47:19   device | the light is off, because the lease has ended: Connection
+17:47:19      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:47:20 ok   break 20 of 200: Replay, 3.3 s
+17:47:22 ok   a request without a proof: refused with NotProved
+17:47:22   device | CameBack(Owner)
+17:47:22   device | the connection has ended: Disconnected(Reason(19))
+17:47:22   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:47:24   device | the connection has ended: Disconnected(Reason(19))
+17:47:24   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:47:26 ok   break 21 of 200: Proof, 5.3 s
+17:47:27 ok   a request without a proof: refused with NotProved
+17:47:28   device | CameBack(Owner)
+17:47:28   device | the connection has ended: Disconnected(Reason(19))
+17:47:28   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:47:29 ok   break 22 of 200: Quiet, 2.9 s
+17:47:30 ok   a request without a proof: refused with NotProved
+17:47:30   device | CameBack(Owner)
+17:47:30   device | the light is at 23%
+17:47:30   device | the connection has ended: Disconnected(Reason(19))
+17:47:30   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:47:30   device | the light is off, because the lease has ended: Connection
+17:47:31 ok   break 23 of 200: Command, 2.5 s
+17:47:32 ok   a request without a proof: refused with NotProved
+17:47:32   device | CameBack(Owner)
+17:47:33   device | the light is at 24%
+17:47:35      bridge: The connection has timed out unexpectedly. (CBErrorDomain 6)
+17:47:36 ok   break 24 of 200: Restart, 5.1 s
+17:47:37 ok   a request without a proof: refused with NotProved
+17:47:37   device | CameBack(Owner)
+17:47:38   device | the light is at 25%
+17:47:38   device | the connection has ended: Disconnected(Reason(19))
+17:47:38   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:47:38   device | the light is off, because the lease has ended: Connection
+17:47:39 ok   break 25 of 200: Command, 2.5 s
+17:47:40 ok   a request without a proof: refused with NotProved
+17:47:40   device | CameBack(Owner)
+17:47:40   device | the light is at 26%
+17:47:40   device | the light is at 27%
+17:47:40   device | the connection has ended: Broken
+17:47:40   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:47:40   device | the light is off, because the lease has ended: Connection
+17:47:41      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:47:42 ok   break 26 of 200: Replay, 2.9 s
+17:47:43 ok   a request without a proof: refused with NotProved
+17:47:43   device | CameBack(Owner)
+17:47:43   device | the light is at 27%
+17:47:43   device | the connection has ended: Disconnected(Reason(19))
+17:47:43   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:47:43   device | the light is off, because the lease has ended: Connection
+17:47:45 ok   break 27 of 200: Sync, 3.1 s
+17:47:46 ok   a request without a proof: refused with NotProved
+17:47:46   device | CameBack(Owner)
+17:47:46   device | the light is at 28%
+17:47:46   device | the light is at 29%
+17:47:46   device | the connection has ended: Broken
+17:47:46   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:47:46   device | the light is off, because the lease has ended: Connection
+17:47:46      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:47:48 ok   break 28 of 200: Replay, 3.2 s
+17:47:49   device | CameBack(Owner)
+17:47:49   device | the connection has ended: Disconnected(Reason(19))
+17:47:49   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:47:49 ok   a request without a proof: refused with NotProved
+17:47:52   device | the connection has ended: Disconnected(Reason(19))
+17:47:52   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:47:53 ok   break 29 of 200: Proof, 5.3 s
+17:47:54 ok   a request without a proof: refused with NotProved
+17:47:54   device | CameBack(Owner)
+17:47:54   device | the connection has ended: Disconnected(Reason(19))
+17:47:54   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:47:55 ok   break 30 of 200: Quiet, 2.1 s
+17:47:57 ok   a request without a proof: refused with NotProved
+17:47:57   device | CameBack(Owner)
+17:47:57   device | the light is at 31%
+17:47:57   device | the connection has ended: Disconnected(Reason(19))
+17:47:57   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:47:57   device | the light is off, because the lease has ended: Connection
+17:47:58 ok   break 31 of 200: Command, 2.8 s
+17:47:59 ok   a request without a proof: refused with NotProved
+17:47:59   device | CameBack(Owner)
+17:47:59   device | the light is at 32%
+17:48:01      bridge: The connection has timed out unexpectedly. (CBErrorDomain 6)
+17:48:02 ok   break 32 of 200: Restart, 4.5 s
+17:48:04 ok   a request without a proof: refused with NotProved
+17:48:04   device | CameBack(Owner)
+17:48:04   device | the light is at 33%
+17:48:04   device | the connection has ended: Disconnected(Reason(19))
+17:48:04   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:48:04   device | the light is off, because the lease has ended: Connection
+17:48:05 ok   break 33 of 200: Command, 2.8 s
+17:48:06 ok   a request without a proof: refused with NotProved
+17:48:06   device | CameBack(Owner)
+17:48:07   device | the light is at 34%
+17:48:07   device | the light is at 35%
+17:48:07   device | the connection has ended: Broken
+17:48:07   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:48:07   device | the light is off, because the lease has ended: Connection
+17:48:07      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:48:08 ok   break 34 of 200: Replay, 2.4 s
+17:48:09 ok   a request without a proof: refused with NotProved
+17:48:09   device | CameBack(Owner)
+17:48:09   device | the light is at 35%
+17:48:09   device | the connection has ended: Disconnected(Reason(19))
+17:48:09   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:48:09   device | the light is off, because the lease has ended: Connection
+17:48:10 ok   break 35 of 200: Sync, 2.2 s
+17:48:11 ok   a request without a proof: refused with NotProved
+17:48:11   device | CameBack(Owner)
+17:48:11   device | the light is at 36%
+17:48:11   device | the light is at 37%
+17:48:11   device | the connection has ended: Broken
+17:48:11   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:48:11   device | the light is off, because the lease has ended: Connection
+17:48:11      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:48:13 ok   break 36 of 200: Replay, 2.9 s
+17:48:14 ok   a request without a proof: refused with NotProved
+17:48:14   device | CameBack(Owner)
+17:48:14   device | the connection has ended: Disconnected(Reason(19))
+17:48:14   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:48:16   device | the connection has ended: Disconnected(Reason(19))
+17:48:16   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:48:17 ok   break 37 of 200: Proof, 4.4 s
+17:48:18 ok   a request without a proof: refused with NotProved
+17:48:18   device | CameBack(Owner)
+17:48:19   device | the connection has ended: Disconnected(Reason(19))
+17:48:19   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:48:19 ok   break 38 of 200: Quiet, 2.0 s
+17:48:20 ok   a request without a proof: refused with NotProved
+17:48:20   device | CameBack(Owner)
+17:48:21   device | the light is at 39%
+17:48:21   device | the connection has ended: Disconnected(Reason(19))
+17:48:21   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:48:21   device | the light is off, because the lease has ended: Connection
+17:48:21 ok   break 39 of 200: Command, 2.2 s
+17:48:22 ok   a request without a proof: refused with NotProved
+17:48:23   device | CameBack(Owner)
+17:48:23   device | the light is at 40%
+17:48:25      bridge: The connection has timed out unexpectedly. (CBErrorDomain 6)
+17:48:26 ok   break 40 of 200: Restart, 4.7 s
+17:48:28   device | CameBack(Owner)
+17:48:28 ok   a request without a proof: refused with NotProved
+17:48:28   device | the light is at 41%
+17:48:28   device | the connection has ended: Disconnected(Reason(19))
+17:48:28   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:48:28   device | the light is off, because the lease has ended: Connection
+17:48:29 ok   break 41 of 200: Command, 3.2 s
+17:48:30 ok   a request without a proof: refused with NotProved
+17:48:30   device | CameBack(Owner)
+17:48:31   device | the light is at 42%
+17:48:31   device | the light is at 43%
+17:48:31   device | the connection has ended: Broken
+17:48:31   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:48:31   device | the light is off, because the lease has ended: Connection
+17:48:31      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:48:32 ok   break 42 of 200: Replay, 2.2 s
+17:48:33 ok   a request without a proof: refused with NotProved
+17:48:33   device | CameBack(Owner)
+17:48:33   device | the light is at 43%
+17:48:33   device | the connection has ended: Disconnected(Reason(19))
+17:48:33   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:48:33   device | the light is off, because the lease has ended: Connection
+17:48:34 ok   break 43 of 200: Sync, 2.3 s
+17:48:36 ok   a request without a proof: refused with NotProved
+17:48:36   device | CameBack(Owner)
+17:48:36   device | the light is at 44%
+17:48:36   device | the light is at 45%
+17:48:36   device | the connection has ended: Broken
+17:48:36   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:48:36   device | the light is off, because the lease has ended: Connection
+17:48:36      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:48:37 ok   break 44 of 200: Replay, 3.2 s
+17:48:38 ok   a request without a proof: refused with NotProved
+17:48:38   device | CameBack(Owner)
+17:48:39   device | the connection has ended: Disconnected(Reason(19))
+17:48:39   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:48:41   device | the connection has ended: Disconnected(Reason(19))
+17:48:41   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:48:41 ok   break 45 of 200: Proof, 4.1 s
+17:48:42 ok   a request without a proof: refused with NotProved
+17:48:42   device | CameBack(Owner)
+17:48:43   device | the connection has ended: Disconnected(Reason(19))
+17:48:43   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:48:44 ok   break 46 of 200: Quiet, 2.5 s
+17:48:45 ok   a request without a proof: refused with NotProved
+17:48:45   device | CameBack(Owner)
+17:48:45   device | the light is at 47%
+17:48:45   device | the connection has ended: Disconnected(Reason(19))
+17:48:45   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:48:45   device | the light is off, because the lease has ended: Connection
+17:48:46 ok   break 47 of 200: Command, 2.2 s
+17:48:47 ok   a request without a proof: refused with NotProved
+17:48:47   device | CameBack(Owner)
+17:48:47   device | the light is at 48%
+17:48:50      bridge: The connection has timed out unexpectedly. (CBErrorDomain 6)
+17:48:50 ok   break 48 of 200: Restart, 4.5 s
+17:48:51 ok   a request without a proof: refused with NotProved
+17:48:51   device | CameBack(Owner)
+17:48:52   device | the light is at 49%
+17:48:52   device | the connection has ended: Disconnected(Reason(19))
+17:48:52   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:48:52   device | the light is off, because the lease has ended: Connection
+17:48:53 ok   break 49 of 200: Command, 2.5 s
+17:48:55 ok   a request without a proof: refused with NotProved
+17:48:55   device | CameBack(Owner)
+17:48:55   device | the light is at 50%
+17:48:55   device | the light is at 51%
+17:48:55   device | the connection has ended: Broken
+17:48:55   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:48:55   device | the light is off, because the lease has ended: Connection
+17:48:55      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:48:56 ok   break 50 of 200: Replay, 2.9 s
+17:48:57 ok   a request without a proof: refused with NotProved
+17:48:57   device | CameBack(Owner)
+17:48:57   device | the light is at 51%
+17:48:57   device | the connection has ended: Disconnected(Reason(19))
+17:48:57   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:48:57   device | the light is off, because the lease has ended: Connection
+17:48:58 ok   break 51 of 200: Sync, 2.1 s
+17:48:59 ok   a request without a proof: refused with NotProved
+17:48:59   device | CameBack(Owner)
+17:49:00   device | the light is at 52%
+17:49:00   device | the light is at 53%
+17:49:00   device | the connection has ended: Broken
+17:49:00   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:49:00   device | the light is off, because the lease has ended: Connection
+17:49:00      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:49:00 ok   break 52 of 200: Replay, 2.5 s
+17:49:02 ok   a request without a proof: refused with NotProved
+17:49:02   device | CameBack(Owner)
+17:49:02   device | the connection has ended: Disconnected(Reason(19))
+17:49:02   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:49:04   device | the connection has ended: Disconnected(Reason(19))
+17:49:04   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:49:05 ok   break 53 of 200: Proof, 4.4 s
+17:49:06 ok   a request without a proof: refused with NotProved
+17:49:06   device | CameBack(Owner)
+17:49:06   device | the connection has ended: Disconnected(Reason(19))
+17:49:06   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:49:07 ok   break 54 of 200: Quiet, 2.2 s
+17:49:08 ok   a request without a proof: refused with NotProved
+17:49:08   device | CameBack(Owner)
+17:49:08   device | the light is at 55%
+17:49:09   device | the connection has ended: Disconnected(Reason(19))
+17:49:09   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:49:09   device | the light is off, because the lease has ended: Connection
+17:49:09 ok   break 55 of 200: Command, 2.2 s
+17:49:10 ok   a request without a proof: refused with NotProved
+17:49:11   device | CameBack(Owner)
+17:49:11   device | the light is at 56%
+17:49:13      bridge: The connection has timed out unexpectedly. (CBErrorDomain 6)
+17:49:14 ok   break 56 of 200: Restart, 5.0 s
+17:49:15 ok   a request without a proof: refused with NotProved
+17:49:15   device | CameBack(Owner)
+17:49:16   device | the light is at 57%
+17:49:16   device | the connection has ended: Disconnected(Reason(19))
+17:49:16   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:49:16   device | the light is off, because the lease has ended: Connection
+17:49:17 ok   break 57 of 200: Command, 2.3 s
+17:49:18 ok   a request without a proof: refused with NotProved
+17:49:18   device | CameBack(Owner)
+17:49:19   device | the light is at 58%
+17:49:19   device | the light is at 59%
+17:49:19   device | the connection has ended: Broken
+17:49:19   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:49:19   device | the light is off, because the lease has ended: Connection
+17:49:19      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:49:20 ok   break 58 of 200: Replay, 3.2 s
+17:49:21 ok   a request without a proof: refused with NotProved
+17:49:21   device | CameBack(Owner)
+17:49:21   device | the light is at 59%
+17:49:21   device | the connection has ended: Disconnected(Reason(19))
+17:49:21   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:49:21   device | the light is off, because the lease has ended: Connection
+17:49:23 ok   break 59 of 200: Sync, 3.0 s
+17:49:24 ok   a request without a proof: refused with NotProved
+17:49:24   device | CameBack(Owner)
+17:49:24   device | the light is at 60%
+17:49:24   device | the light is at 61%
+17:49:24   device | the connection has ended: Broken
+17:49:24   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:49:24   device | the light is off, because the lease has ended: Connection
+17:49:24      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:49:25 ok   break 60 of 200: Replay, 2.2 s
+17:49:26 ok   a request without a proof: refused with NotProved
+17:49:26   device | CameBack(Owner)
+17:49:26   device | the connection has ended: Disconnected(Reason(19))
+17:49:26   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:49:28   device | the connection has ended: Disconnected(Reason(19))
+17:49:28   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:49:29 ok   break 61 of 200: Proof, 4.4 s
+17:49:30 ok   a request without a proof: refused with NotProved
+17:49:31   device | CameBack(Owner)
+17:49:31   device | the connection has ended: Disconnected(Reason(19))
+17:49:31   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:49:31 ok   break 62 of 200: Quiet, 2.1 s
+17:49:33 ok   a request without a proof: refused with NotProved
+17:49:33   device | CameBack(Owner)
+17:49:33   device | the light is at 63%
+17:49:33   device | the connection has ended: Disconnected(Reason(19))
+17:49:33   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:49:33   device | the light is off, because the lease has ended: Connection
+17:49:34 ok   break 63 of 200: Command, 2.3 s
+17:49:35 ok   a request without a proof: refused with NotProved
+17:49:35   device | CameBack(Owner)
+17:49:35   device | the light is at 64%
+17:49:37      bridge: The connection has timed out unexpectedly. (CBErrorDomain 6)
+17:49:38 ok   break 64 of 200: Restart, 4.4 s
+17:49:39 ok   a request without a proof: refused with NotProved
+17:49:40   device | CameBack(Owner)
+17:49:40   device | the light is at 65%
+17:49:40   device | the connection has ended: Disconnected(Reason(19))
+17:49:40   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:49:40   device | the light is off, because the lease has ended: Connection
+17:49:41 ok   break 65 of 200: Command, 3.1 s
+17:49:42 ok   a request without a proof: refused with NotProved
+17:49:42   device | CameBack(Owner)
+17:49:43   device | the light is at 66%
+17:49:43   device | the light is at 67%
+17:49:43   device | the connection has ended: Broken
+17:49:43   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:49:43   device | the light is off, because the lease has ended: Connection
+17:49:43      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:49:44 ok   break 66 of 200: Replay, 2.5 s
+17:49:45 ok   a request without a proof: refused with NotProved
+17:49:45   device | CameBack(Owner)
+17:49:45   device | the light is at 67%
+17:49:45   device | the connection has ended: Disconnected(Reason(19))
+17:49:45   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:49:45   device | the light is off, because the lease has ended: Connection
+17:49:46 ok   break 67 of 200: Sync, 2.3 s
+17:49:47 ok   a request without a proof: refused with NotProved
+17:49:47   device | CameBack(Owner)
+17:49:47   device | the light is at 68%
+17:49:48   device | the light is at 69%
+17:49:48   device | the connection has ended: Broken
+17:49:48   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:49:48   device | the light is off, because the lease has ended: Connection
+17:49:48      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:49:48 ok   break 68 of 200: Replay, 2.4 s
+17:49:50 ok   a request without a proof: refused with NotProved
+17:49:50   device | CameBack(Owner)
+17:49:50   device | the connection has ended: Disconnected(Reason(19))
+17:49:50   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:49:52   device | the connection has ended: Disconnected(Reason(19))
+17:49:52   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:49:53 ok   break 69 of 200: Proof, 4.6 s
+17:49:54 ok   a request without a proof: refused with NotProved
+17:49:54   device | CameBack(Owner)
+17:49:54   device | the connection has ended: Disconnected(Reason(19))
+17:49:54   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:49:55 ok   break 70 of 200: Quiet, 2.2 s
+17:49:57 ok   a request without a proof: refused with NotProved
+17:49:57   device | CameBack(Owner)
+17:49:57   device | the light is at 71%
+17:49:57   device | the connection has ended: Disconnected(Reason(19))
+17:49:57   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:49:57   device | the light is off, because the lease has ended: Connection
+17:49:58 ok   break 71 of 200: Command, 2.4 s
+17:49:59 ok   a request without a proof: refused with NotProved
+17:49:59   device | CameBack(Owner)
+17:49:59   device | the light is at 72%
+17:50:01      bridge: The connection has timed out unexpectedly. (CBErrorDomain 6)
+17:50:02 ok   break 72 of 200: Restart, 4.8 s
+17:50:04 ok   a request without a proof: refused with NotProved
+17:50:04   device | CameBack(Owner)
+17:50:04   device | the light is at 73%
+17:50:04   device | the connection has ended: Disconnected(Reason(19))
+17:50:04   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:50:04   device | the light is off, because the lease has ended: Connection
+17:50:08 ok   break 73 of 200: Command, 5.9 s
+17:50:10 ok   a request without a proof: refused with NotProved
+17:50:10   device | CameBack(Owner)
+17:50:10   device | the light is at 74%
+17:50:10   device | the light is at 75%
+17:50:10   device | the connection has ended: Broken
+17:50:10   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:50:10   device | the light is off, because the lease has ended: Connection
+17:50:11      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:50:12 ok   break 74 of 200: Replay, 4.0 s
+17:50:14 ok   a request without a proof: refused with NotProved
+17:50:14   device | CameBack(Owner)
+17:50:14   device | the light is at 75%
+17:50:14   device | the connection has ended: Disconnected(Reason(19))
+17:50:14   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:50:14   device | the light is off, because the lease has ended: Connection
+17:50:16 ok   break 75 of 200: Sync, 3.4 s
+17:50:17 ok   a request without a proof: refused with NotProved
+17:50:17   device | CameBack(Owner)
+17:50:17   device | the light is at 76%
+17:50:17   device | the light is at 77%
+17:50:18   device | the connection has ended: Broken
+17:50:18   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:50:18   device | the light is off, because the lease has ended: Connection
+17:50:18      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:50:19 ok   break 76 of 200: Replay, 3.1 s
+17:50:20 ok   a request without a proof: refused with NotProved
+17:50:20   device | CameBack(Owner)
+17:50:20   device | the connection has ended: Disconnected(Reason(19))
+17:50:20   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:50:22   device | the connection has ended: Disconnected(Reason(19))
+17:50:22   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:50:23 ok   break 77 of 200: Proof, 4.2 s
+17:50:24 ok   a request without a proof: refused with NotProved
+17:50:24   device | CameBack(Owner)
+17:50:24   device | the connection has ended: Disconnected(Reason(19))
+17:50:24   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:50:25 ok   break 78 of 200: Quiet, 2.0 s
+17:50:26 ok   a request without a proof: refused with NotProved
+17:50:26   device | CameBack(Owner)
+17:50:26   device | the light is at 79%
+17:50:26   device | the connection has ended: Disconnected(Reason(19))
+17:50:26   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:50:26   device | the light is off, because the lease has ended: Connection
+17:50:27 ok   break 79 of 200: Command, 2.2 s
+17:50:28 ok   a request without a proof: refused with NotProved
+17:50:28   device | CameBack(Owner)
+17:50:28   device | the light is at 80%
+17:50:31      bridge: The connection has timed out unexpectedly. (CBErrorDomain 6)
+17:50:31 ok   break 80 of 200: Restart, 4.1 s
+17:50:32 ok   a request without a proof: refused with NotProved
+17:50:32   device | CameBack(Owner)
+17:50:33   device | the light is at 81%
+17:50:33   device | the connection has ended: Disconnected(Reason(19))
+17:50:33   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:50:33   device | the light is off, because the lease has ended: Connection
+17:50:33 ok   break 81 of 200: Command, 2.2 s
+17:50:35 ok   a request without a proof: refused with NotProved
+17:50:35   device | CameBack(Owner)
+17:50:35   device | the light is at 82%
+17:50:35   device | the light is at 83%
+17:50:35   device | the connection has ended: Broken
+17:50:35   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:50:35   device | the light is off, because the lease has ended: Connection
+17:50:35      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:50:36 ok   break 82 of 200: Replay, 2.5 s
+17:50:37 ok   a request without a proof: refused with NotProved
+17:50:37   device | CameBack(Owner)
+17:50:37   device | the light is at 83%
+17:50:37   device | the connection has ended: Disconnected(Reason(19))
+17:50:38   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:50:38   device | the light is off, because the lease has ended: Connection
+17:50:38 ok   break 83 of 200: Sync, 2.1 s
+17:50:39 ok   a request without a proof: refused with NotProved
+17:50:39   device | CameBack(Owner)
+17:50:40   device | the light is at 84%
+17:50:40   device | the light is at 85%
+17:50:40   device | the connection has ended: Broken
+17:50:40   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:50:40   device | the light is off, because the lease has ended: Connection
+17:50:40      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:50:40 ok   break 84 of 200: Replay, 2.4 s
+17:50:42 ok   a request without a proof: refused with NotProved
+17:50:42   device | CameBack(Owner)
+17:50:42   device | the connection has ended: Disconnected(Reason(19))
+17:50:42   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:50:44   device | the connection has ended: Disconnected(Reason(19))
+17:50:44   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:50:44 ok   break 85 of 200: Proof, 3.7 s
+17:50:45   device | CameBack(Owner)
+17:50:45 ok   a request without a proof: refused with NotProved
+17:50:45   device | the connection has ended: Disconnected(Reason(19))
+17:50:45   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:50:47 ok   break 86 of 200: Quiet, 2.4 s
+17:50:48 ok   a request without a proof: refused with NotProved
+17:50:48   device | CameBack(Owner)
+17:50:48   device | the light is at 87%
+17:50:48   device | the connection has ended: Disconnected(Reason(19))
+17:50:48   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:50:48   device | the light is off, because the lease has ended: Connection
+17:50:49 ok   break 87 of 200: Command, 2.2 s
+17:50:50 ok   a request without a proof: refused with NotProved
+17:50:50   device | CameBack(Owner)
+17:50:50   device | the light is at 88%
+17:50:52      bridge: The connection has timed out unexpectedly. (CBErrorDomain 6)
+17:50:53 ok   break 88 of 200: Restart, 4.3 s
+17:50:54 ok   a request without a proof: refused with NotProved
+17:50:54   device | CameBack(Owner)
+17:50:54   device | the light is at 89%
+17:50:55   device | the connection has ended: Disconnected(Reason(19))
+17:50:55   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:50:55   device | the light is off, because the lease has ended: Connection
+17:50:55 ok   break 89 of 200: Command, 2.0 s
+17:50:56 ok   a request without a proof: refused with NotProved
+17:50:57   device | CameBack(Owner)
+17:50:57   device | the light is at 90%
+17:50:57   device | the light is at 91%
+17:50:57   device | the connection has ended: Broken
+17:50:57   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:50:57   device | the light is off, because the lease has ended: Connection
+17:50:57      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:50:58 ok   break 90 of 200: Replay, 2.4 s
+17:50:59 ok   a request without a proof: refused with NotProved
+17:50:59   device | CameBack(Owner)
+17:50:59   device | the light is at 91%
+17:50:59   device | the connection has ended: Disconnected(Reason(19))
+17:50:59   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:50:59   device | the light is off, because the lease has ended: Connection
+17:51:00 ok   break 91 of 200: Sync, 2.2 s
+17:51:01 ok   a request without a proof: refused with NotProved
+17:51:01   device | CameBack(Owner)
+17:51:01   device | the light is at 92%
+17:51:01   device | the light is at 93%
+17:51:01   device | the connection has ended: Broken
+17:51:01   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:51:01   device | the light is off, because the lease has ended: Connection
+17:51:01      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:51:02 ok   break 92 of 200: Replay, 2.4 s
+17:51:03 ok   a request without a proof: refused with NotProved
+17:51:03   device | CameBack(Owner)
+17:51:04   device | the connection has ended: Disconnected(Reason(19))
+17:51:04   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:51:06   device | the connection has ended: Disconnected(Reason(19))
+17:51:06   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:51:06 ok   break 93 of 200: Proof, 4.1 s
+17:51:07 ok   a request without a proof: refused with NotProved
+17:51:07   device | CameBack(Owner)
+17:51:08   device | the connection has ended: Disconnected(Reason(19))
+17:51:08   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:51:08 ok   break 94 of 200: Quiet, 2.2 s
+17:51:09 ok   a request without a proof: refused with NotProved
+17:51:09   device | CameBack(Owner)
+17:51:10   device | the light is at 95%
+17:51:10   device | the connection has ended: Disconnected(Reason(19))
+17:51:10   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:51:10   device | the light is off, because the lease has ended: Connection
+17:51:11 ok   break 95 of 200: Command, 2.1 s
+17:51:12 ok   a request without a proof: refused with NotProved
+17:51:12   device | CameBack(Owner)
+17:51:12   device | the light is at 96%
+17:51:15      bridge: The connection has timed out unexpectedly. (CBErrorDomain 6)
+17:51:16 ok   break 96 of 200: Restart, 5.1 s
+17:51:17 ok   a request without a proof: refused with NotProved
+17:51:17   device | CameBack(Owner)
+17:51:17   device | the light is at 97%
+17:51:17   device | the connection has ended: Disconnected(Reason(19))
+17:51:17   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:51:17   device | the light is off, because the lease has ended: Connection
+17:51:18 ok   break 97 of 200: Command, 2.4 s
+17:51:19 ok   a request without a proof: refused with NotProved
+17:51:19   device | CameBack(Owner)
+17:51:19   device | the light is at 98%
+17:51:19   device | the light is at 99%
+17:51:19   device | the connection has ended: Broken
+17:51:20   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:51:20   device | the light is off, because the lease has ended: Connection
+17:51:20      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:51:20 ok   break 98 of 200: Replay, 2.3 s
+17:51:21 ok   a request without a proof: refused with NotProved
+17:51:21   device | CameBack(Owner)
+17:51:22   device | the light is at 99%
+17:51:22   device | the connection has ended: Disconnected(Reason(19))
+17:51:22   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:51:22   device | the light is off, because the lease has ended: Connection
+17:51:22 ok   break 99 of 200: Sync, 2.1 s
+17:51:24 ok   a request without a proof: refused with NotProved
+17:51:24   device | CameBack(Owner)
+17:51:24   device | the light is at 1%
+17:51:24   device | the light is at 2%
+17:51:24   device | the connection has ended: Broken
+17:51:24   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:51:24   device | the light is off, because the lease has ended: Connection
+17:51:25      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:51:25 ok   break 100 of 200: Replay, 2.8 s
+17:51:26 ok   a request without a proof: refused with NotProved
+17:51:27   device | CameBack(Owner)
+17:51:27   device | the connection has ended: Disconnected(Reason(19))
+17:51:27   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:51:29   device | the connection has ended: Disconnected(Reason(19))
+17:51:29   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:51:30 ok   break 101 of 200: Proof, 4.4 s
+17:51:31 ok   a request without a proof: refused with NotProved
+17:51:31   device | CameBack(Owner)
+17:51:31   device | the connection has ended: Disconnected(Reason(19))
+17:51:31   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:51:32 ok   break 102 of 200: Quiet, 2.2 s
+17:51:33 ok   a request without a proof: refused with NotProved
+17:51:33   device | CameBack(Owner)
+17:51:33   device | the light is at 4%
+17:51:33   device | the connection has ended: Disconnected(Reason(19))
+17:51:33   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:51:33   device | the light is off, because the lease has ended: Connection
+17:51:34 ok   break 103 of 200: Command, 2.2 s
+17:51:35 ok   a request without a proof: refused with NotProved
+17:51:35   device | CameBack(Owner)
+17:51:35   device | the light is at 5%
+17:51:38      bridge: The connection has timed out unexpectedly. (CBErrorDomain 6)
+17:51:38 ok   break 104 of 200: Restart, 4.4 s
+17:51:39 ok   a request without a proof: refused with NotProved
+17:51:40   device | CameBack(Owner)
+17:51:40   device | the light is at 6%
+17:51:40   device | the connection has ended: Disconnected(Reason(19))
+17:51:40   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:51:40   device | the light is off, because the lease has ended: Connection
+17:51:41 ok   break 105 of 200: Command, 2.2 s
+17:51:42   device | CameBack(Owner)
+17:51:42 ok   a request without a proof: refused with NotProved
+17:51:42   device | the light is at 7%
+17:51:42   device | the light is at 8%
+17:51:42   device | the connection has ended: Broken
+17:51:42   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:51:42   device | the light is off, because the lease has ended: Connection
+17:51:42      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:51:43 ok   break 106 of 200: Replay, 2.0 s
+17:51:44 ok   a request without a proof: refused with NotProved
+17:51:44   device | CameBack(Owner)
+17:51:44   device | the light is at 8%
+17:51:44   device | the connection has ended: Disconnected(Reason(19))
+17:51:44   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:51:44   device | the light is off, because the lease has ended: Connection
+17:51:45 ok   break 107 of 200: Sync, 2.3 s
+17:51:46 ok   a request without a proof: refused with NotProved
+17:51:46   device | CameBack(Owner)
+17:51:46   device | the light is at 9%
+17:51:46   device | the light is at 10%
+17:51:46   device | the connection has ended: Broken
+17:51:47   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:51:47   device | the light is off, because the lease has ended: Connection
+17:51:47      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:51:47 ok   break 108 of 200: Replay, 2.2 s
+17:51:48 ok   a request without a proof: refused with NotProved
+17:51:48   device | CameBack(Owner)
+17:51:48   device | the connection has ended: Disconnected(Reason(19))
+17:51:48   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:51:51   device | the connection has ended: Disconnected(Reason(19))
+17:51:51   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:51:52 ok   break 109 of 200: Proof, 4.7 s
+17:51:53 ok   a request without a proof: refused with NotProved
+17:51:53   device | CameBack(Owner)
+17:51:53   device | the connection has ended: Disconnected(Reason(19))
+17:51:53   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:51:54 ok   break 110 of 200: Quiet, 2.5 s
+17:51:55 ok   a request without a proof: refused with NotProved
+17:51:55   device | CameBack(Owner)
+17:51:56   device | the light is at 12%
+17:51:56   device | the connection has ended: Disconnected(Reason(19))
+17:51:56   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:51:56   device | the light is off, because the lease has ended: Connection
+17:51:57 ok   break 111 of 200: Command, 2.2 s
+17:51:58 ok   a request without a proof: refused with NotProved
+17:51:58   device | CameBack(Owner)
+17:51:58   device | the light is at 13%
+17:52:00      bridge: The connection has timed out unexpectedly. (CBErrorDomain 6)
+17:52:01 ok   break 112 of 200: Restart, 4.4 s
+17:52:02 ok   a request without a proof: refused with NotProved
+17:52:02   device | CameBack(Owner)
+17:52:03   device | the light is at 14%
+17:52:03   device | the connection has ended: Disconnected(Reason(19))
+17:52:03   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:52:03   device | the light is off, because the lease has ended: Connection
+17:52:03 ok   break 113 of 200: Command, 2.2 s
+17:52:04 ok   a request without a proof: refused with NotProved
+17:52:04   device | CameBack(Owner)
+17:52:04   device | the light is at 15%
+17:52:05   device | the light is at 16%
+17:52:05   device | the connection has ended: Broken
+17:52:05   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:52:05   device | the light is off, because the lease has ended: Connection
+17:52:05      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:52:06 ok   break 114 of 200: Replay, 2.4 s
+17:52:07 ok   a request without a proof: refused with NotProved
+17:52:07   device | CameBack(Owner)
+17:52:07   device | the light is at 16%
+17:52:07   device | the connection has ended: Disconnected(Reason(19))
+17:52:07   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:52:07   device | the light is off, because the lease has ended: Connection
+17:52:09 ok   break 115 of 200: Sync, 3.0 s
+17:52:10 ok   a request without a proof: refused with NotProved
+17:52:10   device | CameBack(Owner)
+17:52:10   device | the light is at 17%
+17:52:10   device | the light is at 18%
+17:52:10   device | the connection has ended: Broken
+17:52:10   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:52:10   device | the light is off, because the lease has ended: Connection
+17:52:10      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:52:11 ok   break 116 of 200: Replay, 2.4 s
+17:52:12   device | CameBack(Owner)
+17:52:12 ok   a request without a proof: refused with NotProved
+17:52:13   device | the connection has ended: Disconnected(Reason(19))
+17:52:13   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:52:15   device | the connection has ended: Disconnected(Reason(19))
+17:52:15   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:52:16 ok   break 117 of 200: Proof, 5.0 s
+17:52:17 ok   a request without a proof: refused with NotProved
+17:52:17   device | CameBack(Owner)
+17:52:17   device | the connection has ended: Disconnected(Reason(19))
+17:52:17   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:52:18 ok   break 118 of 200: Quiet, 2.1 s
+17:52:19 ok   a request without a proof: refused with NotProved
+17:52:19   device | CameBack(Owner)
+17:52:19   device | the light is at 20%
+17:52:19   device | the connection has ended: Disconnected(Reason(19))
+17:52:20   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:52:20   device | the light is off, because the lease has ended: Connection
+17:52:20 ok   break 119 of 200: Command, 2.2 s
+17:52:21 ok   a request without a proof: refused with NotProved
+17:52:22   device | CameBack(Owner)
+17:52:22   device | the light is at 21%
+17:52:24      bridge: The connection has timed out unexpectedly. (CBErrorDomain 6)
+17:52:25 ok   break 120 of 200: Restart, 4.6 s
+17:52:26 ok   a request without a proof: refused with NotProved
+17:52:26   device | CameBack(Owner)
+17:52:26   device | the light is at 22%
+17:52:26   device | the connection has ended: Disconnected(Reason(19))
+17:52:26   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:52:26   device | the light is off, because the lease has ended: Connection
+17:52:27 ok   break 121 of 200: Command, 2.2 s
+17:52:28 ok   a request without a proof: refused with NotProved
+17:52:29   device | CameBack(Owner)
+17:52:29   device | the light is at 23%
+17:52:29   device | the light is at 24%
+17:52:29   device | the connection has ended: Broken
+17:52:29   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:52:29   device | the light is off, because the lease has ended: Connection
+17:52:29      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:52:30 ok   break 122 of 200: Replay, 2.6 s
+17:52:31 ok   a request without a proof: refused with NotProved
+17:52:31   device | CameBack(Owner)
+17:52:31   device | the light is at 24%
+17:52:31   device | the connection has ended: Disconnected(Reason(19))
+17:52:31   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:52:31   device | the light is off, because the lease has ended: Connection
+17:52:32 ok   break 123 of 200: Sync, 2.3 s
+17:52:33 ok   a request without a proof: refused with NotProved
+17:52:33   device | CameBack(Owner)
+17:52:33   device | the light is at 25%
+17:52:33   device | the light is at 26%
+17:52:34   device | the connection has ended: Broken
+17:52:34   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:52:34   device | the light is off, because the lease has ended: Connection
+17:52:34      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:52:34 ok   break 124 of 200: Replay, 2.5 s
+17:52:36 ok   a request without a proof: refused with NotProved
+17:52:36   device | CameBack(Owner)
+17:52:36   device | the connection has ended: Disconnected(Reason(19))
+17:52:36   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:52:38   device | the connection has ended: Disconnected(Reason(19))
+17:52:38   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:52:39 ok   break 125 of 200: Proof, 4.3 s
+17:52:40 ok   a request without a proof: refused with NotProved
+17:52:40   device | CameBack(Owner)
+17:52:40   device | the connection has ended: Disconnected(Reason(19))
+17:52:40   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:52:41 ok   break 126 of 200: Quiet, 2.0 s
+17:52:42 ok   a request without a proof: refused with NotProved
+17:52:42   device | CameBack(Owner)
+17:52:42   device | the light is at 28%
+17:52:42   device | the connection has ended: Disconnected(Reason(19))
+17:52:42   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:52:42   device | the light is off, because the lease has ended: Connection
+17:52:43 ok   break 127 of 200: Command, 2.1 s
+17:52:44 ok   a request without a proof: refused with NotProved
+17:52:44   device | CameBack(Owner)
+17:52:44   device | the light is at 29%
+17:52:47      bridge: The connection has timed out unexpectedly. (CBErrorDomain 6)
+17:52:47 ok   break 128 of 200: Restart, 4.3 s
+17:52:48 ok   a request without a proof: refused with NotProved
+17:52:49   device | CameBack(Owner)
+17:52:49   device | the light is at 30%
+17:52:49   device | the connection has ended: Disconnected(Reason(19))
+17:52:49   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:52:49   device | the light is off, because the lease has ended: Connection
+17:52:50 ok   break 129 of 200: Command, 2.4 s
+17:52:51 ok   a request without a proof: refused with NotProved
+17:52:51   device | CameBack(Owner)
+17:52:51   device | the light is at 31%
+17:52:51   device | the light is at 32%
+17:52:51   device | the connection has ended: Broken
+17:52:51   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:52:51   device | the light is off, because the lease has ended: Connection
+17:52:51      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:52:53 ok   break 130 of 200: Replay, 3.1 s
+17:52:54 ok   a request without a proof: refused with NotProved
+17:52:54   device | CameBack(Owner)
+17:52:54   device | the light is at 32%
+17:52:54   device | the connection has ended: Disconnected(Reason(19))
+17:52:54   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:52:54   device | the light is off, because the lease has ended: Connection
+17:52:55 ok   break 131 of 200: Sync, 2.3 s
+17:52:56 ok   a request without a proof: refused with NotProved
+17:52:56   device | CameBack(Owner)
+17:52:57   device | the light is at 33%
+17:52:57   device | the light is at 34%
+17:52:57   device | the connection has ended: Broken
+17:52:57   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:52:57   device | the light is off, because the lease has ended: Connection
+17:52:57      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:52:58 ok   break 132 of 200: Replay, 2.7 s
+17:52:59 ok   a request without a proof: refused with NotProved
+17:52:59   device | CameBack(Owner)
+17:52:59   device | the connection has ended: Disconnected(Reason(19))
+17:52:59   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:53:01   device | the connection has ended: Disconnected(Reason(19))
+17:53:01   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:53:02 ok   break 133 of 200: Proof, 4.7 s
+17:53:03 ok   a request without a proof: refused with NotProved
+17:53:03   device | CameBack(Owner)
+17:53:03   device | the connection has ended: Disconnected(Reason(19))
+17:53:03   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:53:04 ok   break 134 of 200: Quiet, 1.8 s
+17:53:05 ok   a request without a proof: refused with NotProved
+17:53:06   device | CameBack(Owner)
+17:53:06   device | the light is at 36%
+17:53:06   device | the connection has ended: Disconnected(Reason(19))
+17:53:06   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:53:06   device | the light is off, because the lease has ended: Connection
+17:53:07 ok   break 135 of 200: Command, 2.6 s
+17:53:08 ok   a request without a proof: refused with NotProved
+17:53:08   device | CameBack(Owner)
+17:53:08   device | the light is at 37%
+17:53:11      bridge: The connection has timed out unexpectedly. (CBErrorDomain 6)
+17:53:12 ok   break 136 of 200: Restart, 4.9 s
+17:53:13 ok   a request without a proof: refused with NotProved
+17:53:13   device | CameBack(Owner)
+17:53:13   device | the light is at 38%
+17:53:13   device | the connection has ended: Disconnected(Reason(19))
+17:53:13   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:53:13   device | the light is off, because the lease has ended: Connection
+17:53:14 ok   break 137 of 200: Command, 2.5 s
+17:53:15 ok   a request without a proof: refused with NotProved
+17:53:16   device | CameBack(Owner)
+17:53:16   device | the light is at 39%
+17:53:16   device | the light is at 40%
+17:53:16   device | the connection has ended: Broken
+17:53:16   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:53:16   device | the light is off, because the lease has ended: Connection
+17:53:16      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:53:17 ok   break 138 of 200: Replay, 2.9 s
+17:53:18 ok   a request without a proof: refused with NotProved
+17:53:18   device | CameBack(Owner)
+17:53:18   device | the light is at 40%
+17:53:18   device | the connection has ended: Disconnected(Reason(19))
+17:53:18   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:53:18   device | the light is off, because the lease has ended: Connection
+17:53:19 ok   break 139 of 200: Sync, 2.3 s
+17:53:20 ok   a request without a proof: refused with NotProved
+17:53:21   device | CameBack(Owner)
+17:53:21   device | the light is at 41%
+17:53:21   device | the light is at 42%
+17:53:21   device | the connection has ended: Broken
+17:53:21   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:53:21   device | the light is off, because the lease has ended: Connection
+17:53:21      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:53:22 ok   break 140 of 200: Replay, 2.4 s
+17:53:23 ok   a request without a proof: refused with NotProved
+17:53:23   device | CameBack(Owner)
+17:53:23   device | the connection has ended: Disconnected(Reason(19))
+17:53:23   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:53:26   device | the connection has ended: Disconnected(Reason(19))
+17:53:26   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:53:27 ok   break 141 of 200: Proof, 5.1 s
+17:53:28 ok   a request without a proof: refused with NotProved
+17:53:28   device | CameBack(Owner)
+17:53:28   device | the connection has ended: Disconnected(Reason(19))
+17:53:28   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:53:29 ok   break 142 of 200: Quiet, 2.1 s
+17:53:30 ok   a request without a proof: refused with NotProved
+17:53:30   device | CameBack(Owner)
+17:53:30   device | the light is at 44%
+17:53:30   device | the connection has ended: Disconnected(Reason(19))
+17:53:30   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:53:30   device | the light is off, because the lease has ended: Connection
+17:53:31 ok   break 143 of 200: Command, 2.2 s
+17:53:32 ok   a request without a proof: refused with NotProved
+17:53:32   device | CameBack(Owner)
+17:53:32   device | the light is at 45%
+17:53:35      bridge: The connection has timed out unexpectedly. (CBErrorDomain 6)
+17:53:36 ok   break 144 of 200: Restart, 4.5 s
+17:53:37 ok   a request without a proof: refused with NotProved
+17:53:37   device | CameBack(Owner)
+17:53:37   device | the light is at 46%
+17:53:37   device | the connection has ended: Disconnected(Reason(19))
+17:53:37   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:53:37   device | the light is off, because the lease has ended: Connection
+17:53:38 ok   break 145 of 200: Command, 2.2 s
+17:53:39 ok   a request without a proof: refused with NotProved
+17:53:39   device | CameBack(Owner)
+17:53:39   device | the light is at 47%
+17:53:40   device | the light is at 48%
+17:53:40   device | the connection has ended: Broken
+17:53:40   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:53:40   device | the light is off, because the lease has ended: Connection
+17:53:40      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:53:40 ok   break 146 of 200: Replay, 2.5 s
+17:53:41 ok   a request without a proof: refused with NotProved
+17:53:41   device | CameBack(Owner)
+17:53:42   device | the light is at 48%
+17:53:42   device | the connection has ended: Disconnected(Reason(19))
+17:53:42   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:53:42   device | the light is off, because the lease has ended: Connection
+17:53:42 ok   break 147 of 200: Sync, 2.0 s
+17:53:44 ok   a request without a proof: refused with NotProved
+17:53:44   device | CameBack(Owner)
+17:53:44   device | the light is at 49%
+17:53:44   device | the light is at 50%
+17:53:44   device | the connection has ended: Broken
+17:53:44   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:53:44   device | the light is off, because the lease has ended: Connection
+17:53:44      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:53:45 ok   break 148 of 200: Replay, 2.5 s
+17:53:46 ok   a request without a proof: refused with NotProved
+17:53:46   device | CameBack(Owner)
+17:53:46   device | the connection has ended: Disconnected(Reason(19))
+17:53:46   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:53:48   device | the connection has ended: Disconnected(Reason(19))
+17:53:48   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:53:49 ok   break 149 of 200: Proof, 4.3 s
+17:53:50 ok   a request without a proof: refused with NotProved
+17:53:50   device | CameBack(Owner)
+17:53:50   device | the connection has ended: Disconnected(Reason(19))
+17:53:50   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:53:51 ok   break 150 of 200: Quiet, 2.2 s
+17:53:53   device | CameBack(Owner)
+17:53:53 ok   a request without a proof: refused with NotProved
+17:53:53   device | the light is at 52%
+17:53:53   device | the connection has ended: Disconnected(Reason(19))
+17:53:53   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:53:53   device | the light is off, because the lease has ended: Connection
+17:53:54 ok   break 151 of 200: Command, 3.0 s
+17:53:56 ok   a request without a proof: refused with NotProved
+17:53:56   device | CameBack(Owner)
+17:53:56   device | the light is at 53%
+17:53:58      bridge: The connection has timed out unexpectedly. (CBErrorDomain 6)
+17:53:59 ok   break 152 of 200: Restart, 4.5 s
+17:54:00 ok   a request without a proof: refused with NotProved
+17:54:00   device | CameBack(Owner)
+17:54:00   device | the light is at 54%
+17:54:01   device | the connection has ended: Disconnected(Reason(19))
+17:54:01   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:54:01   device | the light is off, because the lease has ended: Connection
+17:54:01 ok   break 153 of 200: Command, 2.4 s
+17:54:02 ok   a request without a proof: refused with NotProved
+17:54:02   device | CameBack(Owner)
+17:54:03   device | the light is at 55%
+17:54:03   device | the light is at 56%
+17:54:03   device | the connection has ended: Broken
+17:54:03   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:54:03   device | the light is off, because the lease has ended: Connection
+17:54:03      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:54:04 ok   break 154 of 200: Replay, 2.2 s
+17:54:05 ok   a request without a proof: refused with NotProved
+17:54:05   device | CameBack(Owner)
+17:54:05   device | the light is at 56%
+17:54:05   device | the connection has ended: Disconnected(Reason(19))
+17:54:05   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:54:05   device | the light is off, because the lease has ended: Connection
+17:54:06 ok   break 155 of 200: Sync, 2.7 s
+17:54:08 ok   a request without a proof: refused with NotProved
+17:54:08   device | CameBack(Owner)
+17:54:08   device | the light is at 57%
+17:54:09   device | the light is at 58%
+17:54:09   device | the connection has ended: Broken
+17:54:09   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:54:09   device | the light is off, because the lease has ended: Connection
+17:54:09      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:54:09 ok   break 156 of 200: Replay, 3.1 s
+17:54:10 ok   a request without a proof: refused with NotProved
+17:54:10   device | CameBack(Owner)
+17:54:11   device | the connection has ended: Disconnected(Reason(19))
+17:54:11   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:54:13   device | the connection has ended: Disconnected(Reason(19))
+17:54:13   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:54:14 ok   break 157 of 200: Proof, 4.3 s
+17:54:15 ok   a request without a proof: refused with NotProved
+17:54:15   device | CameBack(Owner)
+17:54:15   device | the connection has ended: Disconnected(Reason(19))
+17:54:15   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:54:16 ok   break 158 of 200: Quiet, 2.0 s
+17:54:17 ok   a request without a proof: refused with NotProved
+17:54:17   device | CameBack(Owner)
+17:54:17   device | the light is at 60%
+17:54:17   device | the connection has ended: Disconnected(Reason(19))
+17:54:17   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:54:17   device | the light is off, because the lease has ended: Connection
+17:54:18 ok   break 159 of 200: Command, 2.4 s
+17:54:19 ok   a request without a proof: refused with NotProved
+17:54:19   device | CameBack(Owner)
+17:54:19   device | the light is at 61%
+17:54:22      bridge: The connection has timed out unexpectedly. (CBErrorDomain 6)
+17:54:22 ok   break 160 of 200: Restart, 4.4 s
+17:54:24 ok   a request without a proof: refused with NotProved
+17:54:24   device | CameBack(Owner)
+17:54:24   device | the light is at 62%
+17:54:24   device | the connection has ended: Disconnected(Reason(19))
+17:54:24   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:54:24   device | the light is off, because the lease has ended: Connection
+17:54:25 ok   break 161 of 200: Command, 2.2 s
+17:54:26 ok   a request without a proof: refused with NotProved
+17:54:26   device | CameBack(Owner)
+17:54:26   device | the light is at 63%
+17:54:26   device | the light is at 64%
+17:54:26   device | the connection has ended: Broken
+17:54:26   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:54:26   device | the light is off, because the lease has ended: Connection
+17:54:26      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:54:27 ok   break 162 of 200: Replay, 2.3 s
+17:54:28 ok   a request without a proof: refused with NotProved
+17:54:28   device | CameBack(Owner)
+17:54:28   device | the light is at 64%
+17:54:29   device | the connection has ended: Disconnected(Reason(19))
+17:54:29   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:54:29   device | the light is off, because the lease has ended: Connection
+17:54:29 ok   break 163 of 200: Sync, 2.1 s
+17:54:30 ok   a request without a proof: refused with NotProved
+17:54:30   device | CameBack(Owner)
+17:54:30   device | the light is at 65%
+17:54:31   device | the light is at 66%
+17:54:31   device | the connection has ended: Broken
+17:54:31   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:54:31   device | the light is off, because the lease has ended: Connection
+17:54:31      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:54:31 ok   break 164 of 200: Replay, 2.2 s
+17:54:33 ok   a request without a proof: refused with NotProved
+17:54:33   device | CameBack(Owner)
+17:54:33   device | the connection has ended: Disconnected(Reason(19))
+17:54:33   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:54:35   device | the connection has ended: Disconnected(Reason(19))
+17:54:35   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:54:35 ok   break 165 of 200: Proof, 4.2 s
+17:54:37 ok   a request without a proof: refused with NotProved
+17:54:37   device | CameBack(Owner)
+17:54:37   device | the connection has ended: Disconnected(Reason(19))
+17:54:37   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:54:37 ok   break 166 of 200: Quiet, 2.0 s
+17:54:39 ok   a request without a proof: refused with NotProved
+17:54:39   device | CameBack(Owner)
+17:54:39   device | the light is at 68%
+17:54:39   device | the connection has ended: Disconnected(Reason(19))
+17:54:39   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:54:39   device | the light is off, because the lease has ended: Connection
+17:54:40 ok   break 167 of 200: Command, 2.2 s
+17:54:41 ok   a request without a proof: refused with NotProved
+17:54:41   device | CameBack(Owner)
+17:54:41   device | the light is at 69%
+17:54:43      bridge: The connection has timed out unexpectedly. (CBErrorDomain 6)
+17:54:44 ok   break 168 of 200: Restart, 4.6 s
+17:54:45 ok   a request without a proof: refused with NotProved
+17:54:45   device | CameBack(Owner)
+17:54:46   device | the light is at 70%
+17:54:46   device | the connection has ended: Disconnected(Reason(19))
+17:54:46   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:54:46   device | the light is off, because the lease has ended: Connection
+17:54:47 ok   break 169 of 200: Command, 2.3 s
+17:54:48 ok   a request without a proof: refused with NotProved
+17:54:48   device | CameBack(Owner)
+17:54:48   device | the light is at 71%
+17:54:48   device | the light is at 72%
+17:54:48   device | the connection has ended: Broken
+17:54:48   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:54:48   device | the light is off, because the lease has ended: Connection
+17:54:48      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:54:50 ok   break 170 of 200: Replay, 3.1 s
+17:54:51 ok   a request without a proof: refused with NotProved
+17:54:51   device | CameBack(Owner)
+17:54:51   device | the light is at 72%
+17:54:51   device | the connection has ended: Disconnected(Reason(19))
+17:54:51   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:54:51   device | the light is off, because the lease has ended: Connection
+17:54:52 ok   break 171 of 200: Sync, 2.2 s
+17:54:53 ok   a request without a proof: refused with NotProved
+17:54:53   device | CameBack(Owner)
+17:54:53   device | the light is at 73%
+17:54:53   device | the light is at 74%
+17:54:54   device | the connection has ended: Broken
+17:54:54   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:54:54   device | the light is off, because the lease has ended: Connection
+17:54:54      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:54:55 ok   break 172 of 200: Replay, 3.1 s
+17:54:56 ok   a request without a proof: refused with NotProved
+17:54:56   device | CameBack(Owner)
+17:54:56   device | the connection has ended: Disconnected(Reason(19))
+17:54:56   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:54:59   device | the connection has ended: Disconnected(Reason(19))
+17:54:59   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:54:59 ok   break 173 of 200: Proof, 4.2 s
+17:55:00 ok   a request without a proof: refused with NotProved
+17:55:00   device | CameBack(Owner)
+17:55:00   device | the connection has ended: Disconnected(Reason(19))
+17:55:00   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:55:01 ok   break 174 of 200: Quiet, 2.3 s
+17:55:03 ok   a request without a proof: refused with NotProved
+17:55:03   device | CameBack(Owner)
+17:55:03   device | the light is at 76%
+17:55:03   device | the connection has ended: Disconnected(Reason(19))
+17:55:03   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:55:03   device | the light is off, because the lease has ended: Connection
+17:55:05 ok   break 175 of 200: Command, 3.2 s
+17:55:06 ok   a request without a proof: refused with NotProved
+17:55:06   device | CameBack(Owner)
+17:55:06   device | the light is at 77%
+17:55:08      bridge: The connection has timed out unexpectedly. (CBErrorDomain 6)
+17:55:09 ok   break 176 of 200: Restart, 4.6 s
+17:55:11 ok   a request without a proof: refused with NotProved
+17:55:12   device | CameBack(Owner)
+17:55:12   device | the light is at 78%
+17:55:12   device | the connection has ended: Disconnected(Reason(19))
+17:55:12   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:55:12   device | the light is off, because the lease has ended: Connection
+17:55:13 ok   break 177 of 200: Command, 3.4 s
+17:55:14 ok   a request without a proof: refused with NotProved
+17:55:14   device | CameBack(Owner)
+17:55:14   device | the light is at 79%
+17:55:14   device | the light is at 80%
+17:55:14   device | the connection has ended: Broken
+17:55:14   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:55:14   device | the light is off, because the lease has ended: Connection
+17:55:14      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:55:15 ok   break 178 of 200: Replay, 2.4 s
+17:55:16 ok   a request without a proof: refused with NotProved
+17:55:16   device | CameBack(Owner)
+17:55:16   device | the light is at 80%
+17:55:17   device | the connection has ended: Disconnected(Reason(19))
+17:55:17   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:55:17   device | the light is off, because the lease has ended: Connection
+17:55:17 ok   break 179 of 200: Sync, 2.2 s
+17:55:19 ok   a request without a proof: refused with NotProved
+17:55:19   device | CameBack(Owner)
+17:55:19   device | the light is at 81%
+17:55:19   device | the light is at 82%
+17:55:19   device | the connection has ended: Broken
+17:55:19   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:55:19   device | the light is off, because the lease has ended: Connection
+17:55:19      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:55:20 ok   break 180 of 200: Replay, 2.9 s
+17:55:21 ok   a request without a proof: refused with NotProved
+17:55:21   device | CameBack(Owner)
+17:55:22   device | the connection has ended: Disconnected(Reason(19))
+17:55:22   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:55:25   device | the connection has ended: Disconnected(Reason(19))
+17:55:25   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:55:26 ok   break 181 of 200: Proof, 6.0 s
+17:55:27 ok   a request without a proof: refused with NotProved
+17:55:28   device | CameBack(Owner)
+17:55:28   device | the connection has ended: Disconnected(Reason(19))
+17:55:28   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:55:29 ok   break 182 of 200: Quiet, 3.1 s
+17:55:31 ok   a request without a proof: refused with NotProved
+17:55:31   device | CameBack(Owner)
+17:55:31   device | the light is at 84%
+17:55:31   device | the connection has ended: Disconnected(Reason(19))
+17:55:31   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:55:31   device | the light is off, because the lease has ended: Connection
+17:55:32 ok   break 183 of 200: Command, 2.5 s
+17:55:33 ok   a request without a proof: refused with NotProved
+17:55:33   device | CameBack(Owner)
+17:55:34   device | the light is at 85%
+17:55:37      bridge: The connection has timed out unexpectedly. (CBErrorDomain 6)
+17:55:37 ok   break 184 of 200: Restart, 5.8 s
+17:55:39 ok   a request without a proof: refused with NotProved
+17:55:39   device | CameBack(Owner)
+17:55:39   device | the light is at 86%
+17:55:40   device | the connection has ended: Disconnected(Reason(19))
+17:55:40   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:55:40   device | the light is off, because the lease has ended: Connection
+17:55:41 ok   break 185 of 200: Command, 3.1 s
+17:55:44 ok   a request without a proof: refused with NotProved
+17:55:44   device | CameBack(Owner)
+17:55:45   device | the light is at 87%
+17:55:45   device | the light is at 88%
+17:55:45   device | the connection has ended: Broken
+17:55:45   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:55:45   device | the light is off, because the lease has ended: Connection
+17:55:45      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:55:46 ok   break 186 of 200: Replay, 5.4 s
+17:55:48 ok   a request without a proof: refused with NotProved
+17:55:48   device | CameBack(Owner)
+17:55:48   device | the light is at 88%
+17:55:48   device | the connection has ended: Disconnected(Reason(19))
+17:55:48   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:55:48   device | the light is off, because the lease has ended: Connection
+17:55:49 ok   break 187 of 200: Sync, 3.3 s
+17:55:51 ok   a request without a proof: refused with NotProved
+17:55:51   device | CameBack(Owner)
+17:55:51   device | the light is at 89%
+17:55:51   device | the light is at 90%
+17:55:51   device | the connection has ended: Broken
+17:55:51   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:55:51   device | the light is off, because the lease has ended: Connection
+17:55:52      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:55:52 ok   break 188 of 200: Replay, 3.1 s
+17:55:54   device | CameBack(Owner)
+17:55:54 ok   a request without a proof: refused with NotProved
+17:55:54   device | the connection has ended: Disconnected(Reason(19))
+17:55:54   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:55:58   device | the connection has ended: Disconnected(Reason(19))
+17:55:58   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:55:58 ok   break 189 of 200: Proof, 5.8 s
+17:56:00   device | CameBack(Owner)
+17:56:00 ok   a request without a proof: refused with NotProved
+17:56:00   device | the connection has ended: Disconnected(Reason(19))
+17:56:00   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:56:00 ok   break 190 of 200: Quiet, 2.2 s
+17:56:02 ok   a request without a proof: refused with NotProved
+17:56:02   device | CameBack(Owner)
+17:56:02   device | the light is at 92%
+17:56:02   device | the connection has ended: Disconnected(Reason(19))
+17:56:02   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:56:02   device | the light is off, because the lease has ended: Connection
+17:56:03 ok   break 191 of 200: Command, 2.9 s
+17:56:04 ok   a request without a proof: refused with NotProved
+17:56:05   device | CameBack(Owner)
+17:56:05   device | the light is at 93%
+17:56:07      bridge: The connection has timed out unexpectedly. (CBErrorDomain 6)
+17:56:08 ok   break 192 of 200: Restart, 5.1 s
+17:56:10 ok   a request without a proof: refused with NotProved
+17:56:10   device | CameBack(Owner)
+17:56:11   device | the light is at 94%
+17:56:11   device | the connection has ended: Disconnected(Reason(19))
+17:56:11   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11312 }
+17:56:11   device | the light is off, because the lease has ended: Connection
+17:56:12 ok   break 193 of 200: Command, 3.2 s
+17:56:13 ok   a request without a proof: refused with NotProved
+17:56:13   device | CameBack(Owner)
+17:56:13   device | the light is at 95%
+17:56:13   device | the light is at 96%
+17:56:13   device | the connection has ended: Broken
+17:56:13   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:56:13   device | the light is off, because the lease has ended: Connection
+17:56:13      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:56:14 ok   break 194 of 200: Replay, 2.5 s
+17:56:16 ok   a request without a proof: refused with NotProved
+17:56:16   device | CameBack(Owner)
+17:56:16   device | the light is at 96%
+17:56:16   device | the connection has ended: Disconnected(Reason(19))
+17:56:16   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:56:16   device | the light is off, because the lease has ended: Connection
+17:56:17 ok   break 195 of 200: Sync, 3.0 s
+17:56:18 ok   a request without a proof: refused with NotProved
+17:56:18   device | CameBack(Owner)
+17:56:19   device | the light is at 97%
+17:56:19   device | the light is at 98%
+17:56:19   device | the connection has ended: Broken
+17:56:19   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:56:19   device | the light is off, because the lease has ended: Connection
+17:56:19      bridge: The specified device has disconnected from us. (CBErrorDomain 7)
+17:56:19 ok   break 196 of 200: Replay, 2.2 s
+17:56:21 ok   a request without a proof: refused with NotProved
+17:56:21   device | CameBack(Owner)
+17:56:22   device | the connection has ended: Disconnected(Reason(19))
+17:56:22   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:56:24   device | the connection has ended: Disconnected(Reason(19))
+17:56:24   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:56:25 ok   break 197 of 200: Proof, 5.4 s
+17:56:26 ok   a request without a proof: refused with NotProved
+17:56:26   device | CameBack(Owner)
+17:56:26   device | the connection has ended: Disconnected(Reason(19))
+17:56:26   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:56:27 ok   break 198 of 200: Quiet, 2.1 s
+17:56:28 ok   a request without a proof: refused with NotProved
+17:56:28   device | CameBack(Owner)
+17:56:28   device | the light is at 1%
+17:56:29   device | the connection has ended: Disconnected(Reason(19))
+17:56:29   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:56:29   device | the light is off, because the lease has ended: Connection
+17:56:29 ok   break 199 of 200: Command, 2.5 s
+17:56:30 ok   a request without a proof: refused with NotProved
+17:56:31   device | CameBack(Owner)
+17:56:31   device | the light is at 2%
+17:56:34      bridge: The connection has timed out unexpectedly. (CBErrorDomain 6)
+17:56:34 ok   break 200 of 200: Restart, 5.2 s
+17:56:36 ok   a request without a proof: refused with NotProved
+17:56:36   device | CameBack(Owner)
+17:56:37   device | the connection has ended: Disconnected(Reason(19))
+17:56:37   device | memory of the radio: HeapUse { size: 49152, used: 11216, most: 11328 }
+17:56:38 ok   200 breaks: 50 with a command on its way, 50 by the device after an old message, 25 in a sync, 25 in a proof, 25 with nothing on its way, 25 by a restart of the device, 0 out of reach
+17:56:39 phone test done over the radio, all passed
+17:56:40 The app terminated with the exit code 0.

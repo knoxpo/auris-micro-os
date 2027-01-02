@@ -64,6 +64,8 @@
           "pages": [
             "sdk/reference/index",
             "sdk/reference/decorators",
+            "sdk/reference/bluetooth",
+            "sdk/reference/connect",
             "sdk/reference/macros",
             "sdk/reference/device-health",
             "sdk/reference/power",
@@ -113,7 +115,8 @@
           "title": "The chip below",
           "pages": [
             "kernel/ports",
-            "kernel/flash-windows"
+            "kernel/flash-windows",
+            "kernel/second-core"
           ]
         },
         {
@@ -257,6 +260,7 @@
             "cli/power",
             "cli/tasks",
             "cli/time",
+            "cli/provision",
             "cli/add",
             "cli/marketplace",
             "cli/publish",
@@ -274,13 +278,15 @@
     },
     {
       "title": "Auris Connect",
-      "description": "An example pairs with a phone. Not in the auris package yet",
+      "description": "Bluetooth for phones, and pairing with the code on the label",
       "sections": [
         {
           "title": "Getting started",
           "pages": [
             "connect/index",
-            "connect/first-connection"
+            "connect/first-connection",
+            "connect/device",
+            "connect/pairing"
           ]
         },
         {

@@ -1,0 +1,26 @@
+[package]
+name = "auris-bluetooth-device"
+description = "A Bluetooth device with services. Programs use it through the auris package"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = ["crates-io"]
+
+[features]
+# `Phone::signal`. Every device with it is about 400 bytes larger, also one that never asks.
+signal = []
+
+[lib]
+# The tests need the decorators, so they are with the auris package.
+test = false
+doctest = false
+
+[dependencies]
+auris-bluetooth.workspace = true
+embassy-futures.workspace = true
+embassy-sync.workspace = true
+embassy-time.workspace = true
+trouble-host.workspace = true
+zeroize.workspace = true
