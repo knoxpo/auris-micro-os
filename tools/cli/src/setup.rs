@@ -962,6 +962,7 @@ mod tests {
 mod downloads {
     use std::{
         io::{Read, Write},
+        iter,
         net::TcpListener,
         thread,
     };
@@ -1164,8 +1165,12 @@ mod downloads {
         let address = format!("http://{}", server.local_addr().unwrap());
         let file = download(address, "other.tar.xz", &whole);
         let sent = whole.clone();
-        let server = thread::spawn(move || {
-            for length in [sent.len() / 2, 0, sent.len()] {
+        // How often it is asked depends on the version of curl, so it goes on until the tests end.
+        thread::spawn(move || {
+            for length in [sent.len() / 2, 0]
+                .into_iter()
+                .chain(iter::repeat(sent.len()))
+            {
                 let (mut stream, _) = server.accept().unwrap();
                 let _ = stream.read(&mut [0; 4096]);
                 let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", sent.len());
@@ -1175,7 +1180,6 @@ mod downloads {
         });
         let fetched = work.fetch(&file).unwrap();
         assert!(fs::read(fetched).unwrap() == whole);
-        server.join().unwrap();
         drop(work);
         fs::remove_dir_all(&home).unwrap();
     }

@@ -1396,6 +1396,7 @@ dependencies = [
  "auris-chip-esp32",
  "auris-kernel-esp32",
  "auris-os",
+ "sha2 0.11.3",
 ]
 
 [[package]]

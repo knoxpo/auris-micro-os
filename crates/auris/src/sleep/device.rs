@@ -174,7 +174,8 @@ pub fn woken() -> Option<Wake> {
 
 /// Somebody uses the device, so the time of `after` begins anew. Buttons of the board file, the cable and updates
 /// say so by themselves, as soon as a thread looks at the button. This is for everything else, such as a sensor that
-/// sees movement.
+/// sees movement. With `timed_wake_is_use = false`, a wake-up by time does not count, and a program that wants to stay
+/// awake after one calls this.
 pub fn used() {
     itself::used(By::Program);
 }
