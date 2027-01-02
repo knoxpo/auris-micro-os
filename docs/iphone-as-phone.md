@@ -99,7 +99,7 @@ After each connection the board prints how much memory the radio uses.
 | `Some(Failed)` in part 3 | The settings of the board are damaged, for example by a test of the flash. **Then the board refuses every new owner, also after a factory reset.** On a test board, erasing the settings helps. What a product does then is [open](../proposals/connect-pairing.md#limits-on-tries) |
 | `app was not in the background until the end` | In `both`, somebody opened a test app again, or the script could not hide it. Start the test again |
 | `so take it off the cable` | `hour` is about an iPhone on battery. The script sees only a cable to this Mac, not a charger |
-| `the app does not say that all passed` | In `hour`, the board was connected for the whole time, but the log of the app has no good end. Look at the lines above it. If its last line is old, iOS has probably let the app sleep |
+| `the app does not say that it has held` | In `hour`, the board was connected for the whole time, but the log of the app has no good end. Look at the lines above it. If its last line is old, iOS has probably let the app sleep |
 | `it took too long until the phone was back` | In `codes`, the minute was over before the iPhone had connected again. Start it again |
 | `no stored key` | `pair` has not passed on this iPhone yet |
 

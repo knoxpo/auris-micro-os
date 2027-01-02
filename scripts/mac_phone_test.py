@@ -206,8 +206,12 @@ def note_limit(device, within=None):
     return press_order(device, within)
 
 
+lefts = []
+
+
 def leave(device):
     """This board does not know of the connection of the stand-in, so the test says it."""
+    lefts.append(0)
     board = serial_port.line.__self__
     board.print("connected")
     threading.Timer(0.3, board.print, [ENDED]).start()
@@ -219,6 +223,10 @@ code, board = run([phone, stand_in, "pressed"])
 check(code == 0 and board.said.endswith("\nphone test done over the radio, all passed\n"), "auris-phone gets the button from it")
 check(len(limits) == 3 and limits[0] is None and 30 <= limits[1] <= 44 and limits[2] is None,
       f"it says how long the button may take only while it is connected: {limits}")
+before = len(lefts)
+code, board = run([phone, "--stay", "1", stand_in, "pressed"])
+check(code == 0 and "it has lasted 1 seconds" in board.said and before and len(lefts) == 2 * before,
+      "one long connection asks nothing of the Mac, because the app is alone in it")
 check(fails(run([phone, stand_in, "pressed"], cable=False), "the device was not reset"), "auris-phone hears why it does not work")
 for when in range(1, 4):
     # At each press in turn. Right after the first one, the phone connects.
@@ -291,16 +299,17 @@ def alone(log, starts=True):
             iphone_alone.main()
         """
         return run([sys.executable, "-I", "-c", textwrap.dedent(program)], start="connected")
+HELD = "ok   it has lasted 21 seconds, with 9 answers"
 AWAY = "     app: it is in front\n     app: it is in the background\n"
-code, board = alone(AWAY + DONE + "\n")
+code, board = alone(AWAY + HELD + "\n")
 check(code == 0 and board.said.splitlines()[-1] == "phone test done in the background, connected for 1 seconds without a break, all passed", "an iPhone stays connected while it is alone")
 stays, mac_phone.stay = mac_phone.stay, lambda *_: "the connection has ended after 1 seconds"
-check(fails(alone(AWAY + DONE + "\n"), "ended after 1 seconds"), "if the board has lost it, the app cannot say otherwise")
+check(fails(alone(AWAY + HELD + "\n"), "ended after 1 seconds"), "if the board has lost it, the app cannot say otherwise")
 mac_phone.stay = stays
-check(fails(alone(AWAY + DONE + "\n", starts=False), "the test app did not start"), "an app that does not start is a failure")
-check(fails(alone(AWAY + "FAIL no\nphone test done, FAILED\n"), "the app does not say that all passed"), "so is one that did not pass")
-check(fails(alone(AWAY), "the app does not say that all passed"), "and one that never ends")
-check(fails(alone(AWAY + "     app: it is in front\n" + DONE + "\n"), "not in the background until the end"), "and one that came back to the front")
+check(fails(alone(AWAY + HELD + "\n", starts=False), "the test app did not start"), "an app that does not start is a failure")
+check(fails(alone(AWAY + "FAIL no\nphone test done, FAILED\n"), "the app does not say that it has held"), "so is one that did not pass")
+check(fails(alone(AWAY), "the app does not say that it has held"), "and one that never ends")
+check(fails(alone(AWAY + "     app: it is in front\n" + HELD + "\n"), "not in the background until the end"), "and one that came back to the front")
 
 # What run.sh sends its output through. Without a terminal, `tr` would keep the lines until the end.
 filter = subprocess.Popen(["bash", "-c", ". scripts/env.sh && printable"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)

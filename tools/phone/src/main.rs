@@ -150,7 +150,7 @@ fn play(
             now(breaks(&bridge, &kept, times))?;
         }
         if let Some(seconds) = stays {
-            now(stay(&bridge, &kept, seconds))?;
+            now(stay(&bridge, &kept, seconds, 1))?;
         }
         if bridge.can_forget() {
             now(reset(&bridge, &kept))?;

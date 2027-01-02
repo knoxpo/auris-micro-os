@@ -8,10 +8,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from iphone_app import APP, CONTROL
 
 STAY = "12"
-# The app needs some seconds for its proof. It is connected for longer than the board counts.
-PROOF_SECONDS, MORE_SECONDS = 10, 60
-# So long the log is asked for, and how often. A locked iPhone may not give it.
-FETCH_SECONDS, AGAIN_SECONDS = 900, 15
+# The app needs some seconds for its proof. Its time began before that of the board, so it gets some more.
+PROOF_SECONDS, MORE_SECONDS = 10, 20
+# So long the log is asked for, and how often. The app stays connected for 3 minutes after its result. Later, a locked
+# iPhone sleeps and does not give it.
+FETCH_SECONDS, AGAIN_SECONDS = 900, 5
+DONE = "ok   it has lasted {} seconds"
 
 
 def order(text):
@@ -24,16 +26,16 @@ def control(*arguments):
     return subprocess.run([*CONTROL, *arguments], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
 
 
-def fetch(phone):
-    """The log of the app, as soon as it has its last line. Otherwise what there is at the end."""
+def fetch(phone, done):
+    """The log of the app, as soon as it has its result. Otherwise what there is at the end."""
     end, log, has_asked = time.monotonic() + FETCH_SECONDS, "", False
     with tempfile.TemporaryDirectory() as folder:
         path = os.path.join(folder, "log")
         while True:
-            if control("copy", "from", "--device", phone, "--domain-type", "appDataContainer", "--domain-identifier", APP,
+            if control("copy", "from", "--timeout", "20", "--device", phone, "--domain-type", "appDataContainer", "--domain-identifier", APP,
                        "--source", "Documents/last-test.log", "--destination", path):
                 log = open(path, encoding="utf-8", errors="replace").read()
-            if "phone test done" in log or time.monotonic() > end:
+            if done in log or "phone test done" in log or time.monotonic() > end:
                 return log
             if not has_asked:
                 print("\n>>> If this takes more than two minutes, UNLOCK the iPhone, but do not open the test app.\n", flush=True)
@@ -52,15 +54,16 @@ def play(phone, seconds):
         return "the app could not be hidden. The iPhone has to be unlocked"
     print(f"\n>>> The app is in the background. LOCK the iPhone and leave it near the board for {seconds / 60:g} minutes.\n", flush=True)
     why = order(f"@stay {seconds}")
-    log = fetch(phone)
+    done = DONE.format(seconds + MORE_SECONDS)
+    log = fetch(phone, done)
     print("What the app has seen:\n" + log, flush=True)
     places = re.findall("app: it is (.*)", log)
     if why:
         return why
     if places.count("in the background") != 1 or places[-1] != "in the background":
         return "the app was not in the background until the end"
-    if "phone test done over the radio, all passed" not in log.splitlines():
-        return "the board was still connected, but the app does not say that all passed"
+    if done not in log:
+        return "the board was still connected, but the app does not say that it has held"
     return None
 
 

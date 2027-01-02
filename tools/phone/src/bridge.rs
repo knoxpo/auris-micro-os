@@ -214,6 +214,12 @@ impl Bridge {
         self.ended(radio)
     }
 
+    /// The same, but asks nobody whether the device has noticed it. An app that is alone would wait for ever.
+    pub fn break_off_alone(&self, radio: Radio<'_>) -> Result<(), Bad> {
+        self.order(&Order::Disconnect)?;
+        self.hears_the_end(radio, REPLY)
+    }
+
     /// Waits for the end of the connection. What else still comes does not count.
     pub fn ended(&self, radio: Radio<'_>) -> Result<(), Bad> {
         self.ends_within(radio, REPLY)
@@ -268,12 +274,17 @@ impl Bridge {
     }
 
     fn ends_within(&self, radio: Radio<'_>, seconds: u64) -> Result<(), Bad> {
+        self.hears_the_end(radio, seconds)?;
+        self.left()
+    }
+
+    fn hears_the_end(&self, radio: Radio<'_>, seconds: u64) -> Result<(), Bad> {
         let end = Instant::now() + Duration::from_secs(seconds);
         while self.hear(end.saturating_duration_since(Instant::now()).as_secs())?
             != Said::Disconnected
         {}
         drop(radio);
-        self.left()
+        Ok(())
     }
 
     /// `script` is the order for `mac_phone.py`.
