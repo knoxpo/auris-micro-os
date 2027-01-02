@@ -8,19 +8,25 @@
 //! `--codes` comes next, and tries many wrong codes instead.
 //! `--user` comes next, and joins a device that has an owner already.
 //! `--absent` comes next: it joins like that, and comes back after flight mode and after a restart of the phone.
+//! `--together <seconds>` comes next: it joins like that, and is then connected at the same time as the owner, which runs
+//! `story::together` too. `scripts/two_phones.py` starts both. With a stand-in, this plays both phones.
 //! `--breaks <number>` comes first, and breaks the connection so many times after the story.
 //!
 //! It keeps its keys only in memory, and prints none.
 #![forbid(unsafe_code)]
 
 use std::{
+    os::unix::net::UnixListener,
     process::{Child, Command, ExitCode, Stdio},
     time::{Duration, Instant},
 };
 
 use auris_phone::{
     bridge::{Bad, Bridge, Button},
-    story::{breaks, codes, late, light, now, reset, story, user, user_back, user_flight},
+    story::{
+        Role, breaks, codes, joined, late, light, now, reset, story, together, user, user_back,
+        user_flight,
+    },
 };
 
 fn main() -> ExitCode {
@@ -49,13 +55,21 @@ fn main() -> ExitCode {
             arguments.clear();
         }
     }
+    let mut seconds = None;
+    if arguments.first().is_some_and(|first| first == "--together") {
+        seconds = arguments.get(1).and_then(|n| n.parse().ok());
+        arguments.drain(..arguments.len().min(2));
+        if seconds.is_none() {
+            arguments.clear();
+        }
+    }
     let stand_in = arguments.first().is_some_and(|first| first == "--stand-in");
     if stand_in {
         arguments.remove(0);
     }
     if arguments.is_empty() {
         eprintln!(
-            "usage: auris-phone [--android] [--codes | --user | --absent | --breaks <number>] [--stand-in] <bridge> [arguments]"
+            "usage: auris-phone [--android] [--codes | --user | --absent | --together <seconds> | --breaks <number>] [--stand-in] <bridge> [arguments]"
         );
         return ExitCode::from(2);
     }
@@ -64,9 +78,11 @@ fn main() -> ExitCode {
         (_, true) => Button::Android,
         _ => Button::Script,
     };
-    let result = match absent {
-        true => be_absent(&arguments, button),
-        false => play(&arguments, button, only_codes, only_user, times),
+    let result = match (absent, seconds) {
+        (true, _) => be_absent(&arguments, button),
+        (_, Some(seconds)) if stand_in => be_both(&arguments, seconds),
+        (_, Some(seconds)) => be_beside(&arguments, button, seconds),
+        _ => play(&arguments, button, only_codes, only_user, times),
     };
     match result {
         Ok(()) if stand_in => println!(
@@ -142,6 +158,37 @@ fn be_absent(command: &[String], button: Button) -> Result<(), Bad> {
     }
     let (program, bridge) = open(command, button)?;
     now(user_back(&bridge, &kept))?;
+    close(program, bridge)
+}
+
+/// The phone that is a user, beside the owner on another phone.
+fn be_beside(command: &[String], button: Button, seconds: usize) -> Result<(), Bad> {
+    let (program, bridge) = open(command, button)?;
+    let kept = now(joined(&bridge))?;
+    now(together(&bridge, &kept, Role::User, seconds))?;
+    close(program, bridge)
+}
+
+/// Both phones at one simulated device, which has a socket for the second one.
+fn be_both(command: &[String], seconds: usize) -> Result<(), Bad> {
+    let no = |error| format!("no socket for the second phone: {error}");
+    let path = std::env::temp_dir().join(format!("auris-phone-{}", std::process::id()));
+    let listener = UnixListener::bind(&path).map_err(no)?;
+    let more = ["two".to_owned(), path.display().to_string()];
+    let opened = open(&[command, &more].concat(), Button::StandIn);
+    let _ = std::fs::remove_file(&path);
+    let (program, bridge) = opened?;
+    // It has connected before it was ready.
+    let (from, _) = listener.accept().map_err(no)?;
+    let to = from.try_clone().map_err(no)?;
+    let owner = now(story(&bridge))?;
+    let user = std::thread::spawn(move || {
+        let bridge = Bridge::start(from, to, Button::StandIn)?;
+        let kept = now(joined(&bridge))?;
+        now(together(&bridge, &kept, Role::User, seconds))
+    });
+    now(together(&bridge, &owner, Role::Owner, seconds))?;
+    user.join().map_err(|_| "the second phone has stopped")??;
     close(program, bridge)
 }
 

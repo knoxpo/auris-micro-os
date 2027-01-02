@@ -1,8 +1,7 @@
 //! A lamp that pairs with two phones, and then talks with them in the sealed messages of Auris Connect.
 //!
-//! **No phone has tried this example, and no outside expert has reviewed the pairing or the sealing.** It started on an
-//! ESP32 before it had state and leases, and has not run on a board since. Much of its code runs in the tests on a computer
-//! and in the emulator, with simulated phones.
+//! **No outside expert has reviewed the pairing or the sealing.** An iPhone and an Android phone have used it with test
+//! apps, on one ESP32. Much of its code also runs in the tests on a computer and in the emulator, with simulated phones.
 //!
 //! `scripts/run.sh connect 600`, and then:
 //!
@@ -115,6 +114,7 @@ async fn serve(device: &Device<'_, Lamp>, now: &Now) {
     while let Ok(phone) = device.advertise().await {
         let mut session = device.connect.session(phone, messages::VERSION, &DESK);
         println!("connected");
+        println!("memory of the radio: {:?}", bluetooth::heap_use());
         loop {
             match now.next(&mut session).await {
                 Next::Message => {

@@ -11,8 +11,10 @@ use std::{
 
 use auris_protocol::{
     Message,
-    auris::{Ended, Reason, Role, Sync, Take},
+    auris::{Ended, Reason, Sync, Take},
 };
+
+pub use auris_protocol::auris::Role;
 
 use crate::{
     Link, No, Talk,
@@ -647,6 +649,14 @@ impl<'a> Session<'a> {
     }
 
     async fn take(&mut self, ms: u16) -> Result<(), Bad> {
+        let is_given = self.try_take(ms).await?;
+        is_given
+            .then_some(())
+            .ok_or("another phone has the lease".into())
+    }
+
+    /// Says whether this phone has the lease. If another one has it, this phone is the next.
+    async fn try_take(&mut self, ms: u16) -> Result<bool, Bad> {
         let [low, high] = ms.to_le_bytes();
         let scope = messages::LEASE_LIGHT;
         let answer = self
@@ -655,8 +665,9 @@ impl<'a> Session<'a> {
         self.lease_ended = false;
         match answer.as_deref() {
             Ok(&[given, low, high]) if given == scope && u16::from_le_bytes([low, high]) == ms => {
-                Ok(())
+                Ok(true)
             }
+            Err(&no) if no == Reason::LeaseTaken as u8 || no == Reason::Busy as u8 => Ok(false),
             other => Err(format!("the lease was not given for {ms} ms: {other:?}")),
         }
     }
@@ -823,11 +834,124 @@ pub async fn flight(bridge: &Bridge, kept: &Kept, times: usize) -> Result<(), Ba
     break_by(bridge, kept, Role::Owner, times, &[Break::Flight]).await
 }
 
-/// A second phone joins as a user, and flight mode ends its connection. Gives its key, for [`user_back`].
-pub async fn user_flight(bridge: &Bridge) -> Result<Kept, Bad> {
-    println!("\nA new phone, and then flight mode");
+/// A second phone joins as a user, and leaves. Gives its key.
+pub async fn joined(bridge: &Bridge) -> Result<Kept, Bad> {
+    println!("\nA new phone, and the right label code");
     let (app, kept) = join(bridge).await?;
     bridge.leave(app.link)?;
+    Ok(kept)
+}
+
+/// The turns of the other phone, as this one sees them in the state.
+struct Other {
+    level: u8,
+    turns: u32,
+    /// When its light was on for the first and for the last time.
+    first: Option<Instant>,
+    last: Instant,
+}
+
+/// One of two phones that are connected at once, for so many seconds. The other one runs the same with the other role, in
+/// a program of its own, and they meet only at the lamp. They switch the light on in turns. In every tenth turn, this
+/// phone leaves with its light on and comes back.
+pub async fn together(bridge: &Bridge, kept: &Kept, role: Role, seconds: usize) -> Result<(), Bad> {
+    const LEASE_MS: u16 = 2_000;
+    const PAUSE: Duration = Duration::from_millis(200);
+    /// So long the other phone may need to come, and to come back.
+    const COMES: Duration = Duration::from_secs(180);
+    const BACK: Duration = Duration::from_secs(90);
+    println!("\nTwo phones at once, for {seconds} seconds. This one is the {role:?}");
+    // The owner has even levels and the user odd ones, so each sees whose light it is.
+    let odd = role as u8 % 2;
+    let started = Instant::now();
+    let mut other = Other {
+        level: 0,
+        turns: 0,
+        first: None,
+        last: started,
+    };
+    let (mut turns, mut breaks) = (0, 0);
+    let mut session = come_back(bridge, kept, role, Seen::default(), 0).await?;
+    session.sync().await?;
+    loop {
+        let is_given = session.try_take(LEASE_MS).await?;
+        let [mode, level] = session.seen.light;
+        if mode != 0 && level % 2 != odd {
+            other.last = Instant::now();
+            other.first.get_or_insert(other.last);
+            other.turns += u32::from(level != other.level);
+            other.level = level;
+        }
+        match other.first {
+            None if started.elapsed() > COMES => return Err("the other phone did not come".into()),
+            // Only what happens with both counts.
+            None => turns = 0,
+            Some(first) => {
+                let left = Duration::from_secs(seconds as u64).saturating_sub(first.elapsed());
+                if left.is_zero() {
+                    break;
+                }
+                if other.last.elapsed() > BACK && left > BACK {
+                    return Err(format!(
+                        "the other phone is gone for {} seconds",
+                        BACK.as_secs()
+                    ));
+                }
+            }
+        }
+        if !is_given {
+            std::thread::sleep(PAUSE);
+            continue;
+        }
+        session.sync().await?;
+        if session.seen.light != OFF {
+            return Err("the light of the last turn was still on at the start of a new one".into());
+        }
+        let level = 2 + 2 * (turns % 49) as u8 - odd;
+        session.light(level).await?;
+        turns += 1;
+        // The third, so that a short test has one too.
+        if other.first.is_some() && turns % 10 == 3 {
+            let before = session.seen;
+            bridge.break_off(session.app.link)?;
+            session = come_back(bridge, kept, role, before, breaks).await?;
+            let records = session.sync().await?;
+            if session.seen.start != before.start
+                || records == 0
+                || session.seen.light == [1, level]
+            {
+                return Err("the state is wrong after a break with the light on".into());
+            }
+            breaks += 1;
+            println!("ok   break {breaks}: back beside the other phone, and the own light is off");
+            continue;
+        }
+        let waits = Instant::now();
+        while !session.lease_ended || session.seen.light == [1, level] {
+            if waits.elapsed().as_secs() >= 10 {
+                return Err("the lease does not end by itself".into());
+            }
+            std::thread::sleep(PAUSE);
+            let told = session.ask(1, 2, &[]).await?;
+            told.map_err(|reason| format!("the device refused with {reason}"))?;
+        }
+    }
+    // The state may change at any time, so what still comes does not count.
+    bridge.break_off(session.app.link)?;
+    println!(
+        "     turns of this phone: {turns}, of the other one: {}, breaks with the light on: {breaks}",
+        other.turns
+    );
+    // While one is away, the other one goes on.
+    must(
+        breaks > 0 && other.turns >= turns / 2 && turns >= other.turns / 2,
+        "both phones had turns, and the light was off before each",
+    )
+}
+
+/// A second phone joins as a user, and flight mode ends its connection. Gives its key, for [`user_back`].
+pub async fn user_flight(bridge: &Bridge) -> Result<Kept, Bad> {
+    let kept = joined(bridge).await?;
     break_by(bridge, &kept, Role::User, 1, &[Break::Flight]).await?;
     Ok(kept)
 }

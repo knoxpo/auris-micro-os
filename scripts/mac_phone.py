@@ -8,6 +8,7 @@ A line of the program that starts with @ is for this script. It answers `done`, 
 @hold      holds BOOT until the device has started again
 @restart   resets the chip, and waits until the device has started. Its phones stay
 @left      waits until the device has noticed that the phone is gone
+@left 1    the same while another phone may be connected, which is then left
 
 Any other start of the device is a failure. Its last line is "phone test done, FAILED" after every failure."""
 import os, re, select, signal, subprocess, sys, termios, time
@@ -133,13 +134,15 @@ def hold(device):
     return device.crash
 
 
-def left(device):
+def left(device, others=0):
     # An older connection may have ended long ago, for example if the first try to connect failed.
     end = time.monotonic() + LEFT_SECONDS
-    while device.open != 0 and not device.crash and time.monotonic() < end:
+    while (device.open is None or device.open > others) and not device.crash and time.monotonic() < end:
         device.wait(LEFT, end - time.monotonic())
-    if device.open == 0:
-        device.open = None
+    if device.open is not None and device.open <= others:
+        # The other phone may have left too, and still ask for that.
+        if not others:
+            device.open = None
         return None
     return device.crash or "the device has not noticed that the phone is gone"
 
@@ -164,6 +167,8 @@ def obey(device, line):
     order, *number = line.split(" ")
     if order == "@press" and len(number) == 1 and number[0].isdecimal():
         return press(device, int(number[0]))
+    if line == "@left 1":
+        return left(device, 1)
     return ORDERS[order](device) if order in ORDERS and not number else f"no such order: {line}"
 
 

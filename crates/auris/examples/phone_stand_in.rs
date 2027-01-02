@@ -6,6 +6,9 @@
 //! `phone_stand_in pressed` presses its button before each connection. Then `auris-phone` can ask `mac_phone.py` for it,
 //! as with a real board.
 //!
+//! `phone_stand_in two <socket>` has a second phone, for a second bridge at that socket. Then the simulated time goes on
+//! with the real one, because neither bridge may hold up the other.
+//!
 //! At its start, the device has an owner and a name, which the factory reset has to remove. The owner has the address of
 //! the phone that comes, and other Bluetooth keys: somebody has removed the lamp in the settings of the phone.
 //! `phone_stand_in keeps-all` says that the reset is done and does nothing, and `phone_stand_in keeps-name` removes only
@@ -13,7 +16,9 @@
 
 use std::{
     io::{Read, Write, stdin, stdout},
+    os::unix::net::UnixStream,
     process::exit,
+    sync::mpsc::{Receiver, TryRecvError, channel},
 };
 
 use auris::{
@@ -101,7 +106,19 @@ async fn both() {
             now.set(&OFF).unwrap();
             let phones = join(serve(device, &now), serve(device, &now));
             let device = join3(phones, no_light_without_a_lease(&now), DESK.keep(device));
-            select(Box::pin(device), Box::pin(bridge(air))).await;
+            let phones = async {
+                if mode() != "two" {
+                    return bridge(air, 1, Out::new(Box::new(stdout())), Orders::default()).await;
+                }
+                let path = std::env::args().nth(2).expect("two needs a socket");
+                let second = UnixStream::connect(path).unwrap();
+                let orders = Orders::meanwhile(second.try_clone().unwrap());
+                let second = bridge(air, 2, Out::new(Box::new(second)), orders);
+                let first = Out::new(Box::new(stdout()));
+                let first = bridge(air, 1, first, Orders::meanwhile(stdin()));
+                join(Box::pin(first), Box::pin(second)).await;
+            };
+            select(Box::pin(device), Box::pin(phones)).await;
         },
     );
     Box::pin(ended).await.expect("the host has ended");
@@ -239,16 +256,17 @@ enum Damage {
 }
 
 struct Out {
+    to: Box<dyn Write>,
     number: usize,
     damage: Option<(usize, Damage)>,
     presses: bool,
 }
 
 impl Out {
-    fn new() -> Self {
+    fn new(to: Box<dyn Write>) -> Self {
         let arguments: Vec<_> = std::env::args().skip(1).collect();
         let damage = match &arguments.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-            [] | ["pressed" | "keeps-all" | "keeps-name"] => None,
+            [] | ["pressed" | "keeps-all" | "keeps-name"] | ["two", _] => None,
             [line, damage] => {
                 let damage = match *damage {
                     "short" => Damage::Short,
@@ -261,10 +279,13 @@ impl Out {
                 Some((line.parse().unwrap(), damage))
             }
             _ => {
-                panic!("usage: phone_stand_in [pressed | keeps-all | keeps-name | <line> <damage>]")
+                panic!(
+                    "usage: phone_stand_in [pressed | keeps-all | keeps-name | two <socket> | <line> <damage>]"
+                )
             }
         };
         Self {
+            to,
             number: 0,
             damage,
             presses: mode() == "pressed",
@@ -284,61 +305,99 @@ impl Out {
             }
             Some((_, Damage::Twice)) => line = format!("{line}\n{line}"),
             Some((_, Damage::Cut)) => {
-                write(&line.as_bytes()[..line.len() / 2]);
+                self.write(&line.as_bytes()[..line.len() / 2]);
                 exit(0)
             }
             Some((_, Damage::Endless)) => {
-                write(&line.as_bytes().repeat(2_000 / line.len() + 1));
+                self.write(&line.as_bytes().repeat(2_000 / line.len() + 1));
                 return;
             }
         }
-        write((line + "\n").as_bytes());
+        self.write((line + "\n").as_bytes());
+    }
+
+    /// In small pieces, as a pipe may give them.
+    fn write(&mut self, mut bytes: &[u8]) {
+        for size in (1..=7).cycle() {
+            if bytes.is_empty() {
+                return;
+            }
+            let (piece, rest) = bytes.split_at(size.min(bytes.len()));
+            // The other side stops at the first damage.
+            if self.to.write_all(piece).is_err() || self.to.flush().is_err() {
+                exit(1);
+            }
+            bytes = rest;
+        }
     }
 }
 
-/// In small pieces, as a pipe may give them.
-fn write(mut bytes: &[u8]) {
-    for size in (1..=7).cycle() {
-        if bytes.is_empty() {
-            return;
-        }
-        let (piece, rest) = bytes.split_at(size.min(bytes.len()));
-        // The other side stops at the first damage.
-        if stdout().write_all(piece).is_err() || stdout().flush().is_err() {
-            exit(1);
-        }
-        bytes = rest;
-    }
+#[derive(Default)]
+struct Orders {
+    lines: Lines,
+    /// What another thread reads. Without it, `next` reads and waits itself.
+    meanwhile: Option<Receiver<Vec<u8>>>,
 }
 
-/// The next order. The simulated time stands still until it is here.
-fn next(lines: &mut Lines) -> Order {
-    loop {
-        if let Some(line) = lines.next_line().expect("a damaged order") {
-            return Order::read(&line).expect("a wrong order");
+impl Orders {
+    fn meanwhile(mut from: impl Read + Send + 'static) -> Self {
+        let (sender, heard) = channel();
+        std::thread::spawn(move || {
+            let mut some = [0; 4096];
+            while let Ok(length @ 1..) = from.read(&mut some) {
+                if sender.send(some[..length].into()).is_err() {
+                    return;
+                }
+            }
+        });
+        Self {
+            lines: Lines::default(),
+            meanwhile: Some(heard),
         }
-        let mut some = [0; 5];
-        match stdin().read(&mut some).unwrap() {
-            0 => {
-                lines.end().expect("half an order");
+    }
+
+    /// The next order. With one bridge, the simulated time stands still until it is here.
+    async fn next(&mut self) -> Order {
+        loop {
+            if let Some(line) = self.lines.next_line().expect("a damaged order") {
+                return Order::read(&line).expect("a wrong order");
+            }
+            let bytes = match &self.meanwhile {
+                None => {
+                    let mut some = [0; 5];
+                    let length = stdin().read(&mut some).unwrap();
+                    some[..length].into()
+                }
+                Some(heard) => match heard.try_recv() {
+                    Ok(bytes) => bytes,
+                    Err(TryRecvError::Disconnected) => vec![],
+                    Err(TryRecvError::Empty) => {
+                        std::thread::sleep(std::time::Duration::from_millis(1));
+                        Timer::after_millis(1).await;
+                        continue;
+                    }
+                },
+            };
+            if bytes.is_empty() {
+                self.lines.end().expect("half an order");
                 exit(0)
             }
-            length => lines.put(&some[..length]),
+            self.lines.put(&bytes);
         }
     }
 }
 
-async fn bridge(air: &'static Air) {
-    let (mut out, mut lines, user) = (Out::new(), Lines::default(), User::new(1));
+async fn bridge(air: &'static Air, side: usize, mut out: Out, mut orders: Orders) {
+    let user = User::new(side as u8);
     out.say(&Said::Ready);
     loop {
-        match next(&mut lines) {
+        match orders.next().await {
             Order::Connect => {
                 if out.presses {
                     press(&PRESSED).await;
                 }
                 let work = async |connection: &world::person::PhoneConnection<'_>| {
-                    let radio = Radio::new(air, 1);
+                    let radio = Radio::new(air, side);
                     Timer::after_millis(5).await;
                     radio.mtu(247).await.unwrap();
                     if !user.person.secure(connection).await {
@@ -346,10 +405,10 @@ async fn bridge(air: &'static Air) {
                     }
                     radio.subscribe(REPLY, true).await.unwrap();
                     out.say(&Said::Connected(244));
-                    carry(&radio, &mut out, &mut lines).await;
+                    carry(&radio, &mut out, &mut orders).await;
                     Said::Disconnected
                 };
-                let ended = user.person.meet(air, 1, work).await;
+                let ended = user.person.meet(air, side, work).await;
                 out.say(&ended);
             }
             Order::Press => button(&PRESSED, &mut out).await,
@@ -379,9 +438,9 @@ async fn press(which: &Wake) {
 }
 
 /// Until one side leaves.
-async fn carry(radio: &Radio<'_>, out: &mut Out, lines: &mut Lines) {
+async fn carry(radio: &Radio<'_>, out: &mut Out, orders: &mut Orders) {
     loop {
-        match next(lines) {
+        match orders.next().await {
             Order::Write(frame) => {
                 if radio.write(&frame).await.is_err() {
                     return;

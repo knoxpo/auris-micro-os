@@ -40,7 +40,13 @@ A small test app on an iPhone talks over Bluetooth with a real ESP32 that runs t
 
    `flight` needs the iPhone on a cable, because flight mode also ends the Wi-Fi to the Mac. To see a restart of the iPhone, restart and unlock it, and run `light`.
 
-5. The test of wrong codes, if you want it. **It removes all phones of the board.** First remove `Lamp` in the Bluetooth settings of the iPhone. When a line that starts with `>>> PLEASE` asks for it, remove `Lamp` once more and open the app again, within 25 seconds. Accept the pairing both times. At the end, the iPhone is the owner again.
+5. Two phones at once, if you have [an Android phone](android-as-phone.md) with its test app too. Put it on a cable, and keep both phones unlocked beside the board. The iPhone has to be the owner. This writes the program again and **removes all other phones from the board**. Then the Android phone joins as a user, and both are connected for 10 minutes.
+
+   ```sh
+   scripts/iphone_test.sh both
+   ```
+
+6. The test of wrong codes, if you want it. **It removes all phones of the board.** First remove `Lamp` in the Bluetooth settings of the iPhone. When a line that starts with `>>> PLEASE` asks for it, remove `Lamp` once more and open the app again, within 25 seconds. Accept the pairing both times. At the end, the iPhone is the owner again.
 
    ```sh
    scripts/iphone_test.sh codes
@@ -63,12 +69,13 @@ Each ends with `phone test done over the radio, all passed` or `phone test done,
 | `breaks` | The connection breaks again and again: by the phone, by the board, and by a restart of the board. In six of eight, something is being sent or changed. After each, the phone comes back, a request before its proof is refused, and the state is compared |
 | `others` | The iPhone as the owner removes all other phones from the board, and is still the owner |
 | `flight` | The same as `away`, but you turn flight mode on, and then off. iOS can keep Bluetooth on in flight mode. Then turn it off too, in the settings |
+| `both` | An iPhone and an Android phone are connected at the same time and take turns with the light. It has to be off before each turn. In every tenth turn, a phone leaves with its light on and comes back. Each line says which phone it is from. **No phone has run it yet**, only two simulated ones |
 | `steady` | The same without a reset of the board. So a small loss of memory at each break would add up, and show |
 | `away` | The same, but each time you carry the iPhone away until the connection is lost. A line that starts with `>>> PLEASE` says when to go and when to come back. The iPhone shows it too |
 
 After each connection the board prints how much memory the radio uses.
 
-**What they do not show:** two phones at once, [Android](android-as-phone.md), an app in the background, and somebody who changes messages on the way.
+**What they do not show:** [Android](android-as-phone.md), an app in the background, and somebody who changes messages on the way.
 
 **Deleting the app does not take its access away.** iOS keeps the key of a deleted app, and after installing it again the iPhone was still the owner. That was seen [on 1 January 2027](../benchmarks/connect-two-phones-27d552e8.txt).
 

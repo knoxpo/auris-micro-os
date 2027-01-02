@@ -13,6 +13,9 @@
 #   iphone_test.sh steady [200] the same without a reset of the board, to see whether its memory shrinks
 #   iphone_test.sh away [5]     the same, but each time the person carries the iPhone out of reach and back
 #   iphone_test.sh flight [1]   the same with flight mode. The iPhone has to be ON A CABLE, or the Mac loses it too
+#   iphone_test.sh both [600]   an Android phone on a cable joins as a user, and both are connected for so many seconds and
+#                               take turns with the light. First writes the program again, and REMOVES all phones on the
+#                               board except the iPhone, which has to be the owner
 # docs/iphone-as-phone.md has the steps for the person. PORT chooses the board if there are several.
 # TEAM is the ID of the Apple team. It is kept in target/ios/team, so it is needed only once.
 set -euo pipefail
@@ -60,6 +63,14 @@ case ${1:-} in
   reset) HOST=mac_phone.py exec scripts/listen.sh 300 /usr/bin/python3 -I scripts/iphone_app.py "$phone" 8 0 ;;
   light) HOST=mac_phone.py exec scripts/listen.sh 300 /usr/bin/python3 -I scripts/iphone_app.py "$phone" 2 0 ;;
   others) HOST=mac_phone.py exec scripts/listen.sh 300 /usr/bin/python3 -I scripts/iphone_app.py "$phone" 10 0 ;;
+  both)
+    seconds=${2:-600}
+    cargo build --locked -p auris-phone --target-dir target/host
+    HOST=mac_phone.py scripts/run.sh connect 300 /usr/bin/python3 -I scripts/iphone_app.py "$phone" 10 0
+    HOST=mac_phone.py exec scripts/listen.sh $((seconds + 600)) /usr/bin/python3 -I scripts/two_phones.py \
+      "$PWD/target/host/debug/auris-phone" --android --together "$seconds" "$PWD/scripts/android_phone.sh" bridge -- \
+      /usr/bin/python3 -I scripts/iphone_app.py "$phone" 11 "$seconds"
+    ;;
   breaks | steady | away | flight)
     case $1 in
       breaks) test=3 times=${2:-200} ;;
@@ -71,5 +82,5 @@ case ${1:-} in
     HOST=mac_phone.py exec scripts/listen.sh $((300 + times * (test == 4 || test == 9 ? 300 : 30))) \
       /usr/bin/python3 -I scripts/iphone_app.py "$phone" "$test" "$times"
     ;;
-  *) fail "usage: iphone_test.sh install|pair|codes|late|reset|light|others|breaks|steady|away|flight [times]" ;;
+  *) fail "usage: iphone_test.sh install|pair|codes|late|reset|light|others|both|breaks|steady|away|flight [times]" ;;
 esac

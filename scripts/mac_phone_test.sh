@@ -71,6 +71,8 @@ cargo build --locked -p auris-os --example phone_stand_in --features connect --t
 # The light, its lease and the state, and 200 broken connections.
 "$phone" --breaks 200 --stand-in "$stand_in" | tail -3
 "$phone" --codes --stand-in "$stand_in" | tail -3
+# Two phones at the same time, which take turns with the light.
+"$phone" --together 25 --stand-in "$stand_in" | tail -5
 
 # A factory reset that leaves something behind has to show.
 # Usage: left_behind <mode of the stand-in> <text in the reason>

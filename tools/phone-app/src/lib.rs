@@ -5,7 +5,9 @@ use std::{fs::File, os::fd::FromRawFd};
 
 use auris_phone::{
     bridge::{Bad, Bridge, Button},
-    story::{away, breaks, codes, flight, late, light, now, others, reset, steady, story},
+    story::{
+        Role, away, breaks, codes, flight, late, light, now, others, reset, steady, story, together,
+    },
 };
 
 fn play(from: File, to: File, test: i32, times: usize) -> Result<(), Bad> {
@@ -21,6 +23,7 @@ fn play(from: File, to: File, test: i32, times: usize) -> Result<(), Bad> {
         8 => now(reset(&bridge, &bridge.kept()?))?,
         9 => now(flight(&bridge, &bridge.kept()?, times))?,
         10 => now(others(&bridge, &bridge.kept()?))?,
+        11 => now(together(&bridge, &bridge.kept()?, Role::Owner, times))?,
         _ => return Err("no such test".into()),
     }
     bridge.end()
@@ -31,7 +34,7 @@ fn play(from: File, to: File, test: i32, times: usize) -> Result<(), Bad> {
 /// `test` is 1 for the whole story from a factory reset on, 2 for the light, 3 for so many `times` of a broken
 /// connection, 4 for the same by carrying the phone away, 5 for the same without a restart of the board, 6 for many
 /// wrong codes, 7 for the right code too late, 8 for the old key after a factory reset, 9 for flight
-/// mode, and 10 to remove all other phones. 1, 6 and 8 remove all phones of the board. The others use the keys that 1, 6 or 8 has stored.
+/// mode, 10 to remove all other phones, and 11 to be connected for so many seconds at the same time as a user. 1, 6 and 8 remove all phones of the board. The others use the keys that 1, 6 or 8 has stored.
 ///
 /// # Safety
 ///
@@ -63,7 +66,7 @@ mod tests {
     #[test]
     fn a_wrong_test_and_a_closed_pipe_are_failures() {
         for (said, test) in [
-            (&b"ready\n"[..], 11),
+            (&b"ready\n"[..], 12),
             (b"ready\n", 2),
             (b"failed no\n", 1),
             (b"", 1),

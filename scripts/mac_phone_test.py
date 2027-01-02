@@ -181,7 +181,11 @@ gone = "failed the device has not noticed that the phone is gone"
 for said, name in (FIRST_TRY, "the end of an earlier connection"), ("connected\nconnected\n" + ENDED, "the end of only one of two"), ("", "nothing"):
     _, answers, _ = with_board(["@press", "@left"], press=said)
     check(answers == ["done", gone], f"{name} does not count as the end of this one")
-for order in "@what", "@press x", "@press 1 2", "@hold 3", "@press ":
+code, answers, _ = with_board(["@press", "@left 1", "@left 1"], press="connected\nconnected", later=f"{ENDED}\n{ENDED}")
+check((code, answers) == (0, ["done"] * 3), "with two phones, each hears that the device has noticed its end")
+_, answers, _ = with_board(["@press", "@left 1"], press="connected\nconnected")
+check(answers == ["done", gone], "and not before one of them is gone")
+for order in "@what", "@left 2", "@press x", "@press 1 2", "@hold 3", "@press ":
     _, answers, _ = with_board([order])
     check(answers == [f"failed no such order: {order}"], f"the order {order!r} is refused")
 
@@ -236,6 +240,25 @@ result = with_board(["@hold"], hold="factory reset: Err(Flash)")
 check(fails(result, "factory reset: Err(Flash)") and result[1] == ["failed factory reset: Err(Flash)"], "a factory reset that says that it failed is a failure")
 check(with_board(["@hold"], hold="factory reset: Ok(())")[0] == 0, "one that worked is none")
 check(fails(run([sys.executable, "-I", "-c", "raise SystemExit(3)"]), "ended with 3"), "a program that ends without a word is a failure")
+
+# Two phones at once: the second program starts when the first one has left, and the answers go to who asked.
+DONE = "phone test done over the radio, all passed"
+def two(user, owner):
+    user, owner = ([sys.executable, "-I", "-c", textwrap.dedent(program)] for program in (user, owner))
+    return run([sys.executable, "-I", "scripts/two_phones.py", *user, "--", *owner])
+LEAVES = f"print('@left', flush=True); assert input() == 'done'; print({DONE!r})"
+JOINS = "print('@press', flush=True); assert input() == 'done'; print('joined', flush=True); "
+asked = []
+mac_phone.ORDERS["@left"], left_one = lambda device: asked.append(0), mac_phone.left
+mac_phone.left = lambda device, others: asked.append(others)
+code, board = two(JOINS + LEAVES + "; " + LEAVES, LEAVES)
+said = board.said.splitlines()
+check(code == 0 and sorted(asked) == [0, 1, 1] and said[-1] == "phone test done with two phones at once, all passed", f"two programs for two phones run at the same time: {asked}")
+check("Android | joined" in said and f"iPhone | {DONE}" in said, "each line says which phone it is from")
+check(fails(two(JOINS + LEAVES, "print('FAIL no')"), "iPhone: its test did not pass"), "one that does not pass is a failure")
+code, board = two("print('FAIL no')", LEAVES)
+check(fails((code, board), "Android: its test did not pass") and "iPhone" not in board.said, "if the first one does not join, the second one does not start")
+mac_phone.left, mac_phone.ORDERS["@left"] = left_one, left_order
 
 # What run.sh sends its output through. Without a terminal, `tr` would keep the lines until the end.
 filter = subprocess.Popen(["bash", "-c", ". scripts/env.sh && printable"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
