@@ -78,6 +78,7 @@ code:
 | `scripts/run.sh radio-io-test 480 "radio io tests done"` | Uses UART, SPI, pulse capture and 1-Wire while the radio advertises and listens, and counts what the radio does with and without them. Nothing may be wired to the board. It writes the calibration of the radio to flash |
 | `scripts/run.sh panic-test 40 "panic tests done"` | Panics four times with eight PWM outputs on, and shows how long they stayed on, and what their pins did until the next start. Nothing may be wired to the board. |
 | `scripts/run.sh flash-test 180 "flash tests done"` | Tests the flash driver, and measures how long erasing and writing take |
+| `scripts/run.sh files 10 "files done"` | Adds a line to a file in flash and to one in RAM at each start, with [`auris::storage`](../sdk/storage.md) |
 | `scripts/run.sh volume-test 180 "volume tests done"` | Uses files in RAM and in flash with the same code, and resets the chip while it writes them |
 | `scripts/run.sh ota-test 90 "ota tests done"` | Updates itself with a signed copy of its own image, and restarts five times |
 | `scripts/update_test.sh board` | Signs updates and [sends them over the cable](#updates-over-the-cable) |
@@ -113,6 +114,7 @@ Some tests also erase flash behind slot A. In `micro`:
 | Test | Erases |
 |---|---|
 | `storage-test` | The settings and pairing keys, 64 KiB from `0x1E0000` |
+| `files` | The 64 KiB of its volume, from `0x200000` |
 | `volume-test` | The 2 MiB for volumes from `0x200000`, and 4 KiB at `0x019000`, which is reserved |
 | `kernel-test`, `bus-test`, `chip-test`, `uart-test` | 4 KiB at `0x019000`, which is reserved |
 | `crash-test` | The crash records from `0x1F0000` |

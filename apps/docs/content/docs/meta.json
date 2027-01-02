@@ -27,6 +27,7 @@
             "sdk/sleep-schedules",
             "sdk/clock",
             "sdk/settings",
+            "sdk/storage",
             "sdk/shell",
             "sdk/log",
             "sdk/board-module"
@@ -73,6 +74,7 @@
             "sdk/reference/shell",
             "sdk/reference/log",
             "sdk/reference/settings",
+            "sdk/reference/storage",
             "sdk/reference/test"
           ]
         }

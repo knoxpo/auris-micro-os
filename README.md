@@ -49,6 +49,7 @@ scripts/run.sh bus-test 60 "bus tests done"           # test I2C and the ADC, wi
 scripts/run.sh flash-test 180 "flash tests done"      # test the flash driver, and time erasing and writing
 scripts/run.sh storage-test 60 "storage tests done"   # store settings and pairing keys, and restart
 scripts/run.sh volume-test 180 "volume tests done"    # the same files in RAM and in flash, with resets while it writes
+scripts/run.sh files 10 "files done"                  # a list of starts in flash and in RAM, with auris::storage
 scripts/run.sh signature-test 30 "signature: ok"       # check a signature on the board, and how long that takes
 scripts/run.sh ota-test 90 "ota tests done"           # update itself with a signed copy, and restart
 scripts/update_test.sh board                          # sign updates and send them over the cable with `auris ota`
@@ -83,7 +84,7 @@ The test commands fail if the board reports a failure, or if the program crashes
 a plan. Some tests also erase flash above the first 1 MiB: `flash-test` and `ota-test` all of slot
 B, `trial-test` the same and all settings, `storage-test` the settings and pairing keys, 64 KiB from
 `0x1E0000`, and `crash-test` the crash records from `0x1F0000`. `supervisor-test` and `trial-test`
-add crash records. `volume-test` erases the 2 MiB for volumes from `0x200000`. `kernel-test`, `bus-test`, `chip-test`, `volume-test` and `ota-test` use 4 KiB at `0x019000`,
+add crash records. `volume-test` erases the 2 MiB for volumes from `0x200000`, and `files` uses the first 64 KiB of them. `kernel-test`, `bus-test`, `chip-test`, `volume-test` and `ota-test` use 4 KiB at `0x019000`,
 which is reserved. `update_test.sh` erases both slots, the slot choice, the progress of updates and
 all settings, and leaves a security epoch in there. `recovery_test.sh board` erases everything from the start of flash to the end of
 the last slot, in Micro up to `0x1E0000`, and ends in slot A. `ota-test` ends in slot B, and

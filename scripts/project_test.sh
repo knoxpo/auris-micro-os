@@ -900,6 +900,42 @@ auris build >/dev/null
 /usr/bin/python3 -I "$repo/scripts/buttons_only.py" "$result/report.json"
 cmp "$result/flash.bin" "$work/buttons.bin" || fail "the clock left something behind"
 
+# Volumes: the example as a project, without the places that it has in Git.
+cp "$repo/examples/esp32/files/src/main.rs" src/main.rs
+volumes() { cat "$work/auris.toml" <(sed -n '/^\[storage/,$p' "$repo/examples/esp32/files/auris.toml") >auris.toml; }
+volumes
+rm -f "$result/flash.bin"
+refuses 1 "storage.lock" --locked
+refuses 1 "a release does not choose places" --release
+[ ! -e storage.lock ] || fail "--locked or --release wrote storage.lock"
+auris build 2>&1 | grep "storage.lock" || fail "nobody hears of storage.lock"
+cmp storage.lock "$repo/examples/esp32/files/storage.lock"
+auris build --locked >/dev/null
+rm "$result/flash.bin"
+sed -i.bak 's/"64 KiB"/"128 KiB"/' auris.toml
+refuses 1 "data"
+volumes
+sed -i.bak 's/mount!(cx, "data")/mount!(cx, "date")/' src/main.rs
+refuses 1 "The volumes are: data, scratch"
+cmp storage.lock "$repo/examples/esp32/files/storage.lock"
+# One more volume, in front of the others in the settings, goes behind them in flash.
+cp "$repo/examples/esp32/files/src/main.rs" src/main.rs
+volumes
+sed -i.bak 's/^\[storage.data\]/[storage.more]\non = "flash"\nsize = "32 KiB"\n\n&/' auris.toml
+auris build >/dev/null
+diff "$repo/examples/esp32/files/storage.lock" storage.lock | grep '^[<>]' >added || true
+echo '> more = { start = "64 KiB", size = "32 KiB" }' | cmp - added
+[ ! -e storage.lock.new ] || fail "storage.lock.new is still there"
+rm auris.toml.bak src/main.rs.bak storage.lock added
+# Without a volume, such a program does not compile, and the buttons have no trace of it.
+cp "$work/auris.toml" auris.toml
+cp "$repo/examples/esp32/files/src/main.rs" src/main.rs
+refuses 1 "storage"
+cp "$repo/examples/esp32/buttons/src/main.rs" src/main.rs
+auris build >/dev/null
+/usr/bin/python3 -I "$repo/scripts/buttons_only.py" "$result/report.json"
+cmp "$result/flash.bin" "$work/buttons.bin" || fail "files left something behind"
+
 # Sleep by itself: the four examples, as projects. `auris build` alone turns on what each of them needs.
 sleeper() {
   cp "$repo/examples/esp32/$1/src/main.rs" src/main.rs

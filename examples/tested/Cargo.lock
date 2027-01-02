@@ -70,7 +70,6 @@ name = "auris-fs"
 version = "0.1.0-preview.2"
 dependencies = [
  "auris-boot",
- "auris-chip-esp32",
 ]
 
 [[package]]

@@ -623,11 +623,14 @@ impl Call<'_> {
         Ok(())
     }
 
-    /// Whether nothing was ever written here, except for a first `format` that was cut.
+    /// Whether nothing was ever written here, except for a first `format` that was cut. That leaves ones where
+    /// zeros should be, and not the other way round. Between its head and its end, the unit has only zeros, so there
+    /// other data looks the same as a cut.
     fn is_new(&mut self) -> Result<bool> {
         for at in 0..self.fs.units.first_of(self.fs.units.blocks) {
             self.raw(at)?;
-            let is_cut = at == 0 && !word(&self.fs.units.buf, 0) & MAGIC == 0;
+            let (buf, mut ours) = (&self.fs.units.buf, self.head(0).into_iter().enumerate());
+            let is_cut = at == 0 && ours.all(|(n, ours)| !word(buf, n * 4) & ours == 0);
             if !is_cut && !self.fs.units.is_blank() {
                 return Ok(false);
             }

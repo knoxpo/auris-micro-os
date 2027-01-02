@@ -179,6 +179,10 @@ fn application(disk: &mut dyn Disk) -> Result<sim::Tree, Error> {
     disk.erase(0, 2 * block)?;
 
     let mut fs = Fs::new();
+    // Data behind an erased start is no first `format` that was cut.
+    disk.write(4, b"data")?;
+    assert_eq!(fs.mount(disk), Err(Error::Unknown));
+    disk.erase(0, block)?;
     assert_eq!(fs.mount(disk), Err(Error::Blank));
     fs.format(disk)?;
     fs.create_dir(disk, "docs")?;

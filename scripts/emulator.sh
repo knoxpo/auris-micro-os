@@ -4,7 +4,7 @@
 #   emulator.sh <example> <seconds at most> [stop text]
 # For example: emulator.sh kernel-test 60 "kernel tests done"
 # AURIS_PROFILE chooses the profile, as in run.sh. It fails if anything beyond that is written,
-# except for the volumes of volume-test.
+# except for the volumes of volume-test, and those in the storage.lock of an example.
 # A result from here never counts as a result of the hardware. `setup.sh emulator` gets the
 # emulator.
 set -euo pipefail
@@ -26,5 +26,11 @@ built=target/esp32/xtensa-esp32-none-elf/release
 out=target/flash/emulator-$1
 scripts/flash_file.sh "$built/auris-bootloader-esp32" "$built/$package" 0.0.1 "$out"
 # Only this one writes to the volumes behind Micro. It checks by itself that nothing else changes.
-if [ "$1" = volume-test ]; then size=$(of_layout visible); else size=$(of_layout size); fi
+size=$(of_layout size)
+if [ "$1" = volume-test ]; then
+  size=$(of_layout visible)
+elif [ -f "examples/esp32/$1/storage.lock" ] && [ "$size" -lt "$(of_layout visible)" ]; then
+  # The volumes lie one behind the other.
+  size=$((size + 1024 * $(awk -F '"' '/start =/ { sum += $4 } END { print sum + 0 }' "examples/esp32/$1/storage.lock")))
+fi
 exec /usr/bin/python3 -I scripts/emulator.py "$qemu" "$out/all.img" "$size" "${@:2}"

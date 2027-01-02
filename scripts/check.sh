@@ -24,16 +24,16 @@ host() {
     # The update core once more in both layouts of Lite. The first run has that of Micro.
     cargo test --locked -p auris-ota -p auris-ota-link --features auris-chip-esp32/lite-1m --target-dir target/host &&
     cargo test --locked -p auris-ota -p auris-ota-link --features auris-chip-esp32/lite-512k --target-dir target/host &&
-    # The `auris` package once more with async tasks, the log and pretended devices, which are off in the runs above.
-    cargo clippy --locked -p auris-os --all-targets --features async,log,simulated --target-dir target/host -- -D warnings &&
-    cargo test --locked -p auris-os --features async,log,simulated --target-dir target/host &&
+    # The `auris` package once more with async tasks, the log, pretended devices and files, which are off in the runs above.
+    cargo clippy --locked -p auris-os --all-targets --features async,log,simulated,storage --target-dir target/host -- -D warnings &&
+    cargo test --locked -p auris-os --features async,log,simulated,storage --target-dir target/host &&
     # And with commands of a program, which are off there too.
     cargo clippy --locked -p auris-os --all-targets --features shell --target-dir target/host -- -D warnings &&
     cargo test --locked -p auris-os --features shell --target-dir target/host &&
     # And with settings, alone and with their commands.
     cargo clippy --locked -p auris-os --all-targets --features settings --target-dir target/host -- -D warnings &&
-    cargo clippy --locked -p auris-os --all-targets --features settings,shell --target-dir target/host -- -D warnings &&
-    cargo test --locked -p auris-os --features settings,shell --target-dir target/host &&
+    cargo clippy --locked -p auris-os --all-targets --features settings,shell,storage --target-dir target/host -- -D warnings &&
+    cargo test --locked -p auris-os --features settings,shell,storage --target-dir target/host &&
     # And with light and deep sleep.
     cargo clippy --locked -p auris-os --all-targets --features light-sleep --target-dir target/host -- -D warnings &&
     cargo test --locked -p auris-os --features light-sleep --target-dir target/host &&

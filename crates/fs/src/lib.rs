@@ -66,14 +66,19 @@ const MAX_CHANGES: usize = 64;
 /// How often any volume was mounted. So a file never fits another volume, or a later mount.
 static MOUNTS: AtomicU32 = AtomicU32::new(0);
 
+/// Why a call on a volume or a file did not work.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)] // A whole register, and never 0, makes much smaller code.
 pub enum Error {
-    /// The disk reports [`DiskError::Outside`], and so on.
+    /// The disk reports a place outside of it. This and the next four are the [`DiskError`] with that name.
     DiskOutside = DiskError::Outside as u32,
+    /// A position or length does not fit the units of the disk.
     DiskMisaligned = DiskError::Misaligned as u32,
+    /// The disk took the data, and does not have it.
     DiskNotKept = DiskError::NotKept as u32,
+    /// The disk is not there any more.
     DiskGone = DiskError::Gone as u32,
+    /// The disk failed in another way.
     DiskFailed = DiskError::Failed as u32,
     /// There is no file or folder with this name.
     NotFound,
@@ -99,6 +104,8 @@ pub enum Error {
     /// No room. A file can have 32 pieces, so in a volume with many holes this can come before
     /// [`Fs::space`] is 0.
     Full,
+    /// The volume can only be read: it was mounted that way, or the disk failed when a mount had to repair what a
+    /// power cut left.
     ReadOnly,
     /// The volume was whole once, and is not any more. Or a part of this file is not.
     Damaged,
@@ -127,8 +134,10 @@ impl Error {
 
 pub type Result<T, E = Error> = core::result::Result<T, E>;
 
+/// What a file is opened for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Open {
+    /// The file has to be there.
     Read,
     /// Writes to the end of the file, and creates it if it is not there.
     Append,
@@ -228,6 +237,7 @@ pub struct Entry {
     /// number comes twice.
     pub number: u32,
     pub is_folder: bool,
+    /// In bytes. A folder has 0.
     pub size: u32,
 }
 
@@ -237,6 +247,7 @@ impl Entry {
         core::str::from_utf8(self.name_bytes()).ok()
     }
 
+    /// The name as it is in the volume, also if another program wrote one that is not UTF-8.
     pub fn name_bytes(&self) -> &[u8] {
         self.name.get(..self.length).unwrap_or(&[])
     }
@@ -335,6 +346,11 @@ impl Fs {
     /// asks for that, or a [`mount`](Self::mount) could not repair what a cut left.
     pub fn is_read_only(&self) -> bool {
         self.read_only
+    }
+
+    /// Whether a file is open.
+    pub fn is_in_use(&self) -> bool {
+        self.slots.iter().any(|s| s.is_open)
     }
 
     /// The same as [`mount`](Self::mount), but never writes anything.

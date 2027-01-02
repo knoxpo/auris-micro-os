@@ -18,10 +18,17 @@ pub struct FlashSize {
     pub kib: u32,
     /// The name of the flash layout. A layout belongs to one size.
     pub layout: &'static str,
+    /// Flash for volumes, behind the profile. Only on chips that have so much more.
+    pub volumes_kib: u32,
 }
 
 const fn size(id: &'static str, kib: u32, layout: &'static str) -> FlashSize {
-    FlashSize { id, kib, layout }
+    FlashSize {
+        id,
+        kib,
+        layout,
+        volumes_kib: 0,
+    }
 }
 
 const fn planned(id: &'static str, flash: &'static str) -> Profile {
@@ -49,7 +56,10 @@ pub static PROFILES: [Profile; 5] = [
     Profile {
         id: "micro",
         flash: "2 MiB",
-        sizes: &[size("2MB", 2 * 1024, "micro")],
+        sizes: &[FlashSize {
+            volumes_kib: 2 * 1024,
+            ..size("2MB", 2 * 1024, "micro")
+        }],
     },
     planned("micro-plus", "4-16 MiB"),
     planned("edge", "32 MiB or more"),

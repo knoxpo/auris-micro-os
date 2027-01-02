@@ -23,6 +23,8 @@ mod supervisor;
 
 #[cfg(feature = "settings")]
 pub mod settings;
+#[cfg(feature = "storage")]
+pub mod storage;
 #[cfg(feature = "update")]
 pub mod update;
 

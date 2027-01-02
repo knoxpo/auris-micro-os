@@ -55,7 +55,8 @@ An iPhone paired with the [`bluetooth` example](connect/first-connection.md) on 
 | Recovery with every slot damaged, U-04 | Done, in all four profiles |
 | [Signing](cli/ota.md) | Works. Missing: a key that is kept in hardware |
 | [Update](ota/updates.md), also [over the cable](ota/cable.md) | Works on the ESP32, also after [real power cuts](../../../../benchmarks/power-cuts-and-clock-esp32.txt) |
-| [Settings](../../../../docs/storage.md) | Work on the ESP32. They were good after real power cuts. The `auris` package does not offer them to programs yet, and only the security epoch uses them |
+| [Files](sdk/storage.md) | In the `auris` package, they work in the emulator, and have not run on the ESP32 yet. The file system below them passed there, in flash and RAM, with resets while it wrote. Missing: cuts of the real power, encryption, and memory cards |
+| [Settings](../../../../docs/storage.md) | Work on the ESP32. They were good after real power cuts. Programs use them with [`auris::settings`](sdk/settings.md) |
 | Diagnostics | Done. [Crash records](kernel/crash-records.md) and the [compact log](sdk/log.md) work on the ESP32 |
 | Power cuts at 11 points | Simulated on the computer. On the ESP32 in `micro`, [6 real cuts](../../../../benchmarks/power-cuts-and-clock-esp32.txt) at four stages passed, and [7 more](../../../../benchmarks/power-pulls-at-points-esp32.txt), each at [a point of its own](contributing/scripts.md#a-stop-at-each-of-the-11-points). Missing: many cuts at each point |
 | Release format, resume, trial and going back, O0 to O2 and O5 | Work on the ESP32. A program that also asks the [power service](sdk/power.md) passes on the ESP32, with a made-up voltage. Missing: a real battery |

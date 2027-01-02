@@ -35,6 +35,8 @@ shell-off = ["shell"]
 update = ["dep:auris-link", "dep:auris-ota", "dep:auris-ota-link"]
 # Typed settings, with one owner of the store that the update uses too.
 settings = ["dep:auris-storage"]
+# Volumes in flash.
+storage = ["dep:auris-fs"]
 nano = ["auris-chip-esp32/nano"]
 lite-512k = ["auris-chip-esp32/lite-512k"]
 lite-1m = ["auris-chip-esp32/lite-1m"]
@@ -48,6 +50,7 @@ auris-boot.workspace = true
 auris-chip-esp32.workspace = true
 auris-clock = { workspace = true, optional = true }
 auris-crash.workspace = true
+auris-fs = { workspace = true, optional = true }
 auris-kernel.workspace = true
 auris-kernel-esp32.workspace = true
 auris-link = { workspace = true, optional = true }

@@ -118,6 +118,11 @@ impl<'a> RamDisk<'a> {
         Self(memory)
     }
 
+    /// The same memory as before, with everything that is in it.
+    pub fn again(memory: &'a mut [u8]) -> Self {
+        Self(memory)
+    }
+
     fn part(&mut self, at: u64, length: u64, unit: usize) -> Result<&mut [u8], DiskError> {
         self.info()?.check(at, length, unit as u32)?;
         // The memory is smaller than 4 GiB, so both fit now.

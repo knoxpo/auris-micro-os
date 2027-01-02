@@ -93,7 +93,7 @@ fn run(kind: Extra, options: &Options, json: bool) -> Result<String, Failure> {
             port => port::choose(port)?,
         }),
     };
-    let project = project::find_to_build(&here, locked)?;
+    let project = project::find_to_build(&here, locked, false)?;
     let mut held = None;
     let mut signed_start = None;
     if let Place::Board(port) = &place {

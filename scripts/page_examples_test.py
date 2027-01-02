@@ -8,6 +8,7 @@ PACKAGES = "examples/packages/"
 DRIVERS = "apps/docs/content/docs/drivers/"
 PAGES = {
     "apps/docs/content/docs/sdk/devices.md": [PROGRAM + "main.rs"],
+    "apps/docs/content/docs/sdk/storage.md": ["examples/esp32/files/src/main.rs", PROGRAM + "files.rs"],
     DRIVERS + "serial-lines.md": [PROGRAM + "serial_lines.rs"],
     DRIVERS + "device-classes.md": [PROGRAM + "device_classes.rs"],
     DRIVERS + "use-a-driver.md": [PROGRAM + "driver_guides.rs"],

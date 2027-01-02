@@ -1,6 +1,6 @@
 # Proposal: one storage API
 
-Status: third draft, 27 December 2026, after three independent checks. Steps 1 and 2 are built. The
+Status: third draft, 27 December 2026, after three independent checks. Steps 1, 2, 3 and 5 are built. The
 [format](../docs/storage-format.md) is simpler than planned below: one log, without a tree, for
 volumes of up to 512 blocks. Agreed: a file system of our own, the style of the program code and of
 the project file, and encryption that is off unless chosen.
@@ -264,6 +264,9 @@ report shows it. The smallest volume has 8 blocks: 4 KiB in RAM, and 32 KiB in f
 4. **Encryption.** Done when: no content or name can be found on the disk, changed, swapped and older
    blocks and wrong keys are refused, and a restored copy gives nothing away.
 5. **In the `auris` package:** the macros, typed settings, an example and documentation.
+   Built, and described in [files](../apps/docs/content/docs/sdk/storage.md). The example `examples/esp32/files`
+   passed in the emulator, and not yet on the ESP32. Two things differ from the plan: `list` takes the folder, and
+   the settings are [`auris::settings!`](../apps/docs/content/docs/sdk/settings.md), which was built first.
 6. **Outside devices.** They need an SPI driver first, and a real device to test with.
 
 ## Decided on 27 December 2026

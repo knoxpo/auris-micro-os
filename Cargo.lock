@@ -278,6 +278,7 @@ dependencies = [
  "auris-crash",
  "auris-device",
  "auris-ds18b20",
+ "auris-fs",
  "auris-gpio-button",
  "auris-gpio-led",
  "auris-kernel",
@@ -426,6 +427,7 @@ dependencies = [
  "auris-chip-esp32",
  "auris-clock",
  "auris-crash",
+ "auris-fs",
  "auris-kernel",
  "auris-kernel-esp32",
  "auris-link",
@@ -1128,6 +1130,13 @@ dependencies = [
  "auris-kernel",
  "auris-kernel-esp32",
  "auris-runtime-esp32",
+]
+
+[[package]]
+name = "example-esp32-files"
+version = "0.1.0-preview.2"
+dependencies = [
+ "auris-os",
 ]
 
 [[package]]
