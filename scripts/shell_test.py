@@ -1241,6 +1241,14 @@ def tree():
     check("/proc has each thread", listed("/proc") == {row[1]: "folder" for row in rows.values()}, rows)
     for name, row in rows.items():
         folder = f"/proc/{row[1]}"
+        # The thread that ends the trial of a version ends by itself a few seconds after the start.
+        if name == "auris trial":
+            limit = time.monotonic() + 120
+            while name in threads(ends("", "threads", 0, "console")) and time.monotonic() < limit:
+                time.sleep(1)
+            ends("a thread that has ended is gone", f"cat {folder}/name", 1, "nothing has this name")
+            check("also from the list", row[1] not in listed("/proc"))
+            continue
         check(f"{folder} has the name, the priority and the stack of threads",
               value(f"{folder}/name") == name and value(f"{folder}/priority") == row[3]
               and value(f"{folder}/stack").endswith(f" of {row[6]}"), row)
