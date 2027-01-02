@@ -35,6 +35,36 @@ impl Board {
     }
 }
 
+/// The pins that the board file names, with their numbers.
+#[allow(dead_code)]
+pub const PINS: &[(&str, u8)] = &[
+    ("i2c0 sda", 21),
+    ("i2c0 scl", 22),
+    ("lamp", 25),
+    ("row data", 26),
+    ("row ready", 34),
+];
+
+::auris::__if_shell! {
+    /// Shows the pins of the board file, and changes none
+    #[allow(dead_code)]
+    #[::auris::command]
+    pub fn pins(_: &::auris::ThreadCx, out: &mut ::auris::shell::Out) -> ::auris::shell::Result {
+        ::auris::shell::__pins(out, PINS)
+    }
+}
+
+::auris::__if_shell! {
+    // Each device with its driver, its class and where it is connected, and then the device of each pin.
+    ::auris::__devices! {
+        "lamp": "auris-pwm-led", "light.v1", "GPIO25";
+        "row": "acme-strip", "light.color.v1", "data GPIO26, ready GPIO34";
+        gpio 25 => "lamp";
+        gpio 26 => "row";
+        gpio 34 => "row";
+    }
+}
+
 /// For auris-pwm-led, on GPIO25 (line 9).
 #[allow(dead_code)]
 pub mod lamp {

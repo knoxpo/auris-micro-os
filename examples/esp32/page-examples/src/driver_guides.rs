@@ -17,6 +17,7 @@ fn show(mut porch: impl LightSensor) {
 pub fn run(cx: &ThreadCx, board: &mut Board) {
     show(board.porch.in_thread(&cx));
     climate(cx, board);
+    println!("{:?}", climate_sensor(cx, board));
     window(cx, board);
 }
 
@@ -30,6 +31,18 @@ fn climate(cx: &ThreadCx, board: &mut Board) {
         Ok(reading) => println!("{} thousandths of a degree", reading.millicelsius),
         Err(error) => println!("no reading: {error:?}"),
     }
+}
+
+/// The same calls as in `drivers/catalog/sht3x.md`. Nothing compares the two.
+fn climate_sensor(cx: &ThreadCx, board: &mut Board) -> Result<(), auris::device::Error> {
+    use auris::{device::climate::v1::ClimateSensor, wiring::ThreadClock};
+    use auris_sht3x::Sht3x;
+
+    let climate = Sht3x::new(board.climate.bus.in_thread(&cx), board.climate.address);
+    let mut climate = climate.with_clock(ThreadClock::new(&cx));
+    let found = wait(climate.measure_climate())?;
+    println!("{found:?}");
+    Ok(())
 }
 
 fn window(cx: &ThreadCx, board: &mut Board) {

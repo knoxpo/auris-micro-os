@@ -24,6 +24,7 @@ mod records;
 mod shell;
 mod signed;
 mod sleep;
+pub mod tree;
 
 pub use access::Access;
 pub use commands::{Activity, Device, Groups, NEVER_SLEEPS, NotChanged, Thread};

@@ -13,11 +13,13 @@ pub struct Found<'p, K: 'static> {
 
 pub(crate) enum What<K: 'static> {
     Folder(&'static [Entry<K>]),
-    /// The folder that has the things with numbers in it.
-    Numbers(K),
+    /// The folder that has the things with numbers in it, and the entries that each of them has.
+    Numbers(K, &'static [Entry<K>]),
     Value(K),
     Outside(K),
 }
+
+// In bytes, because searching in text takes more code, and a program for a small chip has to hold all of it.
 
 impl<K: Copy> Tree<K> {
     /// Looks for an absolute path, such as `/sys/uptime`. `/` is the root, and no other path ends with `/`.
@@ -26,21 +28,37 @@ impl<K: Copy> Tree<K> {
         source: &mut dyn Source<K>,
         path: &'p str,
     ) -> Result<Found<'p, K>, Error> {
-        let mut rest = check(path)?;
+        check(path.as_bytes())?;
+        self.walk(source, path)
+    }
+
+    fn walk<'p>(&self, source: &mut dyn Source<K>, path: &'p str) -> Result<Found<'p, K>, Error> {
         let mut found = Found {
             id: Id::ROOT,
             what: What::Folder(self.0),
             rest: "",
         };
-        // The entries of each thing in the folder with numbers that was found last.
-        let mut of_each: &'static [Entry<K>] = &[];
-        while !rest.is_empty() {
-            let (name, behind) = rest.split_once('/').unwrap_or((rest, ""));
-            match found.what {
+        let mut rest = path.as_bytes();
+        while let Some(name) = next_name(&mut rest) {
+            found.what = match found.what {
                 What::Folder(entries) => {
-                    (found.id, found.what) = self.step(found.id, entries, name, &mut of_each)?;
+                    let index = (entries.iter()).position(|entry| entry.name.as_bytes() == name);
+                    let index = index.ok_or(Error::NotFound)?;
+                    found.id = found.id.child(index);
+                    match &entries[index].node {
+                        Node::Folder(inner) => What::Folder(inner),
+                        Node::Value(key) => What::Value(*key),
+                        Node::Outside(key) => What::Outside(*key),
+                        Node::Numbered(key, inner) => What::Numbers(*key, inner),
+                        // `Tree::new` has checked that no second name is on that path, so this goes one step deep.
+                        Node::Same(path) => {
+                            let first = self.walk(source, path)?;
+                            found.id = first.id;
+                            first.what
+                        }
+                    }
                 }
-                What::Numbers(key) => {
+                What::Numbers(key, inner) => {
                     let number = number(name).ok_or(Error::NotFound)?;
                     if source.next(key, number) != Some(number) {
                         return Err(Error::NotFound);
@@ -48,57 +66,17 @@ impl<K: Copy> Tree<K> {
                     // Not the folder itself, which has the number 0 too.
                     found.id = found.id.child(0);
                     found.id.number = number;
-                    found.what = What::Folder(of_each);
+                    What::Folder(inner)
                 }
                 What::Value(_) => return Err(Error::NotFound),
                 What::Outside(_) => {
-                    found.rest = rest;
+                    let start = path.len() - rest.len() - name.len();
+                    found.rest = path.get(start..).unwrap_or_default();
                     break;
                 }
-            }
-            rest = behind;
+            };
         }
         Ok(found)
-    }
-
-    /// Goes to the entry with this name, and from a second name to the first one.
-    fn step(
-        &self,
-        id: Id,
-        entries: &'static [Entry<K>],
-        name: &str,
-        of_each: &mut &'static [Entry<K>],
-    ) -> Result<(Id, What<K>), Error> {
-        let index = entries.iter().position(|entry| entry.name == name);
-        let index = index.ok_or(Error::NotFound)?;
-        let id = id.child(index);
-        let what = match &entries[index].node {
-            Node::Folder(inner) => What::Folder(inner),
-            Node::Value(key) => What::Value(*key),
-            Node::Outside(key) => What::Outside(*key),
-            Node::Numbered(key, inner) => {
-                *of_each = inner;
-                What::Numbers(*key)
-            }
-            Node::Same(path) => return self.first(path, of_each),
-        };
-        Ok((id, what))
-    }
-
-    /// The entry of a second name. [`Tree::new`] has checked that it is there and is no second name.
-    fn first(
-        &self,
-        path: &'static str,
-        of_each: &mut &'static [Entry<K>],
-    ) -> Result<(Id, What<K>), Error> {
-        let mut at = (Id::ROOT, What::Folder(self.0));
-        for name in path.split('/').skip(1) {
-            let What::Folder(entries) = at.1 else {
-                return Err(Error::NotFound);
-            };
-            at = self.step(at.0, entries, name, of_each)?;
-        }
-        Ok(at)
     }
 }
 
@@ -109,7 +87,7 @@ impl<'p, K: Copy> Found<'p, K> {
     }
 
     pub fn is_folder(&self) -> bool {
-        matches!(self.what, What::Folder(_) | What::Numbers(_))
+        matches!(self.what, What::Folder(_) | What::Numbers(..))
     }
 
     /// For a [`Node::Outside`]: its key, and the path behind it, without a `/` in front. That is empty for the
@@ -125,27 +103,49 @@ impl<'p, K: Copy> Found<'p, K> {
     pub fn read(&self, source: &mut dyn Source<K>, out: &mut dyn fmt::Write) -> Result<(), Error> {
         match self.what {
             What::Value(key) => source.read(key, self.id.number, out),
-            What::Folder(_) | What::Numbers(_) => Err(Error::Folder),
+            What::Folder(_) | What::Numbers(..) => Err(Error::Folder),
             What::Outside(_) => Err(Error::Outside),
         }
     }
 }
 
-/// Returns what is behind the first `/`.
-fn check(path: &str) -> Result<&str, Error> {
-    let names = path.strip_prefix('/').ok_or(Error::BadPath)?;
-    let wrong = |name: &str| matches!(name, "" | "." | "..");
-    if path.len() > MAX_PATH
-        || path.bytes().any(|byte| byte.is_ascii_control())
-        || !names.is_empty() && names.split('/').any(wrong)
-    {
+/// Takes the `/` and the name behind it. None at the end, and for the root.
+fn next_name<'p>(rest: &mut &'p [u8]) -> Option<&'p [u8]> {
+    let [_, behind @ ..] = *rest else {
+        return None;
+    };
+    let end = behind.iter().position(|&byte| byte == b'/');
+    let name;
+    (name, *rest) = behind.split_at(end.unwrap_or(behind.len()));
+    (!name.is_empty()).then_some(name)
+}
+
+fn check(path: &[u8]) -> Result<(), Error> {
+    let starts_right = path.first() == Some(&b'/');
+    if !starts_right || path.len() > MAX_PATH || path.iter().any(u8::is_ascii_control) {
         return Err(Error::BadPath);
     }
-    Ok(names)
+    let mut rest = path;
+    while rest.len() > 1 {
+        if matches!(next_name(&mut rest), None | Some(b"." | b"..")) || rest == b"/" {
+            return Err(Error::BadPath);
+        }
+    }
+    Ok(())
 }
 
 /// Only as a list shows it: no sign, and no 0 in front.
-fn number(name: &str) -> Option<u16> {
-    let is_exact = name == "0" || !name.starts_with(['0', '+']);
-    name.parse().ok().filter(|_| is_exact)
+fn number(name: &[u8]) -> Option<u16> {
+    if name.len() > 1 && name[0] == b'0' {
+        return None;
+    }
+    let mut number = 0u32;
+    for byte in name {
+        let digit = byte.wrapping_sub(b'0');
+        if digit > 9 || number > u32::from(u16::MAX) {
+            return None;
+        }
+        number = number * 10 + u32::from(digit);
+    }
+    number.try_into().ok()
 }

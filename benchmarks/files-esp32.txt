@@ -1,0 +1,15 @@
+Files of the `auris` package and the shell's commands for them, on the ESP32. 2 January 2027.
+settings profile micro, release build, in the working tree on top of commit 0f3b8855. The change after it adds this file
+settings board: ESP32 DevKit V1, revision 3.1, 4 MiB of flash. Nothing wired to it, and nobody at it
+
+scripts/run.sh files 20 "files done"           passed, with two more restarts
+  At first, the volume still had blocks of an older test. The program said "storage: Unknown" and erased nothing.
+  After these 64 KiB were erased by hand:
+  starts in flash   3, 4, 5. Writing the program had started it before, so the first number is not 1
+  starts in RAM     1, 1, 1
+scripts/run.sh volume-test 180 "volume tests done"   all passed, with 12 resets at random moments while files were written
+scripts/shell_test.sh board files              135 checks, all passed
+  the thread of the shell used 5488 of 8192 bytes of stack, and the thread that mounts 4784 of 8192
+
+Only the emulator shows whether something behind the volumes was written. There, nothing was.
+Not covered: cuts of the real power while files are written, and a signed release with these commands.

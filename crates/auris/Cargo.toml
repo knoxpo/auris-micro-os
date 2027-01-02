@@ -20,13 +20,17 @@ panic-handler = ["auris-start-esp32?/panic-handler"]
 update = ["auris-start-esp32?/update"]
 # The module `shell`, which answers commands over the serial line. It is open to whoever has the cable, unless
 # this is a release.
-shell = ["dep:auris-shell", "auris-start-esp32?/shell"]
+shell = ["dep:auris-names", "dep:auris-shell", "auris-start-esp32?/shell"]
 # The command `threads`, and with it `auris inspect tasks`, also shows the processor time of each thread.
 task-times = ["shell", "auris-start-esp32?/task-times"]
 # What a release makes of `shell`. `auris` chooses these from `auris.toml`, so a project does not name them.
 shell-signed = ["shell", "auris-start-esp32?/shell-signed"]
 shell-control = ["shell", "auris-start-esp32?/shell-control"]
 shell-off = ["shell", "auris-start-esp32?/shell-off"]
+# The module `settings`: values with names and types that stay in flash. With `shell`, also its commands.
+settings = ["dep:auris-storage", "auris-start-esp32?/settings"]
+# The module `storage`: files in volumes. `auris build` turns it on for a project with a volume in `auris.toml`.
+storage = ["dep:auris-fs", "auris-start-esp32?/storage"]
 # The module `log`, whose messages are short on the cable, because their texts stay on the computer.
 log = ["dep:auris-log", "auris-start-esp32?/log"]
 # Pretended devices in `auris::device`, and the tests that every driver has to pass. Only for tests on the
@@ -73,6 +77,14 @@ name = "kept"
 required-features = ["sleep"]
 
 [[test]]
+name = "settings"
+required-features = ["settings"]
+
+[[test]]
+name = "storage"
+required-features = ["storage"]
+
+[[test]]
 name = "decorators_shell"
 required-features = ["shell"]
 
@@ -83,16 +95,19 @@ auris-clock = { workspace = true, optional = true }
 auris-crash.workspace = true
 auris-device.workspace = true
 auris-ds18b20.workspace = true
+auris-fs = { workspace = true, optional = true }
 auris-gpio-button.workspace = true
 auris-gpio-led.workspace = true
 auris-kernel.workspace = true
 auris-log = { workspace = true, optional = true }
 auris-macros.workspace = true
+auris-names = { workspace = true, optional = true }
 auris-one-wire.workspace = true
 auris-power.workspace = true
 auris-shell = { workspace = true, optional = true }
 auris-sleep = { workspace = true, optional = true }
 auris-start-esp32 = { workspace = true, optional = true }
+auris-storage = { workspace = true, optional = true }
 auris-supervisor.workspace = true
 auris-vl53l0x.workspace = true
 embassy-executor = { workspace = true, optional = true }

@@ -32,8 +32,8 @@ pub trait Device {
     fn stop(&mut self);
     /// Sends what is still in the send buffer, and restarts. On a chip, it never returns.
     fn restart(&mut self);
-    /// Says how it sleeps and what keeps it awake, with [`power`](crate::power). A program that never sleeps
-    /// leaves this as it is, and does not hold the code for it.
+    /// Says how it sleeps and what keeps it awake, with [`power`](crate::power), and what it knows about its
+    /// battery. A device that never sleeps and has no battery leaves this as it is.
     fn power(&mut self, out: &mut dyn Write) -> fmt::Result {
         out.write_str(NEVER_SLEEPS)
     }
@@ -75,6 +75,16 @@ pub enum Activity {
     Ready,
     /// Waits for time or for an event.
     Waiting,
+}
+
+impl Activity {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Running => "running",
+            Self::Ready => "ready",
+            Self::Waiting => "waiting",
+        }
+    }
 }
 
 pub struct BuiltIn {
@@ -277,11 +287,7 @@ fn threads(call: &mut Call, _: Numbers) -> Done {
         " #  NAME              PRIORITY  STATE    MOST STACK USED"
     );
     call.device.threads(&mut |number, thread| {
-        let activity = match thread.activity {
-            Activity::Running => "running",
-            Activity::Ready => "ready",
-            Activity::Waiting => "waiting",
-        };
+        let activity = thread.activity.name();
         let _ = writeln!(
             out,
             "{number:>2}  {:<16}  {:>8}  {activity:<7}  {} of {}",
@@ -303,11 +309,7 @@ fn threads(call: &mut Call, _: Numbers) -> Done {
         " #  NAME              PRIORITY  STATE    PROCESSOR TIME  MOST STACK USED"
     );
     call.device.threads(&mut |number, thread| {
-        let activity = match thread.activity {
-            Activity::Running => "running",
-            Activity::Ready => "ready",
-            Activity::Waiting => "waiting",
-        };
+        let activity = thread.activity.name();
         let _ = writeln!(
             out,
             "{number:>2}  {:<16}  {:>8}  {activity:<7}  {:>8}.{:03} s      {} of {}",
@@ -330,7 +332,7 @@ fn threads(call: &mut Call, _: Numbers) -> Done {
 }
 
 /// With a comma for the thousands.
-struct Bytes(usize);
+pub(crate) struct Bytes(pub(crate) usize);
 
 impl fmt::Display for Bytes {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {

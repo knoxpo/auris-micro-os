@@ -291,3 +291,35 @@ fn without_updates_nothing_can_be_written() {
         assert_eq!(sim.data, vec![0; FLASH_END as usize]);
     }
 }
+
+/// A disk for files knows its flash only through `dyn`. Nothing there can say that a program may start.
+#[test]
+fn flash_behind_dyn_reads_and_writes_but_loads_nothing() {
+    struct Loads(Sim);
+    impl Flash for Loads {
+        type Error = ();
+        fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), ()> {
+            self.0.read(offset, buf)
+        }
+        fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), ()> {
+            self.0.program(offset, data)
+        }
+        fn erase_sector(&mut self, offset: u32) -> Result<(), ()> {
+            self.0.erase_sector(offset)
+        }
+    }
+    let mut flash = Loads(Sim::new());
+    let mut known = &mut flash;
+    assert_eq!(Flash::loadable(&mut known, 0x2000, 4), Ok(true));
+
+    let mut hidden: &mut dyn Flash<Error = ()> = &mut flash;
+    let mut view = RegionFlash::new(&mut hidden, REGION, SECTOR, || ());
+    view.program(0x2000, &[1; 4]).unwrap();
+    let mut back = [0; 4];
+    view.read(0x2000, &mut back).unwrap();
+    assert_eq!(back, [1; 4]);
+    view.erase_sector(0x2000).unwrap();
+    view.read(0x2000, &mut back).unwrap();
+    assert_eq!(back, [0xFF; 4]);
+    assert_eq!(view.loadable(0x2000, 4), Ok(false));
+}

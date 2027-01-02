@@ -640,13 +640,7 @@ fn each_rule_for_the_metadata_has_a_failing_example() {
             "\"i2c\"",
             "\"uart\"",
             16,
-            "a driver of version 2 of the driver interface cannot have the type uart, because there is no common trait for it yet. Such a driver has to be part of Auris. The types are: gpio-input, gpio-output, pwm, i2c",
-        ),
-        (
-            "\"i2c\"",
-            "\"bit-output\"",
-            16,
-            "the type bit-output is planned and does not work yet",
+            "a driver of version 2 of the driver interface cannot have the type uart, because there is no common trait for it yet. Such a driver has to be part of Auris. The types are: gpio-input, gpio-output, pwm, i2c, bit-output",
         ),
         (
             "\"i2c\"",

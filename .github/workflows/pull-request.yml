@@ -50,8 +50,6 @@ jobs:
           persist-credentials: false
       # What scripts/setup.sh does, which is only for the Mac.
       - name: Install the pinned tools
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: |
           rustup toolchain install
           cargo run --locked -p auris-cli --target-dir target/host -- setup --yes

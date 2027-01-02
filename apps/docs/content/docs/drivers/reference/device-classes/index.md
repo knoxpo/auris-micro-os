@@ -13,6 +13,8 @@ All of this is in `auris::device`, and in the package `auris-device` for a drive
 |---|---|
 | [Lights](light.md) | `light.v1`, `light.dim.v1`, `light.color.v1`, `light.strip.v1` and `light.bank.v1` |
 | [Light sensors](light-sensor.md) | `sensor.light.v1` and `sensor.light.continuous.v1` |
+| [Temperature and humidity](climate.md) | `sensor.temperature.v1`, `sensor.humidity.v1` and `sensor.climate.v1` |
+| [Distance sensors](distance.md) | `sensor.distance.v1` |
 | [For drivers](for-drivers.md) | The clock, and what the board module gives to a driver |
 
 Pretended devices and the checks for drivers are in [Testing](../../testing/index.md).

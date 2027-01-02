@@ -91,11 +91,12 @@ repository acme/auris-packages acme- "$address" false
 serves first "$address" "$packages"
 
 # The driver for a distance sensor, as a package of somebody else.
-cp drivers/vl53l0x/src/lib.rs "$work/distance/src"
+# Without its class, because auris-device is not in the registry yet at this point, and an old project has none.
+sed '/class/d' drivers/vl53l0x/src/lib.rs >"$work/distance/src/lib.rs"
 {
   printf '[package]\nname = "acme-distance"\nversion = "1.0.0"\nedition = "2024"\nlicense = "MIT"\n'
   printf 'description = "A driver"\npublish = ["acme"]\n\n'
-  sed -n '/^\[package\.metadata\.auris\]/,/^\[lib\]/p' drivers/vl53l0x/Cargo.toml
+  sed -n '/^\[package\.metadata\.auris\]/,/^\[lib\]/{/^provides/!p;}' drivers/vl53l0x/Cargo.toml
   printf 'doctest = false\n[dependencies]\nembedded-hal = "1"\n'
 } >"$work/distance/Cargo.toml"
 echo target >"$work/distance/.gitignore"

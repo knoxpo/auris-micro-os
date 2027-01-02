@@ -1,7 +1,8 @@
 #!/bin/bash
-# The same program file with two unlike light sensors, examples/light.rs, in Espressif's emulator. It fails if the
-# two examples differ in more than the board file and the driver, or if one does not run to its end with the limits
-# of its own driver. The emulator has no sensor, so this shows no value of light. Uses no board.
+# The same program file with two unlike light sensors, examples/light.rs, and another one with two unlike lights,
+# examples/lamp.rs, in Espressif's emulator. It fails if the two examples for the sensors differ in more than the
+# board file and the driver, or if one does not run to its end with the limits of its own driver. The emulator
+# has no sensor and no LED, so this shows no light. Uses no board.
 # Without the emulator, which `setup.sh emulator` gets, it says SKIPPED.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -25,4 +26,9 @@ run() {
 }
 run light-bh1750 "up to 27306 lx, one value in about 180 ms"
 run light-veml7700 "up to 12351 lx, one value in about 263 ms"
-echo "light sensors: one program ran with both in the emulator"
+# The emulator has no I2S, so lamp-strip runs only on a board.
+for lamp in lamp-pin lamp-pwm; do
+  out=$(scripts/emulator.sh "$lamp" 60 "lamp done" 2>&1) || { echo "$out"; fail "$lamp did not run"; }
+  [ "$(grep -c "lamp is o" <<<"$out")" = 6 ] || { echo "$out"; fail "$lamp did not blink three times"; }
+done
+echo "light sensors and lights: one program for each kind ran with both in the emulator"

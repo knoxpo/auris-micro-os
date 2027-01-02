@@ -9,8 +9,14 @@ pub use auris_one_wire::{
 };
 pub use auris_start_esp32::io::one_wire::ThreadOneWire;
 
-use super::{Reading, Sleep};
-use crate::ThreadCx;
+use super::{Reading, Sleep, ThreadClock};
+use crate::{
+    ThreadCx,
+    device::{
+        self,
+        temperature::v1::{self, TemperatureLimits},
+    },
+};
 
 /// A 1-Wire bus, for any number of devices and threads. Copies are the same bus.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,6 +54,19 @@ impl TemperatureSensor {
         Self { bus }
     }
 
+    /// For a program that takes any temperature sensor, with the trait `TemperatureSensor` of
+    /// `auris::device`. As with [`measure`](Self::measure), it has to be the only device on its bus. The bus
+    /// is free for others between two measurements, and each measurement waits until no other thread has it.
+    ///
+    /// What it gives keeps the sensor until it is dropped, also if nothing uses it any more. To call
+    /// `measure` in the same function, pass it on directly or `drop` it first.
+    ///
+    /// # Panics
+    /// A measurement does, if this thread has the bus itself at that moment, from [`OneWire::in_thread`].
+    pub fn in_thread<'a>(&'a mut self, cx: &'a ThreadCx) -> impl v1::TemperatureSensor + use<'a> {
+        InThread { bus: self.bus, cx }
+    }
+
     /// Measures once, if this is the only device on its bus. The thread sleeps for up to 750 ms, or a
     /// second if the sensor stops halfway, and other threads cannot use the bus meanwhile. Without a
     /// sensor it fails at once, and one that comes back works at the next call.
@@ -74,5 +93,25 @@ impl TemperatureSensor {
             value,
             at: cx.now(),
         })
+    }
+}
+
+/// Takes the bus only while it measures, because nobody else can use it meanwhile.
+struct InThread<'a> {
+    bus: OneWire,
+    cx: &'a ThreadCx,
+}
+
+impl v1::TemperatureSensor for InThread<'_> {
+    fn temperature_limits(&self) -> TemperatureLimits {
+        auris_ds18b20::LIMITS
+    }
+
+    async fn measure_temperature(
+        &mut self,
+    ) -> Result<device::Reading<v1::Temperature>, device::Error> {
+        let sensor = Ds18b20::new(self.bus.in_thread(self.cx));
+        let mut sensor = sensor.with_clock(ThreadClock::new(self.cx));
+        sensor.measure_temperature().await
     }
 }

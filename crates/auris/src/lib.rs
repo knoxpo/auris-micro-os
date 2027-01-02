@@ -143,6 +143,19 @@ pub use auris_macros::command;
 ///
 /// The decorators use [`app!`], so a program has either this or `app!`.
 pub use auris_macros::main;
+/// Makes the module `storage` from the volumes in `auris.toml`. Use it once, at the top of the program, and not also in
+/// a library: the second one gets [`Busy`](storage::Error::Busy) for every volume in flash. Needs the
+/// feature `storage`, which `auris build` turns on.
+///
+/// The module has two macros, which take the name of a volume. A name that is not in `auris.toml` does not compile:
+///
+/// - `storage::mount!(&cx, "data")` gives the files of a volume, as [`Files`](storage::Files).
+/// - `storage::volume!("data")` gives the [`Volume`](storage::Volume) itself, to erase it or to use it without files.
+///
+/// The place of each volume in flash is in `storage.lock`, which `auris build` writes. Keep that file in Git: devices
+/// have their files at these places.
+#[cfg(feature = "storage")]
+pub use auris_macros::storage;
 /// Makes an `async fn` a task, which an async [`main`] or [`run_tasks`] spawns. Needs the feature `async`.
 ///
 /// ```
@@ -200,8 +213,14 @@ pub use {embassy_futures, embassy_sync, embassy_time};
 // The start package has code only for the chip.
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
 pub mod power;
+#[cfg(feature = "settings")]
+pub mod settings;
 #[cfg(feature = "shell")]
 pub mod shell;
+#[cfg(feature = "storage")]
+pub mod storage;
+#[cfg(feature = "shell")]
+pub mod tree;
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
 pub mod wiring;
 
@@ -350,6 +369,21 @@ macro_rules! __if_async {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __if_async {
+    ($($code:tt)*) => {};
+}
+
+/// The same for the feature `shell`.
+#[cfg(feature = "shell")]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __if_shell {
+    ($($code:tt)*) => { $($code)* };
+}
+
+#[cfg(not(feature = "shell"))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __if_shell {
     ($($code:tt)*) => {};
 }
 

@@ -11,6 +11,8 @@ publish.workspace = true
 pretended-sleep = ["auris/pretended-sleep"]
 # After the tests, one night of 8 hours.
 night = []
+# Other tests in their place, of the setting timed_wake_is_use = false.
+timed-wake = []
 
 [[bin]]
 name = "example-esp32-schedule-test"

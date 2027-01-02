@@ -5,6 +5,7 @@ code:
   - tools/cli/src/shell.rs
   - tools/cli/src/shell/link.rs
   - tools/cli/src/shell/line.rs
+  - tools/cli/src/shell/folder.rs
   - crates/shell/src/signed.rs
   - tools/cli/tests/shell.rs
 ---
@@ -36,12 +37,35 @@ What the program prints appears above the line that you type, in a darker colour
 | Key | What it does |
 |---|---|
 | Up and Down | The lines from before. They are gone when you leave |
-| Tab | Completes a command, with the name of its app, or lists all that fit |
+| Tab | Completes a command, with the name of its app, or a name in the [tree](#move-through-the-tree). Or lists all that fit |
 | Left, Right, Home, End, Backspace, Delete | Change the line |
 | Ctrl-W, Ctrl-U, Ctrl-K | Delete the word before the cursor, everything before it, or everything after it |
 | Ctrl-L | Clears the screen |
 | Ctrl-C | Drops the line. While a command runs, it stops waiting for it |
 | Ctrl-D | Ends, if the line is empty |
+
+## Move through the tree
+
+With the [tree of names](../sdk/shell.md#the-tree-of-names) in the program, there are `cd` and `pwd`:
+
+```
+lamp> cd /proc/3
+lamp /proc/3> cat stack
+1,284 of 4,096
+lamp /proc/3> cd ../../sys
+lamp /sys> cat uptime
+1 min 1 s
+```
+
+`auris` remembers the folder, and the device knows nothing of it. It always gets the whole path, and in a release, that is what is signed.
+
+- **`cd` alone goes to `/`,** and `ls` alone lists the folder.
+- **Only paths are changed:** those of `ls`, `cat` and `stat` of the tree, and of the [commands for files](../sdk/storage.md#in-the-shell). A command of your own gets its text as you typed it, also if it has one of these names.
+- **In `/`, `data/a.txt` stays the file of the volume `data`.** In any other folder, a path is meant from there. So in `/`, `write`, `cp`, `mv`, `rm` and `mkdir` need the short name or the whole path.
+- **After a restart or with another program,** the folder is `/` again. `auris` sees a restart by what the chip prints then.
+- **A program with its own `cd` or `pwd`** keeps it, and then that one runs. Without the `stat` of the tree, there is no `cd` or `pwd`.
+
+Scripts have no folder. `auris shell "ls /sys"` needs the whole path each time. `help` comes from the device, so it does not list `cd` and `pwd`, but Tab does.
 
 ## In scripts
 

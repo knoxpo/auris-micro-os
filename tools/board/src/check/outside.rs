@@ -234,11 +234,13 @@ impl Checker<'_> {
             let place = address(section, &bus.value, &name, later);
             problems.extend(place.err());
         }
+        let class = super::class_of(section).map_err(|problem| vec![problem])?;
         match given {
             Some(given) if problems.is_empty() => Ok(Device {
                 name,
                 line: section.line,
                 driver: driver.to_owned(),
+                class,
                 kind: "",
                 place: places.join(", "),
                 pins,
@@ -272,7 +274,7 @@ impl Checker<'_> {
     ) -> Result<(&'static str, String, Option<u8>), Problem> {
         let how = match part {
             Part::Input => Use::Input,
-            Part::Output | Part::Pwm => Use::Output,
+            Part::Output | Part::Pwm | Part::Bits => Use::Output,
             Part::I2c => {
                 let bus = bus_name(bind, key, driver, I2C, buses)?;
                 return Ok((I2C_BUS, bus, None));
@@ -295,6 +297,16 @@ impl Checker<'_> {
                 "::auris::wiring::PwmOutput::new({at}, {output}, {timer}, {hz}, {active_low})"
             );
             ("PwmOutput", value)
+        } else if part == Part::Bits {
+            let most = self.target.shared.bit_outputs;
+            if later.bit_outputs == most {
+                let text = format!(
+                    "{name} needs an output for bits, but the chip has only {most}, and another device has it. Leave one out"
+                );
+                return Err(section.problem("", Some("HW-010"), text));
+            }
+            later.bit_outputs += 1;
+            (BITS, format!("::auris::wiring::BitPulses::new({at})"))
         } else if part == Part::Input {
             let pull = self.pull(section, pin)?;
             self.glitch(bind, key, name, later);
@@ -363,6 +375,8 @@ impl Checker<'_> {
 
 /// The type for a bus.
 pub const I2C_BUS: &str = "I2cBus";
+/// The type for an output for bits.
+pub const BITS: &str = "BitPulses";
 
 fn i2c_address(section: &Section, driver: &str, addresses: &[u32]) -> Result<String, Problem> {
     let hex = |n: &u32| format!("0x{n:02x}");

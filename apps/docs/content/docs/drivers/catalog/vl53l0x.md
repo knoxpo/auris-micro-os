@@ -15,6 +15,7 @@ The sensor from ST measures with a laser how far away something is. You get a di
 |---|---|
 | Package | `auris-vl53l0x` |
 | In the program | [`DistanceSensor`](../reference/devices/distance.md) |
+| Provides | [`sensor.distance.v1`](../reference/device-classes/distance.md), with `in_thread` |
 | Connected by | I2C, at `0x29` |
 | Takes | About 40 ms for a value. The thread sleeps meanwhile |
 | Memory | 208 bytes of stack and 12 for an answer, no heap |

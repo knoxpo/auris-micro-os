@@ -219,8 +219,16 @@ fn wrong_settings_are_refused() {
             ":8: off_mode is only for the time between off_at and on_at",
         ),
         (
+            "mode = \"deep\"\nwake_every = \"1h\"\ntimed_wake_is_use = false\n",
+            ":8: timed_wake_is_use needs after: it says whether a wake-up by time keeps the device awake for that long",
+        ),
+        (
+            "mode = \"deep\"\nafter = \"1min\"\nwake_every = \"1h\"\ntimed_wake_is_use = \"no\"\n",
+            ":9: timed_wake_is_use in [services.sleep] has to be",
+        ),
+        (
             "mode = \"deep\"\nwake = \"1s\"\n",
-            ":7: unknown setting wake in [services.sleep]. The settings there are: mode, after, wake_every, wake_at, off_at, on_at, off_mode",
+            ":7: unknown setting wake in [services.sleep]. The settings there are: mode, after, wake_every, wake_at, off_at, on_at, off_mode, timed_wake_is_use",
         ),
         (
             "mode = \"deep\"\nwake_every = 15\n",
@@ -280,6 +288,7 @@ fn the_module_sets_the_sleep_up_before_anything_else() {
             light_when_off: false,
             // In milliseconds, or 0.
             after: 0,
+            timed_wake_is_use: true,
         };
         ::auris::sleep::__set_up(&SLEEP);
         ::core::option::Option::Some(Self {
@@ -491,6 +500,23 @@ fn a_device_that_is_awake_most_of_the_time_gets_a_warning() {
             assert_eq!(text.starts_with(start), warned, "{service}{text}");
             assert_eq!(text.is_empty(), !warned, "{service}{text}");
         }
+    }
+}
+
+#[test]
+fn a_wake_up_by_time_is_use_unless_the_settings_say_no() {
+    let service = "mode = \"deep\"\nafter = \"5min\"\nwake_every = \"5min\"\n";
+    for (line, is_use) in [
+        ("", true),
+        ("timed_wake_is_use = true\n", true),
+        ("timed_wake_is_use = false\n", false),
+    ] {
+        let project = read(&format!("{service}{line}"), "").unwrap();
+        let module = project.module();
+        let expected = format!("            timed_wake_is_use: {is_use},\n");
+        assert!(module.contains(&expected), "{module}");
+        // It is awake for a moment after each step only.
+        assert_eq!(lines(&project.warnings).is_empty(), !is_use, "{line}");
     }
 }
 

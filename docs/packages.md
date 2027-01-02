@@ -82,7 +82,7 @@ those that a package has, and `uses` those that it calls. If a package uses `clo
 has only `clock.v1`, the build stops. If no package provides it at all, the build goes on, because the
 program itself may do that.
 
-Auris has the first ones for lights and light sensors, in `crates/device`. A light on a pin,
+Auris has the first ones for lights and for sensors of light, temperature, humidity and distance, in `crates/device`. A light on a pin,
 `auris-gpio-led`, provides `light.v1`. [Kinds of devices](../apps/docs/content/docs/drivers/device-classes.md)
 lists them all. A board file asks for one with `class`.
 
@@ -141,8 +141,8 @@ The board module writes the same call for every driver:
   driver on I2C.
 - The clock has `DelayNs` of `embedded-hal-async`, and `Clock` of `auris-device`. Every driver takes it.
 - A binding has the trait of `embedded-hal`, and on I2C that of `embedded-hal-async`. `new` does nothing on the bus.
-- The types of a binding are `gpio-input`, `gpio-output`, `pwm` and `i2c`, at most one `i2c`. `spi` and `bit-output` are
-  planned. A driver that needs the ADC, a pulse input, 1-Wire or a UART has to be part of Auris. `optional`, `interrupt`
+- The types of a binding are `gpio-input`, `gpio-output`, `pwm`, `i2c` and `bit-output`, at most one `i2c`. `bit-output` has
+  the trait `BitOutput` of `auris-device`, for a strip of LEDs, and the ESP32 has one. `spi` is planned. A driver that needs the ADC, a pulse input, 1-Wire or a UART has to be part of Auris. `optional`, `interrupt`
   and `exclusive` do not work yet.
 - Names of bindings and options are small letters, digits and `_`, and no word of Rust. An option cannot be named
   `driver`, `class`, `bind`, `address`, `pull`, `active_low` or `frequency_hz`.
@@ -177,7 +177,7 @@ All wrong packages are reported at once, one problem for each. With `--json` the
 
 ## The packages of Auris
 
-The seven packages in [drivers/](../drivers) have this metadata. Six are of version 1, and `auris-pwm-led` is of version 2. They name no chip and no profile,
+The nine packages in [drivers/](../drivers) have this metadata. Six are of version 1. `auris-pwm-led`, `auris-rgb-led` and `auris-ws2812` are of version 2. They name no chip and no profile,
 because their code knows none. `bind` of the six has to be the same as in the
 [list of drivers](../tools/board/src/drivers.rs) that board files use, and a test compares the two.
 
@@ -185,7 +185,9 @@ Their `stack_bytes` were measured on 28 December 2026, and those of `auris-ds18b
 in one small program for the ESP32, built with the settings of a release, by adding up the stack of
 each function in the machine code. Pins, bus and delay were empty functions outside the count.
 Another program can differ a little, because the compiler puts functions together in other ways. The 32 bytes of
-`auris-pwm-led` were read on 30 December 2026 from the machine code of a program that uses it through the board file.
+`auris-pwm-led` were read on 30 December 2026 from the machine code of a program that uses it through the board file, and
+the 80 bytes of `auris-rgb-led` in the same way on 2 January 2027. Those of `auris-ws2812` are the whole stack of a
+function that uses it, without the 180 bytes for the 60 LEDs.
 
 ## Not checked yet
 

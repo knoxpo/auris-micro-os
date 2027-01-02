@@ -69,12 +69,53 @@ impl Battery {
         let millivolts = voltage.as_ref().ok().map(|r| r.value.millivolts);
         let level = self.rules.update(now, millivolts);
         LATEST.set(now, level);
+        #[cfg(all(feature = "shell", not(feature = "shell-off")))]
+        shown::keep(cx, now, level, voltage);
         Supply::Battery { level, voltage }
     }
 
     #[doc(hidden)]
     pub fn is_enough() -> bool {
         LATEST.is_enough(port::now())
+    }
+}
+
+/// The last reading, for `auris inspect power`. Only a program with a shell holds this.
+#[cfg(all(feature = "shell", not(feature = "shell-off")))]
+mod shown {
+    use core::fmt::{self, Debug, Write};
+
+    use auris_kernel::{Deadline, Mutex, port};
+    use auris_start_esp32::shell;
+
+    use super::{AnalogError, Level, Reading, ThreadCx, Voltage};
+
+    type Last = (u64, Level, Result<Reading<Voltage>, AnalogError>);
+    static LAST: Mutex<Option<Last>> = Mutex::new(None);
+
+    pub fn keep(
+        cx: &ThreadCx,
+        now: u64,
+        level: Level,
+        voltage: Result<Reading<Voltage>, AnalogError>,
+    ) {
+        if let Ok(mut last) = LAST.lock(cx, Deadline::NEVER) {
+            *last = Some((now, level, voltage));
+        }
+        shell::show_battery(show);
+    }
+
+    fn show(cx: &ThreadCx, out: &mut dyn Write) -> fmt::Result {
+        // Copied, so that a slow cable does not keep the thread that measures waiting.
+        let last = LAST.lock(cx, Deadline::NEVER).ok().and_then(|last| *last);
+        let Some((at, level, voltage)) = last else {
+            return Ok(());
+        };
+        let voltage = match &voltage {
+            Ok(reading) => Ok((reading.value.millivolts, reading.value.calibrated)),
+            Err(why) => Err(why as &dyn Debug),
+        };
+        auris_power::show(out, voltage, level, at, port::now())
     }
 }
 

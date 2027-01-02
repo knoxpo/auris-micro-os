@@ -90,7 +90,9 @@ dependencies = [
  "auris-clock",
  "auris-device",
  "auris-pwm-led",
+ "auris-rgb-led",
  "auris-sleep",
+ "auris-ws2812",
  "embedded-hal 1.0.0",
  "embedded-hal-async",
  "toml_edit",
@@ -121,6 +123,7 @@ name = "auris-chip-esp32"
 version = "0.1.0-preview.2"
 dependencies = [
  "auris-boot",
+ "auris-device",
  "auris-one-wire",
  "embedded-hal 1.0.0",
  "embedded-hal-async",
@@ -137,6 +140,7 @@ dependencies = [
  "auris-crash",
  "auris-link",
  "auris-log",
+ "auris-names",
  "auris-ota",
  "auris-ota-link",
  "auris-pack",
@@ -182,8 +186,17 @@ dependencies = [
 name = "auris-ds18b20"
 version = "0.1.0-preview.2"
 dependencies = [
+ "auris-device",
  "auris-one-wire",
  "embedded-hal 1.0.0",
+]
+
+[[package]]
+name = "auris-fs"
+version = "0.1.0-preview.2"
+dependencies = [
+ "auris-boot",
+ "auris-chip-esp32",
 ]
 
 [[package]]
@@ -212,6 +225,8 @@ dependencies = [
  "auris-boot",
  "auris-chip-esp32",
  "auris-crash",
+ "auris-device",
+ "auris-fs",
  "auris-kernel",
  "auris-one-wire",
  "auris-runtime-esp32",
@@ -268,6 +283,7 @@ dependencies = [
  "auris-crash",
  "auris-device",
  "auris-ds18b20",
+ "auris-fs",
  "auris-gpio-button",
  "auris-gpio-led",
  "auris-kernel",
@@ -275,12 +291,14 @@ dependencies = [
  "auris-log",
  "auris-macros",
  "auris-mock-indicator",
+ "auris-names",
  "auris-one-wire",
  "auris-power",
  "auris-pwm-led",
  "auris-shell",
  "auris-sleep",
  "auris-start-esp32",
+ "auris-storage",
  "auris-supervisor",
  "auris-vl53l0x",
  "critical-section",
@@ -360,6 +378,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "auris-rgb-led"
+version = "0.1.0-preview.2"
+dependencies = [
+ "auris-device",
+ "embedded-hal 1.0.0",
+]
+
+[[package]]
 name = "auris-runtime-esp32"
 version = "0.1.0-preview.2"
 dependencies = [
@@ -373,6 +399,7 @@ dependencies = [
  "auris-boot",
  "auris-crash",
  "auris-link",
+ "auris-names",
  "auris-ota",
  "auris-signature",
  "p256",
@@ -383,6 +410,7 @@ name = "auris-sht3x"
 version = "0.1.0-preview.2"
 dependencies = [
  "auris-c",
+ "auris-device",
  "embedded-hal 1.0.0",
 ]
 
@@ -406,6 +434,7 @@ dependencies = [
  "auris-chip-esp32",
  "auris-clock",
  "auris-crash",
+ "auris-fs",
  "auris-kernel",
  "auris-kernel-esp32",
  "auris-link",
@@ -416,6 +445,7 @@ dependencies = [
  "auris-shell",
  "auris-signature",
  "auris-sleep",
+ "auris-storage",
  "auris-supervisor",
 ]
 
@@ -448,7 +478,22 @@ dependencies = [
 name = "auris-vl53l0x"
 version = "0.1.0-preview.2"
 dependencies = [
+ "auris-device",
  "embedded-hal 1.0.0",
+]
+
+[[package]]
+name = "auris-volume"
+version = "0.1.0-preview.2"
+dependencies = [
+ "auris-fs",
+]
+
+[[package]]
+name = "auris-ws2812"
+version = "0.1.0-preview.2"
+dependencies = [
+ "auris-device",
 ]
 
 [[package]]
@@ -1095,6 +1140,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "example-esp32-files"
+version = "0.1.0-preview.2"
+dependencies = [
+ "auris-os",
+]
+
+[[package]]
 name = "example-esp32-flash-test"
 version = "0.1.0-preview.2"
 dependencies = [
@@ -1103,6 +1155,16 @@ dependencies = [
  "auris-kernel",
  "auris-kernel-esp32",
  "auris-runtime-esp32",
+]
+
+[[package]]
+name = "example-esp32-fs-size"
+version = "0.1.0-preview.2"
+dependencies = [
+ "auris-chip-esp32",
+ "auris-fs",
+ "auris-kernel-esp32",
+ "auris-os",
 ]
 
 [[package]]
@@ -1132,6 +1194,29 @@ dependencies = [
  "auris-kernel",
  "auris-kernel-esp32",
  "auris-runtime-esp32",
+]
+
+[[package]]
+name = "example-esp32-lamp-pin"
+version = "0.1.0-preview.2"
+dependencies = [
+ "auris-os",
+]
+
+[[package]]
+name = "example-esp32-lamp-pwm"
+version = "0.1.0-preview.2"
+dependencies = [
+ "auris-os",
+ "auris-pwm-led",
+]
+
+[[package]]
+name = "example-esp32-lamp-strip"
+version = "0.1.0-preview.2"
+dependencies = [
+ "auris-os",
+ "auris-ws2812",
 ]
 
 [[package]]
@@ -1199,7 +1284,9 @@ dependencies = [
  "acme-opt3001",
  "auris-os",
  "auris-pwm-led",
+ "auris-rgb-led",
  "auris-sht3x",
+ "auris-ws2812",
 ]
 
 [[package]]
@@ -1310,6 +1397,7 @@ dependencies = [
  "auris-chip-esp32",
  "auris-kernel-esp32",
  "auris-os",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -1358,6 +1446,19 @@ dependencies = [
  "auris-kernel",
  "auris-kernel-esp32",
  "auris-runtime-esp32",
+]
+
+[[package]]
+name = "example-esp32-strip-test"
+version = "0.1.0-preview.2"
+dependencies = [
+ "auris-boot",
+ "auris-chip-esp32",
+ "auris-kernel",
+ "auris-kernel-esp32",
+ "auris-os",
+ "auris-radio-esp32",
+ "auris-ws2812",
 ]
 
 [[package]]
@@ -1413,6 +1514,19 @@ version = "0.1.0-preview.2"
 dependencies = [
  "auris-chip-esp32",
  "auris-os",
+]
+
+[[package]]
+name = "example-esp32-volume-test"
+version = "0.1.0-preview.2"
+dependencies = [
+ "auris-boot",
+ "auris-chip-esp32",
+ "auris-fs",
+ "auris-kernel",
+ "auris-kernel-esp32",
+ "auris-runtime-esp32",
+ "auris-storage",
 ]
 
 [[package]]

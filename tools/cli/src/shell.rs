@@ -2,6 +2,7 @@
 //! The device runs them. This side has the history, Tab and colours, and shows what the program prints
 //! above the line that is typed. Nothing from the device reaches the terminal as it is.
 
+mod folder;
 mod line;
 mod link;
 
@@ -24,6 +25,7 @@ use crate::{
     output::{Failure, object, print, print_error, string},
     port, prompt, serial,
 };
+use folder::{CD, Folder, PWD, Wanted};
 use line::{Action, Line};
 use link::{Command, Device, End, Event, Link};
 
@@ -405,6 +407,23 @@ struct Session<'a> {
     command: String,
     /// Nobody waits for an earlier command any more, and it had not ended.
     may_run: bool,
+    folder: Folder,
+    /// The command that runs is a question of this side, so its output is not shown.
+    question: Option<Question>,
+}
+
+/// What this side asks the device by itself.
+struct Question {
+    what: What,
+    answer: Vec<u8>,
+    is_whole: bool,
+}
+
+enum What {
+    /// Whether this is a folder, for `cd`.
+    Folder(String),
+    /// What is in a folder, for Tab.
+    Names(Wanted),
 }
 
 /// Text from the device, which goes to the terminal line by line.
@@ -430,6 +449,8 @@ const TROUBLE: [&str; 7] = [
     "last crash",
 ];
 const TROUBLE_LINES: usize = 25;
+/// The chip starts anew. One of them can be lost behind a line that the restart broke off.
+const STARTS: [&str; 3] = ["ets ", "rst:", "Auris bootloader"];
 
 impl Printed {
     fn new(dim: bool) -> Self {
@@ -442,9 +463,10 @@ impl Printed {
         }
     }
 
-    /// Adds this, and hands over each line that is finished.
-    fn add(&mut self, bytes: &[u8], above: &mut Vec<Row>) {
+    /// Adds this, and hands over each line that is finished. Returns whether one of them says that the chip starts.
+    fn add(&mut self, bytes: &[u8], above: &mut Vec<Row>) -> bool {
         self.log.add(bytes);
+        let mut starts = false;
         for number in self.next..self.log.finished() {
             let Some(line) = self.log.line(number) else {
                 continue;
@@ -452,12 +474,14 @@ impl Printed {
             if TROUBLE.iter().any(|start| line.text.starts_with(start)) {
                 self.trouble = TROUBLE_LINES;
             }
+            starts |= STARTS.iter().any(|start| line.text.starts_with(start));
             if self.is_seen(line) {
                 above.push(self.row(line));
             }
             self.trouble = self.trouble.saturating_sub(1);
         }
         self.next = self.log.finished();
+        starts
     }
 
     /// The line that has no end yet.
@@ -531,6 +555,8 @@ impl<'a> Session<'a> {
             asked: Instant::now(),
             command: String::new(),
             may_run: false,
+            folder: Folder::default(),
+            question: None,
         };
         let mut is_told = false;
         session.link.open()?;
@@ -556,7 +582,7 @@ impl<'a> Session<'a> {
             }
             for event in events {
                 match event {
-                    Event::Program(bytes) => session.program.add(&bytes, &mut session.above),
+                    Event::Program(bytes) => _ = session.program.add(&bytes, &mut session.above),
                     Event::End(End::Locked(why)) => return Err(Failure::failed(why)),
                     Event::End(_) => return Err(silent(session.port, session.link.heard)),
                     Event::Opened(device) => {
@@ -631,6 +657,8 @@ impl<'a> Session<'a> {
             return self.link.list(self.named);
         }
         self.listing = None;
+        // Only once all are known, because the program can have its own.
+        self.commands.extend(folder::own(&self.commands));
         Ok(())
     }
 
@@ -675,10 +703,14 @@ impl<'a> Session<'a> {
     }
 
     fn prompt(&self) -> String {
-        match &self.app.0 {
-            Some(app) => format!("{} {app}> ", self.device.name),
-            None => format!("{}> ", self.device.name),
-        }
+        let app = self.app.0.iter().map(String::as_str);
+        let folder = (!self.folder.is_root()).then(|| self.folder.path());
+        let parts: Vec<_> = [self.device.name.as_str()]
+            .into_iter()
+            .chain(app)
+            .chain(folder)
+            .collect();
+        format!("{}> ", parts.join(" "))
     }
 
     fn run(mut self) -> Result<(), Failure> {
@@ -733,8 +765,19 @@ impl<'a> Session<'a> {
     /// Takes what the device sent.
     fn take(&mut self, event: Event) -> Result<(), Failure> {
         match event {
-            Event::Program(bytes) => self.program.add(&bytes, &mut self.above),
-            Event::Output(bytes) => self.output.add(&bytes, &mut self.above),
+            Event::Program(bytes) => {
+                // Threads get their numbers anew then, for example.
+                if self.program.add(&bytes, &mut self.above) {
+                    self.folder = Folder::default();
+                }
+            }
+            Event::Output(bytes) => match &mut self.question {
+                Some(question) => question.answer.extend(bytes),
+                None => _ = self.output.add(&bytes, &mut self.above),
+            },
+            Event::Missing(_) if self.question.is_some() => {
+                self.question.iter_mut().for_each(|q| q.is_whole = false);
+            }
             Event::Missing(count) => {
                 self.output.finish(&mut self.above);
                 let note = format!("--- {} ---", lost_output(count));
@@ -745,6 +788,7 @@ impl<'a> Session<'a> {
                 let note = format!("--- {name} {version} runs now ---");
                 self.above.push(vec![coloured(YELLOW, note)]);
                 self.device = device;
+                self.folder = Folder::default();
                 // Once the command has ended.
                 self.is_new = true;
             }
@@ -760,6 +804,13 @@ impl<'a> Session<'a> {
             Event::End(end) => {
                 self.output.finish(&mut self.above);
                 let was_running = std::mem::replace(&mut self.may_run, end == End::Running);
+                let question = self.question.take();
+                if let Some(question) = question
+                    && (end == End::Worked || matches!(question.what, What::Names(_)))
+                {
+                    self.answered(question, end == End::Worked);
+                    return Ok(());
+                }
                 let problem = match end {
                     End::Worked => return Ok(()),
                     End::Failed(problem) => problem,
@@ -814,6 +865,11 @@ impl<'a> Session<'a> {
                 }
                 Action::Drop(text) => self.echo(&(text + "^C")),
                 Action::Show(commands) => {
+                    if let Some(wanted) = self.folder.wanted(&self.commands, &self.line.before()) {
+                        let line = format!("ls {}", folder::quoted(&wanted.folder));
+                        self.ask(line, What::Names(wanted))?;
+                        continue;
+                    }
                     for c in commands {
                         let call = format!("{} {}", c.call(), c.arguments);
                         let about = format!("{call:<27}  {}", c.help);
@@ -827,10 +883,71 @@ impl<'a> Session<'a> {
     }
 
     fn start_command(&mut self, line: &str) -> Result<(), Failure> {
-        if line.is_empty() {
+        let name = line.split(' ').next().unwrap_or_default();
+        if name.is_empty() {
             return Ok(());
         }
-        let line = self.app.line(line);
+        if folder::has_own(&self.commands, name) {
+            match name {
+                CD => match self.folder.target(line) {
+                    Ok(path) => {
+                        let line = format!("stat {}", folder::quoted(&path));
+                        self.ask(line, What::Folder(path))?;
+                    }
+                    Err(problem) => self.above.push(vec![coloured(RED, problem)]),
+                },
+                PWD if line == PWD => self.above.push(plain(self.folder.path())),
+                _ => self.above.push(vec![coloured(RED, WRONG_ARGUMENTS)]),
+            }
+            return Ok(());
+        }
+        let typed = self.app.line(line);
+        let whole = self.app.line(&self.folder.whole(&self.commands, line));
+        if link::check(&typed).is_ok() && link::check(&whole).is_err() {
+            let problem = "with the whole path, this command has more than 120 characters";
+            self.above.push(vec![coloured(RED, problem)]);
+            return Ok(());
+        }
+        self.send(whole)
+    }
+
+    /// Asks the device something that nobody typed.
+    fn ask(&mut self, line: String, what: What) -> Result<(), Failure> {
+        self.question = Some(Question {
+            what,
+            answer: Vec::new(),
+            is_whole: true,
+        });
+        self.send(self.app.line(&line))?;
+        if !self.link.is_busy() {
+            self.question = None;
+        }
+        Ok(())
+    }
+
+    fn answered(&mut self, question: Question, worked: bool) {
+        let text = String::from_utf8_lossy(&question.answer);
+        match question.what {
+            What::Folder(path) => {
+                let problem = match text.trim_end() {
+                    _ if !question.is_whole => "a part of the answer got lost. Try it again",
+                    "folder" => return self.folder.go(path),
+                    _ => "this is no folder",
+                };
+                self.above.push(vec![coloured(RED, problem)]);
+            }
+            // Names that did not arrive could make a wrong one look like the only one.
+            What::Names(wanted) if worked && question.is_whole => {
+                let names = folder::names(&text, &wanted);
+                if !self.line.fill(&wanted.start, &names) {
+                    self.above.push(plain(names.join("  ")));
+                }
+            }
+            What::Names(_) => {}
+        }
+    }
+
+    fn send(&mut self, line: String) -> Result<(), Failure> {
         if let Err(problem) = link::check(&line) {
             self.above.push(vec![coloured(RED, problem)]);
             return Ok(());

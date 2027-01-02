@@ -48,7 +48,8 @@ One table for each thing that the driver is connected to. There has to be at lea
 | `"pwm"` | No | Yes | `SetDutyCycle` |
 | `"i2c"` | Yes | Yes, one at most | `I2c`, with `adi = 2` that of `embedded-hal-async` |
 | `"analog-input"`, `"uart"`, `"one-wire"` | Yes | No | |
-| `"spi"`, `"bit-output"` | No | Planned | |
+| `"bit-output"` | No | Yes | [`BitOutput`](device-classes/for-drivers.md#an-output-for-bits) of `auris-device` |
+| `"spi"` | No | Planned | |
 
 With `adi = 2`, `i2c` also takes `addresses`, a list of numbers from `0x08` to `0x77`. The board file can use only these.
 

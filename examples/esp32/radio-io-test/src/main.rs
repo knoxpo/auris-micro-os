@@ -30,6 +30,8 @@ use auris_radio_esp32::{Radio, callbacks, dropped_reports};
 #[allow(dead_code, reason = "io-test needs all of it")]
 mod load;
 use load::{Load, within};
+mod radio;
+use radio::{EVENT, LE_EVENT, advertise, listen};
 
 auris::board!();
 
@@ -159,67 +161,6 @@ fn check(passed: bool, name: &str) {
     }
 }
 
-const RESET: u16 = 0x0C03;
-const SET_EVENT_MASK: u16 = 0x0C01;
-const SET_ADVERTISING: u16 = 0x2006;
-const SET_ADVERTISING_DATA: u16 = 0x2008;
-const ENABLE_ADVERTISING: u16 = 0x200A;
-const SET_SCAN: u16 = 0x200B;
-const ENABLE_SCAN: u16 = 0x200C;
-
-const COMMAND: u8 = 1;
-const EVENT: u8 = 4;
-const COMMAND_COMPLETE: u8 = 0x0E;
-const LE_EVENT: u8 = 0x3E;
-
-/// Sends a command and waits for its answer.
-fn command(cx: &ThreadCx, radio: &Radio, code: u16, values: &[u8]) {
-    let limit = within(cx, 1000);
-    let mut packet = [0; 64];
-    let [low, high] = code.to_le_bytes();
-    packet[..4].copy_from_slice(&[COMMAND, low, high, values.len() as u8]);
-    packet[4..][..values.len()].copy_from_slice(values);
-    if let Err(error) = radio.send(cx, &packet[..4 + values.len()], limit) {
-        panic!("command {code:#06x} was not sent: {error:?}");
-    }
-    loop {
-        let Ok(answer) = radio.receive(cx, limit) else {
-            panic!("no answer to command {code:#06x}");
-        };
-        if let [EVENT, COMMAND_COMPLETE, _, _, l, h, status, ..] = &*answer
-            && [*l, *h] == [low, high]
-        {
-            assert!(*status == 0, "command {code:#06x} failed: {status:#04x}");
-            return;
-        }
-    }
-}
-
-/// Every 20 ms on all three channels, which is as often as the standard allows.
-fn advertise(cx: &ThreadCx, radio: &Radio, on: bool) {
-    if on {
-        let interval = 32_u16.to_le_bytes();
-        let mut values = [0; 15];
-        values[..2].copy_from_slice(&interval);
-        values[2..4].copy_from_slice(&interval);
-        values[13] = 7;
-        command(cx, radio, SET_ADVERTISING, &values);
-        let data = b"\x0A\x02\x01\x04\x06\x09Auris";
-        let mut values = [0; 32];
-        values[..data.len()].copy_from_slice(data);
-        command(cx, radio, SET_ADVERTISING_DATA, &values);
-    }
-    command(cx, radio, ENABLE_ADVERTISING, &[u8::from(on)]);
-}
-
-/// Listens all the time, and reports each packet.
-fn listen(cx: &ThreadCx, radio: &Radio, on: bool) {
-    if on {
-        command(cx, radio, SET_SCAN, &[0, 32, 0, 32, 0, 0, 0]);
-    }
-    command(cx, radio, ENABLE_SCAN, &[u8::from(on), 0]);
-}
-
 /// Callbacks that say how much the radio did.
 const WORK: [&str; 4] = [
     "coex_bt_request",
@@ -323,14 +264,7 @@ fn test(cx: ThreadCx) -> ! {
 
     // SAFETY: nothing else in this program uses flash commands.
     let mut flash = WindowedFlash::new(&cx, unsafe { RomFlash::new() });
-    let radio = match Radio::start(&cx, &mut flash) {
-        Ok((radio, _)) => radio,
-        Err(error) => panic!("the radio did not start: {error:?}"),
-    };
-    command(&cx, &radio, RESET, &[]);
-    // The default, and Bluetooth LE events, which it leaves out.
-    let mask = 0x2000_1FFF_FFFF_FFFF_u64.to_le_bytes();
-    command(&cx, &radio, SET_EVENT_MASK, &mask);
+    let radio = radio::start(&cx, &mut flash);
 
     println!("the radio advertises, {WORK:?}");
     ALL.iter().for_each(|load| load.clear());
