@@ -76,7 +76,7 @@ export const products = [
     docs: '/micro-os',
     title: 'Auris OS: coming soon',
     description:
-      'An operating system with a kernel of its own, beside Auris Micro OS for small devices. Coming soon.',
+      'An operating system with a kernel of its own, beside Auris Micro OS for small devices. Coming soon. See the vision for its desktop.',
     short: 'An operating system with a kernel of its own. Coming soon.',
   },
   {

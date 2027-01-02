@@ -12,7 +12,7 @@ supported chip is the ESP32, revision 3.0 or newer.
 
 | Folder | Contents |
 |---|---|
-| `crates/` | The operating system, independent of the processor: the `auris` package that programs use, kernel, async tasks, Bluetooth, boot logic, updates, settings, the rules of pairing, supervisor, crash records, the rules of the power service, of sleep and of the time of day |
+| `crates/` | The operating system, independent of the processor: the `auris` package that programs use, kernel, async tasks, Bluetooth, boot logic, updates, settings, the rules of pairing, supervisor, crash records, the rules of the power service, of sleep and of the time of day, and the tree of names |
 | `ports/` | What each chip needs: register access, start-up code, thread switching, bootloader, and the [Bluetooth radio](ports/esp32/radio/ORIGIN.md) |
 | `targets/` | Supported chips and modules: processor, flash size, minimum revision |
 | `boards/` | Supported boards: the wiring around one target, in [this format](docs/board-files.md) |
@@ -25,7 +25,7 @@ supported chip is the ESP32, revision 3.0 or newer.
 | `npm/` | The npm package that starts `auris` |
 | `benchmarks/` | Stored measurements, with build ID and settings |
 | `apps/docs/` | The [documentation site](apps/docs/README.md). To read it: `cd apps/docs && bun install && bun run dev` |
-| `docs/` | The [roadmap](docs/roadmap.md) as a checklist, board files, [packages](docs/packages.md), [power](docs/power.md), the wiring of the test bench, the build report, how branches work, how a [release](docs/releasing.md) is made, how every computer makes the [same image](docs/same-image.md), the memory of the ESP32, and [how settings are stored](docs/storage.md) |
+| `docs/` | The [roadmap](docs/roadmap.md) as a checklist, board files, [packages](docs/packages.md), [power](docs/power.md), the wiring of the test bench, the build report, how branches work, how a [release](docs/releasing.md) is made, how every computer makes the [same image](docs/same-image.md), the memory of the ESP32, the [names of resources](docs/names.md), and [how settings are stored](docs/storage.md) |
 | `proposals/` | Plans. The one for Nano and Lite also has its results |
 | `brand/` | Logo, icons, color tokens and guidelines: a v1.0 proposal, not yet approved |
 

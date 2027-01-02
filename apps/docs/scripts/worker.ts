@@ -28,11 +28,12 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(caches.match(request).then((kept) => kept || fetch(request)));
     return;
   }
-  // Every address of the site is the same app, which finds its page in reference.json.
+  // Every address of the site is the same app, which finds its page in reference.json. Only the simulation of Auris OS is another one.
   const page = request.mode === 'navigate' && !/\\.[a-z]+$/.test(file);
   if (!page && !keep.includes(file)) return;
+  const kept = !page ? file : file.startsWith('os/simulator') ? 'os/simulator/index.html' : '';
   event.respondWith(
-    fetch(request).catch(async () => (await caches.match(page ? base : base + file, { cacheName: name })) || Response.error()),
+    fetch(request).catch(async () => (await caches.match(base + kept, { cacheName: name })) || Response.error()),
   );
 });
 `.trimStart();

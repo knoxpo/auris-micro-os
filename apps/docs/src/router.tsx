@@ -17,7 +17,7 @@ import Drivers from '@/pages/products/drivers';
 import Kernel from '@/pages/products/kernel';
 import Marketplace from '@/pages/products/marketplace';
 import MicroOs from '@/pages/products/micro-os';
-import Os from '@/pages/products/os';
+import Os from '@/pages/products/os/os';
 import Ota from '@/pages/products/ota';
 import Packages from '@/pages/products/packages';
 import Roadmap from '@/pages/roadmap/roadmap';

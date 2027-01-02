@@ -178,7 +178,12 @@ crash records. Joinbud itself can be used once its packages are published.
 ## Product pages
 
 `/micro-os` and its parts, such as `/micro-os/kernel`, present one product each and lead to its documentation. So
-does `/packages`. `/os` and `/marketplace` are one window each that says "Coming soon", made with `src/pages/products/soon.tsx`.
+does `/packages`. `/marketplace` is one window that says "Coming soon", made with `src/pages/products/soon.tsx`.
+`/os` also says "Coming soon", and shows the vision for the desktop as a simulation on the screen of a laptop,
+a tablet or a phone. It starts on the one that the visitor has. Nothing on it may
+read as if Auris OS could be used already. The simulation is a web app of its own in `os/simulator/`, which this project
+builds as a second page and shows in a frame. `bun run dev` serves it too, at `/os/simulator/`. `src/data/simulator.ts` has the
+names of its tours, which `os/simulator/src/shell/tour.ts` plays.
 The parts of Micro OS were at the root before, such as `/kernel`, and those addresses still lead to them.
 They are in `src/pages/products/`, their names and addresses in `src/data/products.ts`, and the parts that they
 share in `src/components/product.tsx`. Each ends with what works today and what does not, so update that list

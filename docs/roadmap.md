@@ -19,7 +19,7 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 | M5 Packages and power | 10 of 19 | `auris build` checks what a package says about itself, and drivers can be in C, which works on the ESP32. A shell on the device works on the ESP32, also in a release, where each command is signed. Pins, settings and files are still missing there. The power service is partly done. UART, SPI, PWM, pulse capture and 1-Wire are done. They pass their tests on the ESP32, alone and all at once, with I2C beside them, but no real device was ever connected. Deep sleep, light sleep, schedules and the time of day work on the ESP32. A press of the BOOT button woke it from light sleep, tried once. Nobody has measured the current there |
 | M6 Connect | 1 of 9 | Started. On a computer and in the emulator, simulated phones pair with the label code, come back with their key, and talk in sealed messages. On the ESP32, that ran with a simulated phone and without the radio. An iPhone with a test app has [paired with it over Bluetooth](../benchmarks/connect-iphone-a824060a.txt), and came back after 200 breaks and [from out of reach](../benchmarks/connect-iphone-37b3d6fb.txt). There is no app for a product, and no outside expert has reviewed it |
 | M7 to M10 | none | Not started |
-| AR Application runtime | none | Not started. It comes after M7 and before v0.1 |
+| AR Application runtime | 1 of 17 | The tree of names, AR-14 to AR-17, comes first. Its package is done, and shows nothing of a device yet. The rest comes after M7 and before v0.1 |
 | MP Micro Plus and Edge, AE Application ecosystem | none | Not started. After v0.1 |
 | Nano and Lite | 5 of 6 | Both run on the ESP32, with settings in both, and signed updates over the cable in Lite. The decision about a preview is open |
 
@@ -496,6 +496,14 @@ Between M7 and M8, so it is a part of v0.1. Agreed on 1 January 2027, in the
 [proposal](../proposals/applications-and-profiles.md). An application is installed, replaced and removed
 without a new firmware. Applications inside the firmware stay possible.
 
+AR-14 to AR-17 do not wait for M7. They are one tree of [names](names.md) for what a device has, which applications will use
+too. Agreed on 2 January 2027, in the [proposal](../proposals/resources-and-system.md). AR-15 to AR-17 need the files and the
+pins of M5, so they reach `main` after those.
+
+- [x] **AR-14** The tree of names, as a package that only reads: `crates/names`, with tests on the computer. No program uses it yet, and `hello` is the same to the byte
+- [ ] **AR-15** The system, the threads and the files in the tree, with commands in the shell
+- [ ] **AR-16** The devices of the board file in the tree
+- [ ] **AR-17** Move through the tree in `auris shell`, with `cd` and `pwd`
 - [ ] **AR-01** Measure and decide: a separate program runs on the ESP32, from flash and from RAM
 - [ ] **AR-02** Interface between applications and the system, version 1
 - [ ] **AR-03** SDK for applications, with `auris app create` and `auris app build`
@@ -506,7 +514,7 @@ without a new firmware. Applications inside the firmware stay possible.
 - [ ] **AR-08** Checks before an application is installed and started
 - [ ] **AR-09** Permissions of an application, and one owner for each pin and bus
 - [ ] **AR-10** Several applications at once
-- [ ] **AR-11** Commands for applications, in `auris` and in the device shell
+- [ ] **AR-11** Commands for applications, in `auris` and in the device shell, with `systemctl` as an alias of `app`
 - [ ] **AR-12** Gate A-01: a power cut at any point of install, replace and remove leaves a working device, and wrong packages are refused
 - [ ] **AR-13** Gate A-02: three applications run for 24 hours. One is replaced, and one that crashes does not stop the others
 

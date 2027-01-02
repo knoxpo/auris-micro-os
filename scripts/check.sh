@@ -122,7 +122,7 @@ riscv() {
     return 1
   fi
   cargo build --locked --release -p auris-kernel -p auris-async -p auris-bluetooth -p auris-bluetooth-device \
-    -p auris-boot -p auris-clock -p auris-connect -p auris-crash -p auris-device -p auris-link -p auris-log -p auris-one-wire \
+    -p auris-boot -p auris-clock -p auris-connect -p auris-crash -p auris-device -p auris-link -p auris-log -p auris-names -p auris-one-wire \
     -p auris-ota -p auris-ota-link -p auris-pairing -p auris-power -p auris-protocol -p auris-seal -p auris-shell \
     -p auris-signature -p auris-sleep -p auris-storage -p auris-supervisor \
     -p auris-adc-voltage -p auris-ds18b20 -p auris-gpio-button -p auris-gpio-led -p auris-pwm-led -p auris-vl53l0x \

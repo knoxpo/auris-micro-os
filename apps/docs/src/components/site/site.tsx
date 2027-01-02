@@ -2,7 +2,7 @@ import { Popover, PopoverContent, PopoverTrigger } from 'fumadocs-ui/components/
 import { type LinkItemType, resolveLinkItems } from 'fumadocs-ui/layouts/shared';
 import { useTheme } from 'fumadocs-ui/provider/base';
 import { flushSync } from 'react-dom';
-import { ChevronDown, Monitor, Moon, Plus, Sun } from 'lucide-react';
+import { ChevronDown, Mail, Monitor, Moon, Plus, Sun } from 'lucide-react';
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Link, NavLink, useLocation } from 'react-router';
 import dark from '../../../../../brand/logos/auris-micro-os-dark.svg';
@@ -10,7 +10,10 @@ import light from '../../../../../brand/logos/auris-micro-os-light.svg';
 import { glide } from './glide';
 import { LivingLogo } from '@/components/logo';
 import { MicroOsMenu } from './menu';
+import { accounts, email } from '@/data/contact';
 import { domains, installPage, parts, products, repository } from '@/data/products';
+import { ais, questionAboutAuris } from '@/lib/ask';
+import { useClipboard } from '@/lib/clipboard';
 import { VersionTag } from './versions';
 
 const entry = ({ name, url }: { name: string; url: string }) => ({ text: name.replace(/^Auris /, ''), url });
@@ -225,6 +228,61 @@ function FooterLink({ url, children }: { url: string; children: ReactNode }) {
   return url.startsWith('/') && !url.endsWith('.txt') ? <Link to={url}>{children}</Link> : <a href={url}>{children}</a>;
 }
 
+function RoundLink({ label, logo, ...link }: { label: string; logo: string } & ComponentProps<'a'>) {
+  return (
+    <a {...link} aria-label={label} title={label} target="_blank" rel="noreferrer">
+      <svg viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" aria-hidden="true">
+        <path d={logo} />
+      </svg>
+    </a>
+  );
+}
+
+/** Below the logo in the footer: the source, how to write to Knoxpo, where to follow it, and which AI to ask. */
+function Contact() {
+  const [said, copy] = useClipboard();
+  const [github] = actions;
+  return (
+    <div className="au-contact">
+      <div>
+        <a href={repository}>
+          {'icon' in github && github.icon}
+          {new URL(repository).pathname.slice(1)}
+        </a>
+        <a href={`mailto:${email}`}>
+          <Mail aria-hidden="true" />
+          {email}
+        </a>
+      </div>
+      <section aria-label="Follow">
+        <h2>Follow</h2>
+        <div>
+          {accounts.map(({ name, url, logo }) => (
+            <RoundLink key={name} href={url} label={`Knoxpo on ${name}`} logo={logo} />
+          ))}
+        </div>
+      </section>
+      <section aria-label="Ask AI about Auris">
+        <h2>Ask AI about Auris</h2>
+        <div>
+          {ais.map(({ name, url, paste, logo }) => (
+            <RoundLink
+              key={name}
+              href={url(encodeURIComponent(questionAboutAuris))}
+              label={paste ? `Ask ${name}. Copies a question for you to paste` : `Ask ${name}`}
+              logo={logo}
+              onClick={() => {
+                if (paste) copy(questionAboutAuris, 'Question copied');
+              }}
+            />
+          ))}
+        </div>
+        <span role="status">{said}</span>
+      </section>
+    </div>
+  );
+}
+
 /** The same width as in styles/home.css, where the footer gets its four columns. */
 const narrow = '(max-width: 39.99rem)';
 const watchNarrow = (changed: () => void) => {
@@ -242,7 +300,11 @@ export function Footer() {
         <div className="au-footer-top">
           <div>
             <Logo />
-            <p>The small operating system below your product.</p>
+            <p>
+              A real-time operating system in Rust, for small embedded devices. A research project by{' '}
+              <a href="https://knoxpo.com/">Knoxpo</a>.
+            </p>
+            <Contact />
           </div>
           {columns.map(([title, links]) => {
             const list = (
