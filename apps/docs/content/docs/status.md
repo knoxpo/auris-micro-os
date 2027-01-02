@@ -83,7 +83,7 @@ An iPhone paired with the [`bluetooth` example](connect/first-connection.md) on 
 | [Package metadata](../../../../docs/packages.md) | Done |
 | [Drivers in C](drivers/c-drivers.md), and one native and one C driver as packages | Done. Tried on the ESP32 with simulated sensors |
 | [UART](drivers/serial-lines.md), [SPI](sdk/devices.md#a-device-on-spi), [PWM](sdk/devices.md#pwm), [pulse inputs](sdk/devices.md#pulses) and [1-Wire](sdk/devices.md#a-temperature), also all at once beside I2C | Done on the ESP32 with nothing connected. No real device was tried |
-| [Device shell](sdk/shell.md) | Works on the ESP32 in Micro, also in a release. Missing: Lite and Nano on a board. The commands for [files](sdk/storage.md#in-the-shell) work in the emulator and on the ESP32. [Settings](sdk/settings.md) work in the emulator, and on the ESP32 without updates. Beside updates, the run on the ESP32 has not passed yet |
+| [Device shell](sdk/shell.md) | Works on the ESP32 in all profiles, also in a release. The commands for [files](sdk/storage.md#in-the-shell) work in the emulator and on the ESP32. [Settings](sdk/settings.md) work there too, alone and beside updates. Missing: `auris shell` used on Windows and Linux, and a look at outputs that go off before `restart` |
 | [Sleep, schedules](sdk/sleep-schedules.md) and [the time of day](sdk/clock.md) | Partly. They work on the ESP32. The current was not measured |
 | [Marketplaces](cli/marketplace.md), [`auris add`](cli/add.md) and [`auris publish`](cli/publish.md) | Partly. Tried on one Mac. No package is published yet |
 | [Power service](sdk/power.md) | Partly. It starts on the ESP32. No real battery was measured |
