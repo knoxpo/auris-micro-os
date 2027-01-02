@@ -85,4 +85,4 @@ loop {
 
 The whole program is [examples/esp32/connect](../../../../../examples/esp32/connect/src/main.rs). [All names](../sdk/reference/connect.md) are in the reference.
 
-**What is not easy yet:** the `auris` package has no storage and no random numbers for programs. So the example takes them from packages inside Auris. There is also no format for the factory data, so the example has a public code in its source. Use it for a test only.
+**What is not easy yet:** the `auris` package has no storage and no random numbers for programs. So the example takes them from packages inside Auris. [`auris provision`](../cli/provision.md) gives a device its own ID and code, but the example does not read them yet. It has a public code in its source. Use it for a test only.

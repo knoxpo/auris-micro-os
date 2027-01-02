@@ -242,7 +242,7 @@ the rules for typed text, scanned text and the first answer were all noticed by 
 RFC 9383 has test values, but they begin with `w0` and `w1`. **So no published value checks steps 1 to 3 and 5.** That
 is a question for the review.
 
-The files are beside the tests of the `auris` command, because `auris provision` will be there. The tests of `crates/pairing` can read
+The files are beside the tests of the `auris` command, because `auris provision` is there. The tests of `crates/pairing` can read
 the same file.
 
 ## If someone has stolen the record
@@ -321,7 +321,8 @@ that nobody should share a picture of it.
 - Phones that are known go on working. They have keys of their own.
 - **No new phone can pair**, and also no phone whose app was installed again. The device does not have the code and cannot show it.
 - If the label file still has the code, the same label can be printed again.
-- Otherwise the only way back is a new code, record and label, written over the cable. No tool for that exists.
+- Otherwise the only way back is a new code, record and label, written over the cable: `auris provision --replace`. The
+  program then has to remove the phones that were paired.
 
 **Whether the label file is kept is open** ([question 6](#to-decide)). Kept, it is a list of the codes of all devices. Each of them is
 enough to pretend to be that device. Deleted, a lost label means the cable.
@@ -332,7 +333,7 @@ enough to pretend to be that device. Deleted, a lost label means the cable.
 
 - **The hash is our own**, in [`scrypt.rs`](../tools/cli/src/provision/scrypt.rs), about 100 lines on the `sha2` that is there. That goes against the
   rule that Auris writes no hash where a used one exists. The reason: no package was approved. It gives three test values of RFC 7914 and the 12
-  cases of this page, and clears its memory. [Question 2](#to-decide) stays open, and a package can take its place.
+  cases of this page. It clears its buffers, but not the states of SHA-256 or what the compiler copied on the stack. [Question 2](#to-decide) stays open, and a package can take its place.
 - **The factory data** is described in [`factory.rs`](../crates/pairing/src/factory.rs): a name, ID, record and checksum, 272 bytes, at the
   start of each of the first two sectors. Serial number and board are not in it, because nothing uses them. Another format gets another name.
 - **The label file** has the ID, the code and the QR text. The QR code is not in it as a picture.

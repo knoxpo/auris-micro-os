@@ -1,4 +1,4 @@
-//! The label of a real device is in its factory data, which has no format yet. **This one is public, so it is only for a
+//! `auris provision` puts the record of a real label into the factory data. This example does not read it yet. **This one is public, so it is only for a
 //! test**: everyone who reads this can become the owner of the lamp.
 
 /// `K7RM-4XPC`, the example of `proposals/connect-label-keys.md`.

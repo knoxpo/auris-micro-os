@@ -1,4 +1,5 @@
-//! `scrypt` of RFC 7914, for the one use in `label_record`. It is slow on purpose, and clears what it used.
+//! `scrypt` of RFC 7914, for the one use in `label_record`. It is slow on purpose. It clears its buffers, but not what the
+//! compiler copied elsewhere on the stack, and not the states of SHA-256.
 //! **No outside expert has reviewed it.** The tests compare it with the values of the RFC and with a second version.
 
 use sha2::{Digest, Sha256};
@@ -45,8 +46,10 @@ fn pbkdf2(password: &[u8], salt: &[u8], output: &mut [u8]) {
 fn hmac(key: &[u8], parts: &[&[u8]]) -> [u8; 32] {
     assert!(key.len() <= 64, "a longer key has to be hashed first");
     let begin = |pad: u8| {
-        let block: [u8; 64] = std::array::from_fn(|n| key.get(n).unwrap_or(&0) ^ pad);
-        Sha256::new_with_prefix(block)
+        // The pad is public, so what is left of this would give the key.
+        let mut block = Zeroizing::new([pad; 64]);
+        block.iter_mut().zip(key).for_each(|(to, from)| *to ^= from);
+        Sha256::new_with_prefix(block.as_slice())
     };
     let mut inner = begin(0x36);
     parts.iter().for_each(|part| inner.update(part));
@@ -60,21 +63,21 @@ fn xor(to: &mut [u32], from: &[u32]) {
 /// scryptBlockMix. `spare` is as long as the block.
 fn mix(block: &mut [u32], spare: &mut [u32]) {
     let half = block.len() / 2;
-    let mut last = [0; 16];
+    let mut last = Zeroizing::new([0; 16]);
     last.copy_from_slice(&block[block.len() - 16..]);
     for (number, part) in block.chunks(16).enumerate() {
-        xor(&mut last, part);
+        xor(&mut *last, part);
         salsa(&mut last);
         // The even ones come first, then the odd ones.
         let at = number / 2 * 16 + number % 2 * half;
-        spare[at..][..16].copy_from_slice(&last);
+        spare[at..][..16].copy_from_slice(&*last);
     }
     block.copy_from_slice(spare);
 }
 
 /// Salsa20/8.
 fn salsa(block: &mut [u32; 16]) {
-    let mut x = *block;
+    let mut x = Zeroizing::new(*block);
     let mut quarter = |a: usize, b: usize, c: usize, d: usize| {
         x[b] ^= x[a].wrapping_add(x[d]).rotate_left(7);
         x[c] ^= x[b].wrapping_add(x[a]).rotate_left(9);
@@ -91,8 +94,8 @@ fn salsa(block: &mut [u32; 16]) {
         quarter(10, 11, 8, 9);
         quarter(15, 12, 13, 14);
     }
-    for (word, x) in block.iter_mut().zip(x) {
-        *word = word.wrapping_add(x);
+    for (word, x) in block.iter_mut().zip(x.iter()) {
+        *word = word.wrapping_add(*x);
     }
 }
 

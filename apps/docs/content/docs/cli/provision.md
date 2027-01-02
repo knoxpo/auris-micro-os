@@ -42,10 +42,10 @@ The factory data is in two copies. `read_factory_data` takes the first good one:
 
 ```rust
 let mut record = [0; CODE_RECORD];
-let device = read_factory_data(&mut flash, MICRO.factory_data, MICRO.boot.sector_size, &mut record);
+let device = read_factory_data(&mut flash, MICRO.factory_data, MICRO.boot.sector_size, &mut record)?;
 ```
 
-It gives the ID, or `None` if nobody has used `auris provision` on this device. The ID and `CodeRecord::new(&record)` go to `Door::open`. The example `connect` does not do that yet. It has a public code for tests.
+It gives `Some` ID, or `None` if nobody has used `auris provision` on this device or both copies are damaged. An error is one of the flash. `CodeRecord::new(&record)` gives `None` for a record that cannot be used. `Door::open` takes the ID and the record. The example `connect` does not do that yet. It has a public code for tests.
 
 ## If it stops in the middle
 

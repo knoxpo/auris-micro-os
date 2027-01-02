@@ -49,7 +49,7 @@ pub struct CodeRecord<'a>(&'a [u8; CODE_RECORD]);
 
 impl<'a> CodeRecord<'a> {
     /// `None` for another version, and if no proof can be calculated with these bytes. The checksum that shows
-    /// damage belongs to the factory data, which has no format yet.
+    /// damage belongs to the factory data: [`crate::read_factory_data`].
     pub fn new(bytes: &'a [u8; CODE_RECORD]) -> Option<Self> {
         let record = Self(bytes);
         (bytes[0] == VERSION && is_record(record.secrets())).then_some(record)

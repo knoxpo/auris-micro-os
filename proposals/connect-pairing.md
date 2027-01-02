@@ -1134,7 +1134,7 @@ Later on 28 December 2026 the owner decided four more:
 | 9 | May an app that was installed again keep the role of the **owner**, with the stored Bluetooth keys and the right label code? | No. [Only the phone key keeps it](#only-the-phone-key-keeps-the-owner). Without that key, a factory reset is needed. Built |
 | 10 | Does [`replace_bond`](#new-bluetooth-keys-for-a-known-phone) stay, so that a known phone renews its Bluetooth keys without the label code? | Yes. An owner who did that and later loses the data of the app needs a factory reset. Built |
 | 11 | What seals the messages? | AES-CCM of our own, with AES-128, in [`crates/seal`](connect-sealing.md). [Step 7](#step-7-all-parts-together) uses it |
-| 12 | How do `w0` and `w1` come from the label code? | As RFC 9383 recommends, [byte by byte](connect-label-keys.md). No program uses it yet |
+| 12 | How do `w0` and `w1` come from the label code? | As RFC 9383 recommends, [byte by byte](connect-label-keys.md). `auris provision` uses it, and no app does yet |
 
 On 29 December 2026 the owner decided three more:
 
