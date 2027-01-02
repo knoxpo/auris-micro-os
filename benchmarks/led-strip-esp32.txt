@@ -1,0 +1,44 @@
+The output for a strip of LEDs on the ESP32, 2 January 2027, profile micro, 240 MHz.
+Board: ESP32 DevKit V1, chip revision 3.1, 4 MB, with nothing wired to it. The remote control peripheral reads the pin.
+Both sides have the same crystal, so this does not check the times against another clock. No LED was connected.
+
+scripts/run.sh strip-test 120 "strip tests done"
+  one run, with the code of the commit that adds this file
+
+strip test
+pass the line is low at first
+  60 frames, 0 wrong, 7200 of 7200 bits compared, high [25, 25] [50, 50] and low [75, 75] [50, 50] steps of 12.5 ns
+pass 300 LEDs are inside the datasheet
+pass a frame that could not go on is an error, and the line is low
+  it took 6526 us
+pass the line has rested after the error
+  20 frames, 0 wrong, 7200 of 7200 bits compared, high [25, 25] [50, 50] and low [75, 75] [50, 50] steps of 12.5 ns
+pass the next frames are right
+  100 frames, 0 wrong, 7200 of 7200 bits compared, high [25, 25] [50, 50] and low [75, 75] [50, 50] steps of 12.5 ns
+pass also while flash is erased
+  125 sectors erased
+pass flash was erased meanwhile
+  200 frames, 0 wrong, 7200 of 7200 bits compared, high [25, 25] [50, 50] and low [75, 75] [50, 50] steps of 12.5 ns
+pass also while the radio advertises
+  200 frames, 0 wrong, 7200 of 7200 bits compared, high [25, 25] [50, 50] and low [75, 75] [50, 50] steps of 12.5 ns
+pass also while the radio listens
+  47 reports of others, and 114 dropped
+  20 frames, 0 wrong, 7200 of 7200 bits compared, high [25, 25] [75, 75] and low [75, 75] [25, 25] steps of 12.5 ns
+pass the earlier datasheet too
+stack of idle: 352 of 2048 bytes used
+stack of test: 8752 of 12288 bytes used
+stack of listener: 544 of 2048 bytes used
+stack of eraser: 560 of 4096 bytes used
+stack of btController: 1632 of 5120 bytes used
+strip tests done, all passed
+
+25, 50 and 75 steps are 312.5, 625 and 937.5 ns.
+  WS2812B-V5     a 0 is high for 220 to 380 ns, a 1 for 580 to 1000 ns, and the low time is 580 to 1000 ns
+  of 2016        a 0 is high for 250 to 550 ns, a 1 for 700 to 1000 ns, and the low time is the other way around
+
+DOES THE TEST SEE A FAULT? With the two words of a pair in the wrong order, made on purpose, every check of frames failed.
+
+ONE PROGRAM FOR ANY LIGHT. examples/lamp.rs blinked three times, as far as its driver knows, in each of them:
+  scripts/run.sh lamp-strip 20 "lamp done"    a strip of 60 LEDs as one light
+  scripts/run.sh lamp-pin 20 "lamp done"      an LED on a pin
+  scripts/run.sh lamp-pwm 20 "lamp done"      an LED on PWM

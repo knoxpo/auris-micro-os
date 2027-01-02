@@ -1,0 +1,13 @@
+# A strip of 60 LEDs on GPIO25, which the program takes for one light.
+schema = 1
+
+[board]
+name = "A strip of 60 LEDs"
+target = "esp32-wroom-32"
+test_only = true
+
+[devices.lamp]
+class = "light.v1"
+driver = "auris-ws2812"
+bind = { data = 25 }
+leds = 60

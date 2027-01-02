@@ -355,7 +355,49 @@ fn off_lets_go() -> bool {
     is_held && !STAYS.read()
 }
 
+/// Changes 4 bytes of the signature behind the program, and gives the whole a checksum that fits, as somebody could
+/// who can write flash. So nothing but the signature is wrong.
+#[cfg(feature = "damaged-signature")]
+fn damage(cx: &ThreadCx) {
+    println!(
+        "{} the signature is damaged now",
+        if damage_signature(cx).is_some() {
+            "pass"
+        } else {
+            "FAIL"
+        }
+    );
+}
+
+#[cfg(feature = "damaged-signature")]
+fn damage_signature(cx: &ThreadCx) -> Option<()> {
+    use auris_boot::{IMAGE_RECORD_LEN, ImageRecord, SIGNATURE_LEN, hash_flash};
+    use sha2::{Digest, Sha256};
+    /// Where the number that the key made begins in the signature.
+    const MADE: u32 = 812;
+    let slot = running_slot()?;
+    let (start, place) = (LAYOUT.slot(slot), LAYOUT.image_record(slot));
+    // SAFETY: every other user of flash goes through a `WindowedFlash` too.
+    let mut flash = WindowedFlash::new(cx, unsafe { RomFlash::new() });
+    let mut record = [0; IMAGE_RECORD_LEN];
+    flash.read(place, &mut record).ok()?;
+    let mut record = ImageRecord::from_bytes(&record)?;
+    let signature = start + record.length - SIGNATURE_LEN as u32;
+    let mut first = [0; 4];
+    flash.read(signature, &mut first).ok()?;
+    if first[..2] != [0xE7, 2] {
+        return None;
+    }
+    flash.program(signature + MADE, &[0; 4]).ok()?;
+    let mut hash = Sha256::new();
+    hash_flash(&mut flash, start, record.length, &mut hash).ok()?;
+    record.sha256 = hash.finalize().into();
+    flash.erase_sector(place).ok()?;
+    flash.program(place, &record.to_bytes()).ok()
+}
+
 /// Changes 4 bytes of the program in flash, that nothing uses.
+#[cfg(not(feature = "damaged-signature"))]
 fn damage(cx: &ThreadCx) {
     static UNUSED: [u8; 8] = *b"unused!!";
     /// The constants begin here, with the first byte of the slot.

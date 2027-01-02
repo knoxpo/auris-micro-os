@@ -34,13 +34,59 @@ pub trait Flash {
     fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), Self::Error>;
     fn erase_sector(&mut self, offset: u32) -> Result<(), Self::Error>;
     /// Whether the port could load this program. Its hash has matched, so it was made wrong if not.
-    fn loadable(&mut self, _offset: u32, _length: u32) -> Result<bool, Self::Error> {
+    ///
+    /// Not through `dyn`, so that a disk for files does not bring this code into a program.
+    fn loadable(&mut self, _offset: u32, _length: u32) -> Result<bool, Self::Error>
+    where
+        Self: Sized,
+    {
         Ok(true)
     }
     /// The key that programs have to be signed with. Without one, every whole program may start.
     #[cfg(feature = "signed-start")]
     fn start_key(&mut self) -> Option<&mut dyn StartKey> {
         None
+    }
+}
+
+impl<F: Flash> Flash for &mut F {
+    type Error = F::Error;
+
+    fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), F::Error> {
+        (**self).read(offset, buf)
+    }
+
+    fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), F::Error> {
+        (**self).program(offset, data)
+    }
+
+    fn erase_sector(&mut self, offset: u32) -> Result<(), F::Error> {
+        (**self).erase_sector(offset)
+    }
+
+    fn loadable(&mut self, offset: u32, length: u32) -> Result<bool, F::Error> {
+        (**self).loadable(offset, length)
+    }
+}
+
+/// For reading and writing. It cannot ask the port about a program, so it calls none loadable.
+impl<E> Flash for &mut (dyn Flash<Error = E> + '_) {
+    type Error = E;
+
+    fn read(&mut self, offset: u32, buf: &mut [u8]) -> Result<(), E> {
+        (**self).read(offset, buf)
+    }
+
+    fn program(&mut self, offset: u32, data: &[u8]) -> Result<(), E> {
+        (**self).program(offset, data)
+    }
+
+    fn erase_sector(&mut self, offset: u32) -> Result<(), E> {
+        (**self).erase_sector(offset)
+    }
+
+    fn loadable(&mut self, _offset: u32, _length: u32) -> Result<bool, E> {
+        Ok(false)
     }
 }
 

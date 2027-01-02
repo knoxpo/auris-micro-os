@@ -22,7 +22,7 @@ const maps: Record<'flash' | 'memory', Region[]> = {
     { name: 'Slot B', start: 0x10_0000, end: 0x1E_0000, kind: 'program', text: 'The same for a second version.' },
     { name: 'Settings', start: 0x1E_0000, end: 0x1F_0000, kind: 'free', text: 'Set aside for settings and pairing keys. Only storage-test uses it yet.' },
     { name: 'Crash records', start: 0x1F_0000, end: 0x20_0000, kind: 'system', text: '16 sectors with one record each. The newest replaces the oldest.' },
-    { name: 'Rest', start: 0x20_0000, end: 0x40_0000, kind: 'free', text: 'Not used.' },
+    { name: 'Volumes', start: 0x20_0000, end: 0x40_0000, kind: 'free', text: 'Set aside for volumes with files or raw data. Only volume-test uses it yet.' },
   ],
   memory: [
     { name: "ROM's data", start: 0x3ffa_e000, end: 0x3ffb_0000, kind: 'chip', text: 'Data of the ROM.' },

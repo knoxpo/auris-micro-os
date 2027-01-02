@@ -1,0 +1,6 @@
+# Where each volume is in the part of flash for volumes. `auris build` adds new ones. Keep this file in
+# Git and do not change it: devices have their files at these places.
+schema = 1
+
+[volumes]
+data = { start = "0 KiB", size = "64 KiB" }

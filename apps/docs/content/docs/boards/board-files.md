@@ -32,7 +32,7 @@ Each fact has one place:
 | `[services.clock]`: `time_zone` | [The time of day](../sdk/clock.md) |
 | `[services.power]`: `source`, `monitor`, `low_mv`, `enough_mv` | [The supply](../sdk/power.md) |
 | `[services.shell]`: `release`, `commands` | [The shell in a release](../sdk/shell.md#in-a-release) |
-| `[services.sleep]`: `mode`, `after`, `wake_every`, `wake_at`, `off_at`, `on_at`, `off_mode` | [Sleep](../sdk/sleep.md) and [schedules](../sdk/sleep-schedules.md) |
+| `[services.sleep]`: `mode`, `after`, `wake_every`, `wake_at`, `off_at`, `on_at`, `off_mode`, `timed_wake_is_use` | [Sleep](../sdk/sleep.md) and [schedules](../sdk/sleep-schedules.md) |
 
 ## From a file to your program
 

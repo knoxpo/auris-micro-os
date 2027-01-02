@@ -14,6 +14,8 @@ The sensor VL53L0X on an I2C bus. [A distance](../../../sdk/devices.md#a-distanc
 To install, connect and configure it, see the page of [the VL53L0X](../../catalog/vl53l0x.md).
 
 ::api crates/auris/src/wiring.rs DistanceSensor
+- in_thread.cx: The context of this thread, which sleeps while the sensor measures.
+- in_thread.returns: The sensor, for a function that takes any [`distance::v1::DistanceSensor`](../device-classes/distance.md).
 - measure.cx: The context of this thread, which sleeps meanwhile.
 - measure.returns: The distance and when it was measured, or why there is none.
 

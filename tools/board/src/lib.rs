@@ -18,6 +18,7 @@ mod profile;
 mod rules;
 mod shell;
 mod sleep;
+mod storage;
 mod target;
 mod toml;
 
@@ -35,6 +36,7 @@ pub use profile::{FlashSize, PROFILES, Profile, profile};
 pub use rules::{RULES, Rule};
 pub use shell::Shell;
 pub use sleep::Sleep;
+pub use storage::{LOCK, Medium, Storage, Volume};
 pub use target::{Target, flash_kib};
 use toml::{File, Section};
 
@@ -165,6 +167,7 @@ pub struct Project {
     pub board_file: String,
     pub board: Board,
     pub target: Target,
+    pub storage: Storage,
     /// What a release makes of the shell. None if nobody has decided it.
     pub shell: Option<Shell>,
     pub warnings: Vec<Problem>,
@@ -284,8 +287,15 @@ pub fn read_from(sources: &Sources) -> Result<Project, Refused> {
     };
     let settings = File::open(SETTINGS, open).map_err(one)?;
     let root = settings.root();
-    root.only(&["schema", BUILD_SCRIPTS, "app", "services", TOOLS])
-        .map_err(one)?;
+    root.only(&[
+        "schema",
+        BUILD_SCRIPTS,
+        "app",
+        "services",
+        storage::TABLE,
+        TOOLS,
+    ])
+    .map_err(one)?;
     if root.has(TOOLS) {
         espflash(&root).map_err(one)?;
     }
@@ -340,7 +350,13 @@ pub fn read_from(sources: &Sources) -> Result<Project, Refused> {
         }
         let planned = services.keys().filter(|name| !BUILT.contains(name));
         problems.extend(planned.map(|name| {
-            let text = format!("the service {name} is planned and does not work yet. Remove it");
+            let text = match name {
+                storage::TABLE => {
+                    "storage is no service. Write a table for each volume, such as [storage.data]"
+                        .to_owned()
+                }
+                _ => format!("the service {name} is planned and does not work yet. Remove it"),
+            };
             services.problem(name, None, text)
         }));
     }
@@ -357,6 +373,19 @@ pub fn read_from(sources: &Sources) -> Result<Project, Refused> {
             key.replace('_', " ")
         );
         problems.push(app.problem(key, Some("HW-008"), text));
+    }
+    let mut storage = Storage::default();
+    if root.has(storage::TABLE) {
+        // A chip that is smaller has nothing behind the profile.
+        let room = match target.flash_kib >= flash_size.kib + flash_size.volumes_kib {
+            true => flash_size.volumes_kib,
+            false => 0,
+        };
+        let section = root.table(storage::TABLE).map_err(one)?;
+        match Storage::read(&section, room, open) {
+            Ok(found) => storage = found,
+            Err(found) => problems.extend(found),
+        }
     }
 
     let mut warnings = Vec::new();
@@ -400,6 +429,7 @@ pub fn read_from(sources: &Sources) -> Result<Project, Refused> {
             board_file: board_file.to_owned(),
             board,
             target,
+            storage,
             shell,
             warnings,
         }),

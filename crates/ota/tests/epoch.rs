@@ -9,7 +9,10 @@ use auris_ota::{
     Device, Error, NotReady, Refusal,
     epoch::{self, Ambiguous, Epoch, Lowest},
 };
-use auris_storage::{Error as StorageError, Key, Kind, Owner, Storage};
+use auris_storage::{
+    Error as StorageError, Key, Kind, MAX_VALUE, Owner, Storage,
+    typed::{AnySetting, Setting, Text},
+};
 use common::*;
 
 const LAMP: &str = "lamp";
@@ -327,6 +330,126 @@ fn power_cuts_never_raise_it_too_early_and_never_lose_it() {
         }
     }
     assert!(erased, "no case needed a rewrite of the settings");
+}
+
+const LEVEL: Setting<u16> = Setting::new("level", 7);
+const PLACE: Setting<Text<60>> = Setting::new("place", Text::new("here"));
+const LONG: &str = "a text that is long enough to need a rewrite of all soon";
+
+/// What the shell and the update do to the one store that they share.
+#[derive(Clone, Copy)]
+enum Use {
+    /// As the command `set` does it.
+    Type(&'static dyn AnySetting, &'static str),
+    Unset(&'static dyn AnySetting),
+    Raise(u32),
+}
+
+/// What is stored: the level, the place and the epoch.
+type Kept = (u16, String, u32);
+
+fn kept(storage: &mut Storage, f: &mut Sim) -> Kept {
+    let level = LEVEL.get(storage, f).unwrap();
+    let place = PLACE.get(storage, f).unwrap();
+    let epoch = epoch::raise_if(false, storage, f, LAMP, 0).unwrap().epoch;
+    (level, place.as_str().into(), epoch)
+}
+
+/// The update and the shell use one store, and the power goes at every write and erase of their work. Each value is
+/// the old or the new one, all others stay, and no pairing key changes.
+#[test]
+fn power_cuts_mix_nothing_while_the_shell_and_the_update_share_the_store() {
+    use Use::*;
+    let whole = auris_storage::Layout::new(SETTINGS, SECTOR as u32);
+    let places = auris_storage::Layout {
+        pairing: None,
+        ..whole
+    };
+    let mut begin = from_cable();
+    begin.data[SETTINGS.start as usize..SETTINGS.end as usize].fill(0xFF);
+    let bond = Key::pairing(Owner::new(1, 1), 1, 32);
+    let mut storage = Storage::open(&mut begin, &whole).unwrap();
+    storage.set(&mut begin, &bond, &[0x5A; 32]).unwrap();
+    // So full that the work below needs a rewrite.
+    for n in 0u32.. {
+        begin.log.clear();
+        let before = begin.clone();
+        storage.set(&mut begin, &APP, &n.to_le_bytes()).unwrap();
+        if begin.log.iter().any(|op| matches!(op, Op::Erase(_))) {
+            begin = before;
+            break;
+        }
+    }
+    let app = |f: &mut Sim| {
+        let mut buf = [0; 4];
+        let storage = Storage::open(f, &places).unwrap();
+        storage.get(f, &APP, &mut buf).unwrap().unwrap().to_vec()
+    };
+    let (app_before, pairing) = (
+        app(&mut begin),
+        SETTINGS.end as usize - SETTINGS.size() as usize / 4..SETTINGS.end as usize,
+    );
+    let work = [
+        Type(&LEVEL, "300"),
+        Raise(3),
+        Type(&PLACE, LONG),
+        Type(&LEVEL, "301"),
+        Raise(4),
+        Unset(&PLACE),
+        Type(&LEVEL, "65535"),
+        Type(&PLACE, "there"),
+        Unset(&LEVEL),
+        Raise(5),
+    ];
+    let run = |step: Use, storage: &mut Storage, f: &mut Sim| match step {
+        Type(setting, text) => {
+            let mut bytes = [0; MAX_VALUE];
+            let length = setting.parse(text, &mut bytes).unwrap();
+            storage.set(f, setting.key(), &bytes[..length])
+        }
+        Unset(setting) => storage.remove(f, setting.key()),
+        Raise(own) => epoch::raise_if(true, storage, f, LAMP, own).map(|_| ()),
+    };
+
+    // Without a cut, for what there is after each step.
+    let mut f = begin.clone();
+    f.log.clear();
+    let mut storage = Storage::open(&mut f, &places).unwrap();
+    let mut states = vec![kept(&mut storage, &mut f)];
+    for step in work {
+        run(step, &mut storage, &mut f).unwrap();
+        states.push(kept(&mut storage, &mut f));
+    }
+    assert_eq!(states.last(), Some(&(7, "there".into(), 5)));
+    let operations = f.log.len();
+    assert!(f.log.iter().any(|op| matches!(op, Op::Erase(_))));
+
+    for cut in 0..operations {
+        for damage in DAMAGE {
+            let mut f = begin.clone();
+            f.left = Some((cut, damage));
+            let mut storage = Storage::open(&mut f, &places).unwrap();
+            let done = work
+                .iter()
+                .take_while(|step| run(**step, &mut storage, &mut f).is_ok())
+                .count();
+            assert!(done < work.len());
+            f.left = None;
+            let mut storage = Storage::open(&mut f, &places).unwrap();
+            let now = kept(&mut storage, &mut f);
+            assert!(
+                now == states[done] || now == states[done + 1],
+                "{cut} {damage:?} step {done}: {now:?}"
+            );
+            // The rest works as if nothing had happened.
+            for step in &work[done..] {
+                run(*step, &mut storage, &mut f).unwrap();
+            }
+            assert_eq!(kept(&mut storage, &mut f), *states.last().unwrap());
+            assert_eq!(app(&mut f), app_before);
+            assert!(f.data[pairing.clone()] == begin.data[pairing.clone()]);
+        }
+    }
 }
 
 #[test]

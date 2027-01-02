@@ -80,6 +80,19 @@ driver = "auris-pwm-led"
 bind = { output = 13 }
 frequency_hz = 1000
 
+[devices.shelf]
+class = "light.strip.v1"
+driver = "auris-ws2812"
+bind = { data = 12 }
+leds = 60
+
+# The last free pins, with that of `shelf`. The chip reads them when it resets, so a real board should not use them for this.
+[devices.mood]
+class = "light.color.v1"
+driver = "auris-rgb-led"
+bind = { red = 2, green = 5, blue = 15 }
+frequency_hz = 1000
+
 [devices.porch]
 class = "sensor.light.v1"
 driver = "acme-opt3001"

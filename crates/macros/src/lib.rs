@@ -1,4 +1,4 @@
-//! See `auris::board!`, `#[auris::main]`, `#[auris::thread]`, `#[auris::task]`, `#[auris::command]`,
+//! See `auris::board!`, `auris::storage!`, `#[auris::main]`, `#[auris::thread]`, `#[auris::task]`, `#[auris::command]`,
 //! `#[auris::kept]` and `auris::log`.
 
 mod command;
@@ -8,18 +8,25 @@ mod log;
 
 use std::{env, path::Path};
 
+use auris_board::Project;
 use proc_macro::TokenStream;
 
 /// Described in the `auris` package, which passes it on.
 #[proc_macro]
 pub fn board(input: TokenStream) -> TokenStream {
-    let code = if input.is_empty() {
-        module()
-    } else {
-        Err("board! takes nothing. The board is in auris.toml".into())
-    };
-    let code = code.unwrap_or_else(|error| format!("::core::compile_error!({error:?});"));
-    code.parse().expect("the board module is valid Rust")
+    match input.is_empty() {
+        true => module("board", |project| Ok(project.module())),
+        false => error("board! takes nothing. The board is in auris.toml"),
+    }
+}
+
+/// Described in the `auris` package, which passes it on with its feature `storage`.
+#[proc_macro]
+pub fn storage(input: TokenStream) -> TokenStream {
+    match input.is_empty() {
+        true => module("storage", |project| project.storage.module()),
+        false => error("storage! takes nothing. The volumes are in auris.toml"),
+    }
 }
 
 /// Described in the `auris` package, which passes it on.
@@ -84,19 +91,27 @@ pub fn command(settings: TokenStream, item: TokenStream) -> TokenStream {
     command::expand(settings.into(), item.into()).into()
 }
 
-fn module() -> Result<String, String> {
-    let folder = env::var("CARGO_MANIFEST_DIR").map_err(|e| e.to_string())?;
-    let folder = Path::new(&folder);
-    let project = auris_board::read(folder).map_err(|r| auris_board::lines(&r.problems))?;
-    // Tells Cargo to compile the program again when one of the files changes. The linker drops
-    // the contents.
-    let watched = project.files.iter().map(|file| {
-        let file = folder.join(file).display().to_string();
-        format!("const _: &[u8] = ::core::include_bytes!({file:?});\n")
-    });
-    Ok(format!(
-        "mod board {{\n{}{}}}",
-        watched.collect::<String>(),
-        project.module()
-    ))
+fn error(text: &str) -> TokenStream {
+    let code = format!("::core::compile_error!({text:?});");
+    code.parse().expect("a message in quotes is valid Rust")
+}
+
+/// A module of the program, which is compiled again when one of the files of the project changes.
+fn module(name: &str, code: fn(&Project) -> Result<String, String>) -> TokenStream {
+    let code = (|| -> Result<String, String> {
+        let folder = env::var("CARGO_MANIFEST_DIR").map_err(|e| e.to_string())?;
+        let folder = Path::new(&folder);
+        let project = auris_board::read(folder).map_err(|r| auris_board::lines(&r.problems))?;
+        // Tells Cargo about the files. The linker drops the contents.
+        let watched = project.files.iter().map(|file| {
+            let file = folder.join(file).display().to_string();
+            format!("const _: &[u8] = ::core::include_bytes!({file:?});\n")
+        });
+        let watched = watched.collect::<String>();
+        Ok(format!("mod {name} {{\n{watched}{}}}", code(&project)?))
+    })();
+    match code {
+        Ok(code) => code.parse().expect("the module is valid Rust"),
+        Err(text) => error(&text),
+    }
 }

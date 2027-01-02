@@ -247,7 +247,6 @@ mod kind {
             self.chip.restart();
         }
 
-        #[cfg(any(feature = "sleep", feature = "clock"))]
         fn power(&mut self, out: &mut dyn core::fmt::Write) -> core::fmt::Result {
             self.chip.power(out)
         }
@@ -334,22 +333,20 @@ impl Device for Chip<'_> {
         watchdog::reset()
     }
 
-    #[cfg(feature = "sleep")]
     fn power(&mut self, out: &mut dyn core::fmt::Write) -> core::fmt::Result {
-        let uptime = self.uptime();
-        auris_shell::power(out, how_it_sleeps(), uptime, crate::sleep::locks)?;
-        last_use(out)?;
+        #[cfg(feature = "sleep")]
+        {
+            let uptime = self.uptime();
+            auris_shell::power(out, how_it_sleeps(), uptime, crate::sleep::locks)?;
+            last_use(out)?;
+        }
+        #[cfg(not(feature = "sleep"))]
+        out.write_str(auris_shell::NEVER_SLEEPS)?;
         #[cfg(feature = "schedule")]
         crate::schedule::show(out)?;
         #[cfg(feature = "clock")]
         crate::clock::show(out)?;
-        Ok(())
-    }
-
-    #[cfg(all(feature = "clock", not(feature = "sleep")))]
-    fn power(&mut self, out: &mut dyn core::fmt::Write) -> core::fmt::Result {
-        out.write_str(auris_shell::NEVER_SLEEPS)?;
-        crate::clock::show(out)
+        super::battery(self.cx, out)
     }
 
     fn threads(&mut self, each: &mut dyn FnMut(usize, Thread)) {
@@ -408,7 +405,7 @@ fn last_use(out: &mut dyn core::fmt::Write) -> core::fmt::Result {
     use crate::itself::{self, By};
     let (ago, by) = itself::last_use();
     let by = match by {
-        By::Start => LastUse::Other("the start or a wake-up"),
+        By::Start | By::TimedWake => LastUse::Other("the start or a wake-up"),
         By::Cable => LastUse::Other("the cable"),
         By::Program => LastUse::Other("the program"),
         By::Time => LastUse::Other("the time was set"),

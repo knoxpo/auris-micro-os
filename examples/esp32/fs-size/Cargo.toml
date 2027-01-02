@@ -1,0 +1,27 @@
+[package]
+name = "example-esp32-fs-size"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT OR Apache-2.0"
+publish.workspace = true
+
+[[bin]]
+name = "example-esp32-fs-size"
+test = false
+bench = false
+
+# Each group of calls builds on the one before. `scripts/fs_size.sh` builds them one by one.
+[features]
+default = ["disks"]
+read = []
+write = ["read"]
+folders = ["write"]
+copy = ["folders"]
+disks = ["copy", "dep:auris-chip-esp32", "dep:auris-kernel-esp32"]
+
+[dependencies]
+auris = { workspace = true, features = ["esp32"] }
+auris-chip-esp32 = { workspace = true, optional = true }
+auris-fs.workspace = true
+auris-kernel-esp32 = { workspace = true, optional = true }

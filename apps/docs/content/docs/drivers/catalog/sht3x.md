@@ -14,6 +14,7 @@ Temperature and humidity from the sensors SHT30, SHT31 and SHT35 of Sensirion. T
 |---|---|
 | Package | `auris-sht3x` |
 | In the program | `Sht3x`, which the program makes itself |
+| Provides | [`sensor.climate.v1`, `sensor.temperature.v1`, `sensor.humidity.v1`](../reference/device-classes/climate.md), with `with_clock` |
 | Connected by | I2C, at `0x44` or `0x45` |
 | Takes | About 17 ms for both values. The thread sleeps meanwhile |
 | Memory | 176 bytes of stack and 6 for an answer, no heap |
@@ -118,6 +119,19 @@ auris flash --monitor
 ```
 
 21500 means 21.5 degrees, and 45000 means 45 % of relative humidity.
+
+### As a kind of device
+
+With a clock, the sensor fits a program for any [climate, temperature or humidity sensor](../device-classes.md):
+
+```rust
+use auris::{device::climate::v1::ClimateSensor, wiring::ThreadClock};
+use auris_sht3x::Sht3x;
+
+let climate = Sht3x::new(board.climate.bus.in_thread(&cx), board.climate.address);
+let mut climate = climate.with_clock(ThreadClock::new(&cx));
+let found = wait(climate.measure_climate())?;
+```
 
 ## If it does not work
 

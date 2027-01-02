@@ -57,6 +57,7 @@ pub struct Shared {
     /// Different ones, for all outputs together.
     pub pwm_frequencies: usize,
     pub pulse_inputs: usize,
+    pub bit_outputs: usize,
 }
 
 /// Reads a size such as 4MB or 512KB.
@@ -182,11 +183,17 @@ fn buses(section: &Section) -> Result<Vec<BusPort>, Problem> {
 }
 
 fn shared(section: &Section) -> Result<Shared, Problem> {
-    section.only(&["pwm_outputs", "pwm_frequencies", "pulse_inputs"])?;
+    section.only(&[
+        "pwm_outputs",
+        "pwm_frequencies",
+        "pulse_inputs",
+        "bit_outputs",
+    ])?;
     let count = |key| Ok(section.number(key, 0..=64)? as usize);
     Ok(Shared {
         pwm_outputs: count("pwm_outputs")?,
         pwm_frequencies: count("pwm_frequencies")?,
         pulse_inputs: count("pulse_inputs")?,
+        bit_outputs: count("bit_outputs")?,
     })
 }

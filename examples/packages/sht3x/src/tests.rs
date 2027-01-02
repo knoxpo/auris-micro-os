@@ -2,6 +2,10 @@
 
 use core::{cell::RefCell, mem::offset_of, ptr::null_mut};
 
+use auris_device::{
+    Clock, Error as Common, Quality, Time, check, climate::v1::ClimateSensor,
+    humidity::v1::HumiditySensor, temperature::v1::TemperatureSensor, wait,
+};
 use embedded_hal::i2c::{
     ErrorKind::{self, *},
     ErrorType, NoAcknowledgeSource, Operation,
@@ -108,6 +112,63 @@ impl DelayNs for Shared<'_> {
         let ms = ns / 1_000_000;
         sensor.waited_ms += ms;
         sensor.left = sensor.left.map(|left| left.saturating_sub(ms));
+    }
+}
+
+impl Clock for Shared<'_> {
+    fn now(&self) -> Time {
+        Time(u64::from(self.0.borrow().waited_ms) * 1000)
+    }
+}
+
+#[test]
+fn it_is_each_of_its_kinds_of_sensor() {
+    let cell = RefCell::new(Sensor::new());
+    let new = || Sht3x::new(Shared(&cell), ADDRESS).with_clock(Shared(&cell));
+    let broken = |_: &mut _, broken: bool| {
+        cell.borrow_mut().fail.0 = if broken { 0 } else { u32::MAX };
+    };
+    let warm = |celsius: i32| {
+        cell.borrow_mut().temperature = ((celsius + 45_000) as u64 * 65535 / 175_000) as u16;
+    };
+    let humid = |percent: u32| {
+        cell.borrow_mut().humidity = (u64::from(percent) * 65535 / 100_000) as u16;
+    };
+    check::temperature_sensor(new, broken, |_, t| warm(t.millicelsius));
+    check::humidity_sensor(new, broken, |_, h| humid(h.millipercent));
+    check::climate_sensor(new, broken, |_, t, h| {
+        warm(t.millicelsius);
+        humid(h.millipercent);
+    });
+    for (raw, quality) in [
+        (0, Quality::AtMost),
+        (1, Quality::Good),
+        (u16::MAX - 1, Quality::Good),
+        (u16::MAX, Quality::AtLeast),
+    ] {
+        let mut sensor = new();
+        cell.borrow_mut().temperature = raw;
+        cell.borrow_mut().humidity = raw;
+        let both = wait(sensor.measure_climate()).unwrap();
+        assert_eq!(both.temperature.quality, quality);
+        assert_eq!(both.humidity.quality, Quality::Good);
+        assert_eq!(wait(sensor.measure_temperature()).unwrap().quality, quality);
+        // Air can be as dry and as humid as that.
+        let humidity = wait(sensor.measure_humidity()).unwrap();
+        assert_eq!(humidity.quality, Quality::Good);
+    }
+}
+
+#[test]
+fn each_error_has_its_common_one() {
+    for (error, common) in [
+        (Error::Bus(NOBODY), Common::NoAnswer),
+        (Error::Bus(ArbitrationLoss), Common::Bus),
+        (Error::Checksum, Common::Damaged),
+        (Error::WrongAddress(1), Common::Unsupported),
+        (Error::Driver(4), Common::Fault),
+    ] {
+        assert_eq!(Common::from(error), common, "{error:?}");
     }
 }
 

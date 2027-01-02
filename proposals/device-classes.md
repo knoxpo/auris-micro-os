@@ -644,6 +644,62 @@ Building added these details. No decision changes with them:
 - `auris publish` compiles the board module with the `Cargo.lock` of the driver, so that it takes no newer versions.
 - `auris add` writes no entry into a project whose Auris has no `auris-device`, because Cargo refuses it there.
 
+### Step 5, the RGB light as built
+
+`auris-rgb-led`, on three PWM outputs with one frequency. It passes the common tests for a light, a brightness and a
+colour, with each of its outputs broken in turn, and a board file can name it. **It is only simulated.** The ESP32 program
+was built, and not run.
+
+- The three outputs change one after the other, so for a moment there can be a colour in between.
+- Nothing corrects that the parts of an LED are not equally bright.
+
+### Step 5, the strip as built
+
+`auris-ws2812`, and for it the connection `bit-output` with the trait `BitOutput` of `auris-device`. The driver
+passes the common tests for a strip. On the ESP32, all bits for 300 LEDs were
+[read back from the pin](../benchmarks/led-strip-esp32.txt) inside the datasheet, also beside the radio and while flash is
+erased. `examples/lamp.rs` ran there with an LED on a pin, one on PWM and a strip as one light. **No real strip was
+connected.**
+
+- **The output is I2S1 with DMA,** and not SPI or the RMT as thought above. The RMT would have taken channels from pulse
+  inputs and 1-Wire, and the SPI driver has pauses. Nothing else in Auris uses the I2S. So decision 12 is not needed: a
+  board can have both 1-Wire buses and a strip.
+- A ring of 480 bytes is filled by an interrupt, which runs from RAM, also while flash is written. If it comes more than
+  520 us late, the frame ends with an error, the line rests, and the next call sends everything again.
+- The bytes of the driver are sent as they are, so 300 LEDs take 900 bytes and the ring.
+- **Two datasheets of the WS2812B disagree about the times,** and no time fits both. The option `timing` chooses.
+- In an async task, the other tasks of the same thread wait during a frame.
+
+### Step 7 as built
+
+Four classes in `auris-device`: `sensor.temperature.v1`, `sensor.humidity.v1`, `sensor.climate.v1` and
+`sensor.distance.v1`, each with one trait of two methods, a simulated device and a common test. `auris-ds18b20` and
+`auris-vl53l0x` have their class, and the example in C, `auris-sht3x`, has the other three. **All of it is only
+simulated.** No board and no real part was used.
+
+The programs of today were built before and after, without a change in them. `hello`, `bench` and `c-driver-test` are the
+same to the byte. `board-test` and `pulse-test`, which use the two sensors, have the same size.
+
+The common tests were tried with sensors that break one rule on purpose: an old value, an error given as a value, a time
+that stands still, no minus sign, the humidity of the measurement before, and a number where nothing is there. They found
+every one. A review then found rules that no common test looked at. They were added, each with a sensor that breaks it:
+an old value after an error, the two ends of a range, and both values of a climate from one moment.
+
+Building added these details. No decision changes with them:
+
+- A driver of version 1 gets the clock with each call, and a class has no place for it. So the class is on
+  `WithClock`, which `with_clock` makes of today's type. `in_thread` of the board module does that.
+- `in_thread` of the DS18B20 takes the 1-Wire bus only while it measures, because nobody else can use the bus meanwhile.
+  It is for the only sensor on a bus. With several, a program still uses `measure_at`.
+- At both ends of its range, a temperature is `AtMost` or `AtLeast`. Humidity has no such ends, because air can be as dry
+  and as humid as that. So `measure_climate` gives a `Climate` with two readings, each with its own quality, and not one
+  reading with both values.
+- A DS18B20 a little beyond its range is at the end of the range for the class. `measure` still says `WrongDevice` there.
+- The common tests take their values from the limits of the part, so a part with a small range can pass them too.
+- `sensor.distance.v1`, `sensor.humidity.v1` and `sensor.climate.v1` have only one part each. A second, unlike part is
+  needed before their version is final.
+- What the class costs in flash was not measured.
+
 ## Open decisions
 
 All twelve were decided on 29 December 2026, each as recommended here.

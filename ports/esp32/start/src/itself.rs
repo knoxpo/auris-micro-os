@@ -16,6 +16,8 @@ use crate::sleep::{self, How, Refusal};
 pub enum By {
     /// The start of the program, or that it woke.
     Start,
+    /// The time woke it, and the settings say that this is not use.
+    TimedWake,
     /// Something came over the cable.
     Cable,
     /// The program said so.
@@ -40,6 +42,7 @@ pub fn used(by: By) {
             By::Cable => 1,
             By::Program => 2,
             By::Time => 3,
+            By::TimedWake => 4,
             By::Pin(pin) => 0x100 | u32::from(pin),
         },
         Relaxed,
@@ -53,6 +56,7 @@ pub(crate) fn last_use() -> (u64, By) {
         1 => By::Cable,
         2 => By::Program,
         3 => By::Time,
+        4 => By::TimedWake,
         pin => By::Pin(pin as u8),
     };
     let at = u64::from(LAST_USE.load(Relaxed)) * 1000;
@@ -121,7 +125,8 @@ extern "C" fn run(_: usize) -> ! {
         sleep::warn();
         let (is_off, off_in) = by_clock();
         let settings = sleep::settings();
-        match unused::left(last_use().0, after(), is_off) {
+        let (idle, by) = last_use();
+        match unused::left(idle, after(), is_off, by == By::TimedWake) {
             Some(0) => {
                 let light = match is_off {
                     true => settings.light_when_off,

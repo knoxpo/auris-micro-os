@@ -49,9 +49,23 @@ const METADATA: [&str; 4] = [
 const ESP_COMPILER: &str = "the Rust compiler for the ESP32";
 const INSTALL: &str = "Run `auris setup`, which installs it";
 
+fn versions() -> &'static str {
+    // The tests have small archives of their own, with other checksums. Never in a release.
+    #[cfg(debug_assertions)]
+    {
+        static OF_A_TEST: OnceLock<Option<String>> = OnceLock::new();
+        let read = |file| fs::read_to_string(file).expect("the test made this file");
+        let text = OF_A_TEST.get_or_init(|| env::var_os("AURIS_TEST_VERSIONS").map(read));
+        if let Some(text) = text {
+            return text;
+        }
+    }
+    VERSIONS
+}
+
 /// A version or checksum in scripts/versions.env. A test asks for all of them.
 pub fn version(key: &str) -> &'static str {
-    VERSIONS
+    versions()
         .lines()
         .filter_map(|line| line.split_once('='))
         .find(|(known, _)| *known == key)

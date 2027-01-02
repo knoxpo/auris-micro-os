@@ -41,6 +41,8 @@ impl Source {
     pub const SPI: [Self; 2] = [Self(30), Self(31)];
     /// All channels of `rmt` together.
     pub const RMT: Self = Self(47);
+    /// Of `bits`.
+    pub const I2S1: Self = Self(33);
 
     /// Raises this line of core 0 from now on.
     ///

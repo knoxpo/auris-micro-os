@@ -98,9 +98,37 @@ this command does not take these arguments. Type help to see them
 - **What it writes to `out`** goes to whoever typed the command.
 - **An `Err`** says why it did not work. A script gets the exit code 1 then.
 
+With [settings](settings.md), four commands are ready to list: `settings`, `get`, `set` and `unset`. With [files](storage.md#in-the-shell), eight are: `ls`, `cat`, `write`, `cp`, `mv`, `rm`, `mkdir` and `space`.
+
 The compiler refuses a name twice and the name of a built-in command. It warns about a command that no list has.
 
 **A command runs in the thread of the shell,** and on [its stack](#stack), which has room for about 1.5 KiB of yours. It may block, and the shell answers nobody until it has ended. A device with [sleep](light-sleep.md#what-keeps-it-awake) stays awake until then. It hands its work to another thread with an [atomic, a `Mutex` or a `Queue`](../kernel/reference/index.md), as any thread does.
+
+## The pins of the board file
+
+A program with a [board file](board-module.md) also has a command that shows its pins. It is there only if the program lists it, and a program without it holds nothing of it:
+
+```rust
+auris::board!();
+
+shell::over_cable(cx, &ACCESS, shell::commands![board::pins, level])
+```
+
+```
+lamp> pins
+NAME                  GPIO  SET UP AS   LEVEL
+boot                    25  input       high
+light                   23  output      low
+battery                 35  -           -
+```
+
+- **The names are those of the board file.** A bus or a device with several pins has one line for each, such as `i2c0 sda`.
+- **It only reads.** No command changes a pin, and `pins` takes no argument. To switch a device, write a command of your own, which knows what is safe.
+- **`SET UP AS`** is how the chip has the pin at that moment: `input`, `output`, `open drain`, or `-`. The pins of a bus or of an analog input are set up at their first use. `LEVEL` is `-` if the chip cannot read it, as for an analog input.
+- **Pins that are not in the board file** are not listed.
+- With several apps, list it in one of them: `shell::app!("lights", [board::pins, level])`.
+
+In a signed release it is there like any command of your own, also with `commands = ["look"]`.
 
 ## Several apps in one program
 
@@ -158,7 +186,7 @@ lamp> threads
 |---|---|
 | `crashes` | What the last crashes left behind, the newest first |
 | `help`, `help <app>` | All commands, or those of one app |
-| `power` | How the device sleeps, what keeps it awake, and [the time](clock.md). [`auris inspect power`](../cli/power.md) shows an example |
+| `power` | How the device sleeps, what keeps it awake, [the time](clock.md), and the last voltage of the battery. [`auris inspect power`](../cli/power.md) shows an example |
 | `priority <thread> <1 to 30>` | Gives a thread another priority, until the next restart. The number of the thread is in `threads` |
 | `restart` | Switches the outputs off, as a panic does, and restarts |
 | `threads` | Each thread, with its priority, what it does now, and how deep its stack went. With the feature `task-times`, also its [processor time](../cli/tasks.md) |
@@ -258,7 +286,7 @@ You type as before: [`auris shell`](../cli/shell.md) signs by itself. The device
 | Flash | 13,712 bytes. In Nano, 16,288 | 10,896 bytes |
 | Flash in a signed release | 67,792 bytes. In Nano, 70,384 | 15,664 bytes, because updates check signatures too |
 | Instruction memory, already part of the flash | 2,096 bytes. In Nano, 3,592 | |
-| Data memory | About 1 KB, and `shell::STACK` for its thread: 6 KiB, or 16 KiB in a signed release | It uses the stack of the updates |
+| Data memory | About 1 KB, and `shell::STACK` for its thread: 6 KiB, 8 KiB with [settings](settings.md) or [files](storage.md), or 16 KiB in a signed release | It uses the stack of the updates |
 
 This is without a command of your own, and in a signed release with `look` only and no clock, measured in the build. Each of those adds its code, its name and its help. A program without the feature `shell` holds nothing of it.
 

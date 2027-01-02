@@ -27,6 +27,7 @@ name = "auris-chip-esp32"
 version = "0.1.0-preview.2"
 dependencies = [
  "auris-boot",
+ "auris-device",
  "auris-one-wire",
  "embedded-hal",
  "embedded-hal-async",
@@ -59,8 +60,16 @@ dependencies = [
 name = "auris-ds18b20"
 version = "0.1.0-preview.2"
 dependencies = [
+ "auris-device",
  "auris-one-wire",
  "embedded-hal",
+]
+
+[[package]]
+name = "auris-fs"
+version = "0.1.0-preview.2"
+dependencies = [
+ "auris-boot",
 ]
 
 [[package]]
@@ -89,6 +98,8 @@ dependencies = [
  "auris-boot",
  "auris-chip-esp32",
  "auris-crash",
+ "auris-device",
+ "auris-fs",
  "auris-kernel",
  "auris-one-wire",
  "auris-runtime-esp32",
@@ -177,6 +188,7 @@ dependencies = [
 name = "auris-vl53l0x"
 version = "0.1.0-preview.2"
 dependencies = [
+ "auris-device",
  "embedded-hal",
 ]
 

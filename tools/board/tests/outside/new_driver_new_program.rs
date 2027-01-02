@@ -29,6 +29,22 @@ impl Board {
     }
 }
 
+/// The pins that the board file names, with their numbers.
+#[allow(dead_code)]
+pub const PINS: &[(&str, u8)] = &[
+    ("i2c0 sda", 21),
+    ("i2c0 scl", 22),
+];
+
+::auris::__if_shell! {
+    /// Shows the pins of the board file, and changes none
+    #[allow(dead_code)]
+    #[::auris::command]
+    pub fn pins(_: &::auris::ThreadCx, out: &mut ::auris::shell::Out) -> ::auris::shell::Result {
+        ::auris::shell::__pins(out, PINS)
+    }
+}
+
 /// For new-sensor, on i2c0 (line 9).
 #[allow(dead_code)]
 pub mod room {

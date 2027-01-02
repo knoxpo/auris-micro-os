@@ -33,6 +33,7 @@ From the version after 0.1.0-preview.2, its full name is `auris-os`, because `au
 | `shell` | [Commands on the running device](shell.md), in a release only for the owner of a key, with the feature `shell` |
 | `sleep`, `#[auris::kept]` | [Light sleep](light-sleep.md) and wake locks, [deep sleep](sleep.md), [sleep by itself](sleep-schedules.md), and data that survives it, with `[services.sleep]` in `auris.toml` |
 | `clock` | [The time of day](clock.md), set by whatever connects, and time zones, with `[services.clock]` in `auris.toml` |
+| `storage!`, `storage` | [Files](storage.md) in flash and RAM, with `[storage.<name>]` in `auris.toml` |
 | `power`, `board.power` | [The supply](power.md), with `[services.power]` in `auris.toml` |
 | `log` | [Log messages](log.md) whose texts stay on the computer, with the feature `log` |
 | `#[auris::command]` | [A command of your own](shell.md#a-command-of-your-own) for the shell, with the feature `shell` |
@@ -63,7 +64,7 @@ A project names these in `Cargo.toml`, beside the chip:
 | `async` | [Async tasks](../kernel/async-tasks.md) |
 | `simulated` | [Pretended devices](../drivers/testing/simulated.md), for tests on the computer only |
 
-The clock, sleep and the flash layouts of Lite and Nano are features too. `auris build` turns them on from `auris.toml`, so a project does not name them.
+The clock, sleep, files and the flash layouts of Lite and Nano are features too. `auris build` turns them on from `auris.toml`, so a project does not name them.
 
 ## Threads
 

@@ -39,7 +39,7 @@ pub fn is_ours(folder: &Path) -> bool {
             .is_some_and(|found| real(found) == real(&parent))
 }
 
-/// Whether a folder of espflash or espup is one of Auris. An older `auris` left no mark, and put only
+/// Whether a folder of espflash is one of Auris. An older `auris` left no mark, and put only
 /// the program there.
 pub fn is_our_tool(folder: &Path, name: &str) -> bool {
     if folder.join(MARK).is_file() {
