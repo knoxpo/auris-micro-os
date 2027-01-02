@@ -210,12 +210,12 @@ Its list of 16 checks at the end, in the same order:
 
 ## Steps
 
-Each is small, and each can be the last one. Steps 2 to 4 touch the shell and the files, so they wait until phase 5 has
-finished those.
+Each is small, and each can be the last one. Step 2 needs only what is in `main`. Steps 3 and 4 need the files and the list
+of pins of phase 5. So their branch takes in `feature/phase-5-rest`, and goes to `main` only after phase 5 has.
 
 ### 1. Agree on the names
 
-A page `docs/names.md` with each name, what belongs there, and which file is the source. Names without a source stay
+Done: [the page](../docs/names.md) has each name, what belongs there, and which file is the source. Names without a source stay
 out. No code.
 
 **Proof:** each name on the page has a source that exists.
@@ -238,7 +238,8 @@ boot  mnt  proc  sys
 lamp> cat /sys/uptime
 ```
 
-- `/sys`: version, uptime, profile, board, reason of the last reset. `/boot`: slot, trial, layout. `/proc`: the threads.
+- `/sys`: version, uptime, reason of the last reset. `/boot`: slot, trial, layout. `/proc`: the threads. The layout names the
+  profile. The name of the board is not there, because no program knows it yet.
 - `/mnt/data/a.txt` is the same file as `data/a.txt` today. The short form stays.
 - The commands belong to the program, like those for files and `pins`. Who does not name them pays nothing.
 - No key, no secret, no raw memory and no setting of the system is in the tree.
@@ -341,7 +342,7 @@ for it in finished programs makes sense once such code exists.
 | 10 | Micro Plus: 240 MHz, 512 KiB of RAM, 4 MiB of flash | The limits are open until a benchmark sets them. [profile.rs](../tools/board/src/profile.rs) plans 4 to 16 MiB | Take the numbers as a wish into the plan for Micro Plus |
 | 11 | No installed applications in Lite | [Optional after v0.1](applications-and-profiles.md#what-a-profile-can-do-with-applications), agreed on 1 January 2027 | Keep |
 | 12 | New top folders such as `hal`, `rvfs` and `system-manager` | `crates`, `ports`, `drivers`, `tools` | Keep, and add one package |
-| 13 | Eight phases of its own | One piece at a time. AR comes after M7 and before v0.1 | Steps 2 to 4 at the start of AR, and the rest inside of it |
+| 13 | Eight phases of its own | One piece at a time. AR comes after M7 and before v0.1 | Steps 2 to 4 first, and the rest inside of AR |
 
 Two smaller points. The specification says "secure boot", and public text here says "signed start" and "signed updates".
 And the page of the [device shell](device-shell.md#what-there-will-not-be) still says that `threads` never shows processor
@@ -361,8 +362,8 @@ time, although that has been built since, as a choice of the program.
    reaches a customer, and a path cannot.
 2. **Handles, rights and the manager are a part of the application runtime, and do not come before it.** Otherwise there
    would be two managers and two lists of rights.
-3. **Steps 2 to 4 come at the start of AR, before AR-02.** Applications need the names of the devices, and phases 5 to 7
-   are not delayed.
+3. **Steps 2 to 4 come before AR-02.** Applications need the names of the devices. *Changed the same day:* they start at
+   once, and not only after M7. What they need of phases 5 and 6 is merged into their branch first.
 4. **The words that exist stay, with `app start` and `app stop`. `systemctl` is an alias of `app`.** The alias was added by
    the owner, for people who know it from Linux. It promises no units of systemd.
 5. **No part of the firmware is stopped while the device runs, only installed applications.** The kernel cannot give back
