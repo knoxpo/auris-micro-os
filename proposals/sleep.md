@@ -708,7 +708,9 @@ Four programs do it, `sleep-test`, `light-sleep-test`, `clock-test` and `schedul
 
 ```bash
 scripts/sleep_test.sh emulator       # pretended sleep
+scripts/sleep_test.sh emulator signed    # the same with signed start
 scripts/sleep_test.sh board          # about 25 minutes
+scripts/sleep_test.sh board signed   # the same with signed start, has not run yet
 scripts/sleep_test.sh board night    # one night
 scripts/light_sleep_test.sh emulator
 scripts/light_sleep_test.sh board          # about 15 minutes

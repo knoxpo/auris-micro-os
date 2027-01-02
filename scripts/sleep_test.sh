@@ -7,20 +7,29 @@
 #                               needs nobody and no wires, and compares each wake-up with the clock of the
 #                               computer. The last line says if all passed
 #   sleep_test.sh board night   the same, but it sleeps and wakes for 8 hours. The computer has to stay awake
+#   sleep_test.sh emulator signed, sleep_test.sh board signed
+#                               the same with signed start: our bootloader checks the signature at each wake-up. The
+#                               key is made for this run, and stays in target/. No fuse is read or written for it
 # AURIS_PROFILE chooses the profile, as in run.sh.
-# On the board, it writes the bootloader, both slots and the slot choice.
+# On the board, it writes the bootloader, both slots and the slot choice. The step with the update can also write the
+# security epoch into the settings.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/env.sh
-[[ "$*" =~ ^(emulator|board|board night)$ ]] || {
-  echo "usage: sleep_test.sh emulator, or sleep_test.sh board [night]" >&2
+[[ "$*" =~ ^(emulator|board|board night|(emulator|board) signed)$ ]] || {
+  echo "usage: sleep_test.sh emulator [signed], or sleep_test.sh board [night|signed]" >&2
   exit 2
 }
 choose_layout
 built=target/esp32/xtensa-esp32-none-elf/release
-work=$PWD/target/sleep-test/$1/$layout
+work=$PWD/target/sleep-test/$1${2:+-$2}/$layout
 rm -rf "$work"
 mkdir -p "$work"
+start_key=
+if [ "${2:-}" = signed ]; then
+  (umask 077 && openssl genpkey -quiet -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$work/start.pem")
+  start_key=$(pack start-key "$work/start.pem")
+fi
 pretended=
 [ "$1" = board ] || pretended=pretended-sleep
 # Usage: make <name> <feature of the example, or nothing> <pretended-sleep, or nothing>
@@ -28,11 +37,20 @@ make() {
   local features=()
   [ -z "$2" ] || features+=(--features "example-esp32-sleep-test/$2")
   [ -z "$3" ] || features+=(--features "auris-bootloader-esp32/$3,example-esp32-sleep-test/$3")
-  build_esp32 -p auris-bootloader-esp32 -p example-esp32-sleep-test $layout_args ${features[@]+"${features[@]}"}
+  [ -z "$start_key" ] || features+=(--features auris-bootloader-esp32/signed-start)
+  AURIS_START_KEY=$start_key build_esp32 -p auris-bootloader-esp32 -p example-esp32-sleep-test $layout_args \
+    ${features[@]+"${features[@]}"}
   scripts/flash_file.sh "$built/auris-bootloader-esp32" "$built/example-esp32-sleep-test" 0.0.1 "$work/$1"
+  [ -z "$start_key" ] || sign "$1"
+}
+# Puts the signed program in the place of the other one.
+sign() {
+  pack sign "$layout" "$work/start.pem" "$work/$1/app.bin" 0.0.1 "$work/$1/signed.bin"
+  pack flash "$layout" "$work/$1/boot.bin" "$work/$1/signed.bin" 0.0.1 "$work/$1/all.img"
 }
 make tests "" "$pretended"
 make damaged damaged "$pretended"
+[ -z "$start_key" ] || make damaged-signature damaged-signature "$pretended"
 # Slot A as an update that has not confirmed itself yet. Nano has no trials and takes no updates.
 if [ "$layout" != nano ]; then
   make plain plain "$pretended"
