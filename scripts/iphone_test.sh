@@ -64,6 +64,8 @@ case ${1:-} in
   light) HOST=mac_phone.py exec scripts/listen.sh 300 /usr/bin/python3 -I scripts/iphone_app.py "$phone" 2 0 ;;
   others) HOST=mac_phone.py exec scripts/listen.sh 300 /usr/bin/python3 -I scripts/iphone_app.py "$phone" 10 0 ;;
   both)
+    # Takes the board once for both steps, so that nobody writes another program between them.
+    [ -n "${AURIS_BOARD_TAKEN:-}" ] || exec scripts/board.sh "$PWD/scripts/iphone_test.sh" "$@"
     seconds=${2:-600}
     cargo build --locked -p auris-phone --target-dir target/host
     HOST=mac_phone.py scripts/run.sh connect 300 /usr/bin/python3 -I scripts/iphone_app.py "$phone" 10 0
