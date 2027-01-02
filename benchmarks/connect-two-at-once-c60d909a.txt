@@ -1,0 +1,72 @@
+Two phones connected at the same time, with both apps in the background. 2 January 2027
+iPhone 17 with iOS 27.2.1, and the test app of tools/phone-app. Galaxy S10+ (SM-G975F) with Android 12, whose radio worked for the phone side on a
+Mac. Both on a USB cable beside the board. ESP32 of revision 3.1, with the example `connect` of commit c60d909a, settings profile micro. Over Bluetooth
+NO OUTSIDE EXPERT HAS REVIEWED THE PAIRING OR THE SEALING. How to repeat it: scripts/iphone_test.sh both 600, see docs/iphone-as-phone.md
+
+PASSED. The iPhone was the owner, and the Android phone joined as a user. Both were connected for 10 minutes and took turns with the light, with
+leases of 2 seconds. Each turn began with the state of the device, and the light had to be off. In every tenth turn a phone left with its light on,
+came back with its key, and compared the state. From the first seconds on, Settings was open on the iPhone and the home screen on the Android phone
+
+  turns with the light              iPhone 144, Android phone 145
+  breaks with the own light on      15 each, and the light was off after each
+  ends of the light in the whole run, as the board saw them: 260 because the time of the lease was over, 32 because the connection had ended
+
+MEMORY OF THE RADIO on the board, of 49,152 bytes, printed right after each connection
+  with one phone, before the second one had ever connected    11,216 bytes in use, 11,272 at most until then
+  with two phones, 25 times                                   11,216 bytes in use, 11,384 at most until then
+  after 28 breaks                                             the same
+
+RUNS BEFORE IT
+  1. 10 minutes with both apps in front, with the program of commit 84bbc9c4: FAILED near the end, after 13 breaks of each phone. The iPhone app went to the
+     background for some turns. It had not asked iOS for Bluetooth there, so it missed sealed messages, and refused the next one. Then the Android
+     phone failed, because the script had taken the end of the other phone for its own. Now both apps ask for Bluetooth in the background: the
+     iPhone with `bluetooth-central`, and Android with a service of the kind `connectedDevice`. And the script counts the ends
+  2. One minute in the background: both phones passed. The script said FAILED, because it read a later line of the tool for the iPhone
+  3. Stopped before a phone connected: another program had been written to the board between two steps of the script. Now it keeps the board
+
+NOT TRIED: an app that the system or the person has closed, a phone in battery saving for hours, one phone out of reach while the other one stays,
+and other phones. Both phones were on a cable, so they did not save power as they do on a battery
+
+--- the lines of both phones
+Android | Two phones at once, for 600 seconds. This one is the User
+iPhone | Two phones at once, for 600 seconds. This one is the Owner
+iPhone |      app: it is in front
+Android |      bridge: app: it is in the background
+iPhone |      app: it is in the background
+Android | ok   break 1: back beside the other phone, and the own light is off
+iPhone | ok   break 1: back beside the other phone, and the own light is off
+Android | ok   break 2: back beside the other phone, and the own light is off
+iPhone | ok   break 2: back beside the other phone, and the own light is off
+iPhone | ok   break 3: back beside the other phone, and the own light is off
+Android | ok   break 3: back beside the other phone, and the own light is off
+iPhone | ok   break 4: back beside the other phone, and the own light is off
+Android | ok   break 4: back beside the other phone, and the own light is off
+iPhone | ok   break 5: back beside the other phone, and the own light is off
+Android | ok   break 5: back beside the other phone, and the own light is off
+iPhone | ok   break 6: back beside the other phone, and the own light is off
+Android | ok   break 6: back beside the other phone, and the own light is off
+iPhone | ok   break 7: back beside the other phone, and the own light is off
+Android | ok   break 7: back beside the other phone, and the own light is off
+iPhone | ok   break 8: back beside the other phone, and the own light is off
+Android | ok   break 8: back beside the other phone, and the own light is off
+iPhone | ok   break 9: back beside the other phone, and the own light is off
+Android | ok   break 9: back beside the other phone, and the own light is off
+iPhone | ok   break 10: back beside the other phone, and the own light is off
+Android | ok   break 10: back beside the other phone, and the own light is off
+iPhone | ok   break 11: back beside the other phone, and the own light is off
+Android | ok   break 11: back beside the other phone, and the own light is off
+Android | ok   break 12: back beside the other phone, and the own light is off
+iPhone | ok   break 12: back beside the other phone, and the own light is off
+Android | ok   break 13: back beside the other phone, and the own light is off
+iPhone | ok   break 13: back beside the other phone, and the own light is off
+Android | ok   break 14: back beside the other phone, and the own light is off
+iPhone | ok   break 14: back beside the other phone, and the own light is off
+Android | ok   break 15: back beside the other phone, and the own light is off
+iPhone | ok   break 15: back beside the other phone, and the own light is off
+iPhone |      turns of this phone: 144, of the other one: 135, breaks with the light on: 15
+iPhone | ok   both phones had turns, and the light was off before each
+iPhone | phone test done over the radio, all passed
+Android |      turns of this phone: 145, of the other one: 134, breaks with the light on: 15
+Android | ok   both phones had turns, and the light was off before each
+Android | phone test done over the radio, all passed
+phone test done with two phones at once and both apps in the background, all passed

@@ -69,7 +69,7 @@ Each ends with `phone test done over the radio, all passed` or `phone test done,
 | `breaks` | The connection breaks again and again: by the phone, by the board, and by a restart of the board. In six of eight, something is being sent or changed. After each, the phone comes back, a request before its proof is refused, and the state is compared |
 | `others` | The iPhone as the owner removes all other phones from the board, and is still the owner |
 | `flight` | The same as `away`, but you turn flight mode on, and then off. iOS can keep Bluetooth on in flight mode. Then turn it off too, in the settings |
-| `both` | An iPhone and an Android phone are connected at the same time and take turns with the light, with both apps in the background. It has to be off before each turn. In every tenth turn, a phone leaves with its light on and comes back. Each line says which phone it is from. **No phone has run it yet**, only two simulated ones |
+| `both` | An iPhone and an Android phone are connected at the same time and take turns with the light, with both apps in the background. It has to be off before each turn. In every tenth turn, a phone leaves with its light on and comes back. Each line says which phone it is from. [It passed](../benchmarks/connect-two-at-once-c60d909a.txt) on 2 January 2027 |
 | `steady` | The same without a reset of the board. So a small loss of memory at each break would add up, and show |
 | `away` | The same, but each time you carry the iPhone away until the connection is lost. A line that starts with `>>> PLEASE` says when to go and when to come back. The iPhone shows it too |
 
