@@ -165,3 +165,55 @@ impl Board {
         })
     }
 }
+
+/// The pins that the board file names, with their numbers.
+#[allow(dead_code)]
+pub const PINS: &[(&str, u8)] = &[
+    ("i2c0 sda", 21),
+    ("i2c0 scl", 22),
+    ("onewire0 data", 16),
+    ("i2c1 sda", 19),
+    ("i2c1 scl", 18),
+    ("light", 23),
+    ("pump", 25),
+    ("start", 32),
+    ("stop", 33),
+    ("battery", 34),
+    ("fan", 26),
+    ("remote", 27),
+    ("door", 35),
+];
+
+::auris::__if_shell! {
+    /// Shows the pins of the board file, and changes none
+    #[allow(dead_code)]
+    #[::auris::command]
+    pub fn pins(_: &::auris::ThreadCx, out: &mut ::auris::shell::Out) -> ::auris::shell::Result {
+        ::auris::shell::__pins(out, PINS)
+    }
+}
+
+::auris::__if_shell! {
+    // Each device with its driver, its class and where it is connected, and then the device of each pin.
+    ::auris::__devices! {
+        "light": "auris-gpio-led", "not known", "GPIO23";
+        "pump": "auris-gpio-led", "not known", "GPIO25";
+        "start": "auris-gpio-button", "not known", "GPIO32";
+        "stop": "auris-gpio-button", "not known", "GPIO33";
+        "level": "auris-vl53l0x", "not known", "i2c0";
+        "clock": "auris-i2c-device", "not known", "i2c0";
+        "battery": "auris-adc-voltage", "not known", "GPIO34";
+        "fan": "auris-pwm", "not known", "GPIO26";
+        "remote": "auris-pulse-input", "not known", "GPIO27";
+        "room": "auris-ds18b20", "not known", "onewire0";
+        "door": "auris-gpio-button", "not known", "GPIO35";
+        gpio 23 => "light";
+        gpio 25 => "pump";
+        gpio 26 => "fan";
+        gpio 27 => "remote";
+        gpio 32 => "start";
+        gpio 33 => "stop";
+        gpio 34 => "battery";
+        gpio 35 => "door";
+    }
+}

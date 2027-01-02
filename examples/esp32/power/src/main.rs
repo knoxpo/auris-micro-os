@@ -3,6 +3,8 @@
 //! `scripts/project_test.sh` builds it both ways.
 //!
 //! `scripts/run.sh power 20 "power ready"`
+//!
+//! With the feature `shell`, `auris inspect power` shows the battery. `scripts/shell_test.sh emulator power` tries it.
 #![no_std]
 #![no_main]
 
@@ -15,7 +17,26 @@ static WATCH: Thread = Thread::new("watch", Priority::new(5), &WATCH_STACK, watc
 static UPDATES_STACK: Stack<4096> = Stack::new();
 static UPDATES: Thread = Thread::new("updates", Priority::new(3), &UPDATES_STACK, updates);
 
+#[cfg(not(feature = "shell"))]
 auris::app!(WATCH, UPDATES);
+#[cfg(feature = "shell")]
+auris::app!(WATCH, UPDATES, console::CONSOLE);
+
+#[cfg(feature = "shell")]
+mod console {
+    use auris::{
+        Priority, Stack, Thread, ThreadCx,
+        shell::{self, Access},
+    };
+
+    const ACCESS: Access = Access::new("power", &[]);
+    static STACK: Stack<{ shell::STACK }> = Stack::new();
+    pub static CONSOLE: Thread = Thread::new("console", Priority::new(2), &STACK, run);
+
+    fn run(cx: ThreadCx) -> ! {
+        shell::over_cable(cx, &ACCESS, shell::commands![])
+    }
+}
 
 fn watch(cx: ThreadCx) -> ! {
     let mut board = board::Board::take().expect("only this thread takes the board");

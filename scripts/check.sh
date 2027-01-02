@@ -19,15 +19,21 @@ host() {
     # The processor time of each thread, which is off in the runs above, also in the shell.
     cargo clippy --locked -p auris-kernel -p auris-shell --all-targets --features auris-kernel/times,auris-shell/times --target-dir target/host -- -D warnings &&
     cargo test --locked -p auris-kernel -p auris-shell --features auris-kernel/times,auris-shell/times --target-dir target/host &&
+    # The tool for images turns on its large units above. A device has it without them.
+    cargo test --locked -p auris-fs --target-dir target/host &&
     # The update core once more in both layouts of Lite. The first run has that of Micro.
     cargo test --locked -p auris-ota -p auris-ota-link --features auris-chip-esp32/lite-1m --target-dir target/host &&
     cargo test --locked -p auris-ota -p auris-ota-link --features auris-chip-esp32/lite-512k --target-dir target/host &&
-    # The `auris` package once more with async tasks, the log and pretended devices, which are off in the runs above.
-    cargo clippy --locked -p auris-os --all-targets --features async,log,simulated --target-dir target/host -- -D warnings &&
-    cargo test --locked -p auris-os --features async,log,simulated --target-dir target/host &&
+    # The `auris` package once more with async tasks, the log, pretended devices and files, which are off in the runs above.
+    cargo clippy --locked -p auris-os --all-targets --features async,log,simulated,storage --target-dir target/host -- -D warnings &&
+    cargo test --locked -p auris-os --features async,log,simulated,storage --target-dir target/host &&
     # And with commands of a program, which are off there too.
     cargo clippy --locked -p auris-os --all-targets --features shell --target-dir target/host -- -D warnings &&
     cargo test --locked -p auris-os --features shell --target-dir target/host &&
+    # And with settings, alone and with their commands.
+    cargo clippy --locked -p auris-os --all-targets --features settings --target-dir target/host -- -D warnings &&
+    cargo clippy --locked -p auris-os --all-targets --features settings,shell,storage --target-dir target/host -- -D warnings &&
+    cargo test --locked -p auris-os --features settings,shell,storage --target-dir target/host &&
     # And with light and deep sleep.
     cargo clippy --locked -p auris-os --all-targets --features light-sleep --target-dir target/host -- -D warnings &&
     cargo test --locked -p auris-os --features light-sleep --target-dir target/host &&
@@ -90,15 +96,15 @@ riscv() {
     echo "a part that is only for tests is in the auris package"
     return 1
   fi
-  cargo build --locked --release -p auris-kernel -p auris-async -p auris-bluetooth -p auris-boot -p auris-clock -p auris-crash -p auris-device \
+  cargo build --locked --release -p auris-kernel -p auris-async -p auris-bluetooth -p auris-boot -p auris-clock -p auris-crash -p auris-device -p auris-fs \
     -p auris-link -p auris-log -p auris-names -p auris-one-wire -p auris-ota -p auris-ota-link -p auris-shell -p auris-signature -p auris-sleep -p auris-storage -p auris-supervisor -p auris-power \
-    -p auris-adc-voltage -p auris-ds18b20 -p auris-gpio-button -p auris-gpio-led -p auris-pwm-led -p auris-vl53l0x \
+    -p auris-adc-voltage -p auris-ds18b20 -p auris-gpio-button -p auris-gpio-led -p auris-pwm-led -p auris-rgb-led -p auris-vl53l0x -p auris-ws2812 \
     --target "$RISCV_TARGET" --target-dir target/riscv &&
     alone build --locked --release --target "$RISCV_TARGET" --target-dir target/riscv
 }
 esp32() {
   # Every crate in the workspace, except the tools for this computer.
-  build_esp32 --workspace --exclude auris-pack --exclude auris-cli --exclude auris-board --exclude auris-c &&
+  build_esp32 --workspace --exclude auris-pack --exclude auris-cli --exclude auris-board --exclude auris-c --exclude auris-volume &&
     build_esp32 --manifest-path examples/packages/bh1750/Cargo.toml &&
     build_esp32 --manifest-path examples/packages/veml7700/Cargo.toml &&
     no_paths_in_examples &&
@@ -109,7 +115,8 @@ esp32() {
       target/esp32/xtensa-esp32-none-elf/release/example-esp32-start-test 0.0.1 target/flash/micro-start-test &&
     short target/flash/micro-start-test/boot.bin &&
     refuses_unoptimised && for_the_emulator &&
-    scripts/light_test.sh
+    scripts/light_test.sh &&
+    scripts/fs_size.sh
 }
 lite_1m() { small lite-1m; }
 lite_512k() { small lite-512k; }
@@ -154,7 +161,7 @@ small() {
   local AURIS_PROFILE=$1 test tests out built=target/esp32/xtensa-esp32-none-elf/release
   export AURIS_PROFILE
   choose_layout || return
-  tests="kernel-test start-test crash-test board-test flash-test chip-test bus-test uart-test spi-test pulse-test panic-test io-test storage-test signature-test supervisor-test shell-test log-test sleep-test light-sleep-test clock-test schedule-test"
+  tests="kernel-test start-test crash-test board-test flash-test chip-test bus-test uart-test spi-test pulse-test panic-test io-test storage-test volume-test signature-test supervisor-test shell-test log-test sleep-test light-sleep-test clock-test schedule-test"
   [ "$AURIS_PROFILE" = nano ] || tests+=" ota-test update-test update-power trial-test"
   for test in $tests; do
     build_esp32 -p auris-bootloader-esp32 -p "example-esp32-$test" $layout_args &&

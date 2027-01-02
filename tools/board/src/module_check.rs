@@ -29,6 +29,7 @@ impl Package {
                 Part::Input => ("::embedded_hal::digital::InputPin", None),
                 Part::Output => ("::embedded_hal::digital::OutputPin", None),
                 Part::Pwm => ("::embedded_hal::pwm::SetDutyCycle", None),
+                Part::Bits => ("::auris_device::bit_output::BitOutput", None),
                 Part::I2c => ("::embedded_hal_async::i2c::I2c", binding.addresses.first()),
                 Part::Analog | Part::Uart | Part::OneWire => return None,
             };

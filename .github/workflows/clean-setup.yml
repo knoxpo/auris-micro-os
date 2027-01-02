@@ -28,7 +28,7 @@ jobs:
           cat >"$RUNNER_TEMP/clean" <<'EOF'
           #!/bin/bash
           exec env -i HOME="$RUNNER_TEMP/home" TMPDIR="$RUNNER_TEMP" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
-            ${GITHUB_TOKEN:+"GITHUB_TOKEN=$GITHUB_TOKEN"} "$@"
+            "$@"
           EOF
           chmod +x "$RUNNER_TEMP/clean"
           sw_vers
@@ -37,11 +37,7 @@ jobs:
             for tool in rustup cargo rustc espup espflash; do
               if command -v "$tool"; then echo "$tool is already here"; exit 1; fi
             done'
-      # espup asks GitHub for a list of versions. Without a token, GitHub counts the requests of
-      # everybody who shares the address of this Mac. This one can only read, and ends with the job.
       - name: Install with one command
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: '"$RUNNER_TEMP/clean" scripts/setup.sh'
       - name: Build for the host, the ESP32 and RISC-V
         run: '"$RUNNER_TEMP/clean" scripts/check.sh'
@@ -79,8 +75,6 @@ jobs:
       # Goes on after a failure, so that one run shows every problem.
       - name: Install the compiler with auris setup
         if: ${{ !cancelled() }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: |
           cargo build --locked -p auris-cli
           target/debug/auris setup --yes

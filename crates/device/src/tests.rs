@@ -6,9 +6,16 @@ use std::{format, panic, string::String, vec, vec::Vec};
 use embedded_hal::i2c::{ErrorKind, NoAcknowledgeSource, Operation};
 
 use super::{
+    climate::v1::{Climate, ClimateLimits, ClimateSensor},
+    distance::v1::{Distance, DistanceLimits, DistanceSensor},
+    humidity::v1::{Humidity, HumidityLimits, HumiditySensor},
     light::v1::{AsOne, Brightness, Color, Dim, Light, LightValue, Lights, Rgb, Wanted},
     light_sensor::v1::{ContinuousLight, Illuminance, LightLimits, LightSensor},
-    simulated::{SimulatedLight, SimulatedLightSensor, SimulatedLights},
+    simulated::{
+        SimulatedClimateSensor, SimulatedDistanceSensor, SimulatedLight, SimulatedLightSensor,
+        SimulatedLights,
+    },
+    temperature::v1::{Temperature, TemperatureLimits, TemperatureSensor},
     *,
 };
 
@@ -612,6 +619,317 @@ fn the_checks_for_light_sensors_accept_a_right_one_and_find_each_fault() {
         ),
     ] {
         finds(|| check(fault), expected);
+    }
+}
+
+// Sensors that measure once.
+
+#[derive(Clone, Copy, PartialEq)]
+enum Fault {
+    None,
+    OldValue,
+    OldAfterAnError,
+    NoMinus,
+    OldHumidity,
+    NoEnds,
+    HumidityWithEnds,
+    ErrorAsValue,
+    SameTime,
+    NothingAsNumber,
+    TwoMoments,
+    LimitsTurned,
+    WaitsForSomethingElse,
+}
+
+/// Measures with the pretended part `P`, and makes one mistake. `T` is what one measurement gives.
+struct Probe<P, T> {
+    fault: Fault,
+    part: P,
+    old: Option<T>,
+    failed: bool,
+}
+
+impl<P, T: Copy> Probe<P, T> {
+    const fn new(fault: Fault, part: P) -> Self {
+        Self {
+            fault,
+            part,
+            old: None,
+            failed: false,
+        }
+    }
+
+    /// What is the same for both kinds.
+    async fn measure(
+        &mut self,
+        measure: impl FnOnce(&mut P) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        if self.fault == Fault::WaitsForSomethingElse {
+            something_else().await;
+        }
+        let new = measure(&mut self.part);
+        let failed = core::mem::replace(&mut self.failed, matches!(new, Err(Error::NoAnswer)));
+        if let (Fault::ErrorAsValue, Err(Error::NoAnswer), Some(old)) = (self.fault, &new, self.old)
+        {
+            return Ok(old);
+        }
+        let new = new?;
+        let old = self.old.replace(new).unwrap_or(new);
+        let is_old = match self.fault {
+            Fault::OldValue => true,
+            Fault::OldAfterAnError => failed,
+            _ => false,
+        };
+        Ok(if is_old { old } else { new })
+    }
+}
+
+type Weather = Probe<SimulatedClimateSensor<'static>, Climate>;
+
+impl ClimateSensor for Weather {
+    fn climate_limits(&self) -> ClimateLimits {
+        let mut limits = self.part.climate_limits();
+        if self.fault == Fault::LimitsTurned {
+            let (t, h) = (&mut limits.temperature, &mut limits.humidity);
+            (t.least, t.most) = (t.most, t.least);
+            (h.least, h.most) = (h.most, h.least);
+        }
+        limits
+    }
+
+    async fn measure_climate(&mut self) -> Result<Climate, Error> {
+        let old = self.old;
+        let measure = |part: &mut SimulatedClimateSensor| wait(part.measure_climate());
+        let mut found = self.measure(measure).await?;
+        let Climate {
+            temperature: t,
+            humidity: h,
+        } = &mut found;
+        match self.fault {
+            Fault::NoMinus => t.value.millicelsius = t.value.millicelsius.abs(),
+            Fault::OldHumidity => h.value = old.map_or(h.value, |old| old.humidity.value),
+            Fault::NoEnds => t.quality = Quality::Good,
+            Fault::HumidityWithEnds if h.value.millipercent == 0 => h.quality = Quality::AtMost,
+            Fault::SameTime => (t.at, h.at) = (Time(1), Time(1)),
+            Fault::TwoMoments => h.at.0 += 1,
+            _ => {}
+        }
+        Ok(found)
+    }
+}
+
+impl TemperatureSensor for Weather {
+    fn temperature_limits(&self) -> TemperatureLimits {
+        self.climate_limits().temperature
+    }
+
+    async fn measure_temperature(&mut self) -> Result<Reading<Temperature>, Error> {
+        Ok(self.measure_climate().await?.temperature)
+    }
+}
+
+impl HumiditySensor for Weather {
+    fn humidity_limits(&self) -> HumidityLimits {
+        self.climate_limits().humidity
+    }
+
+    async fn measure_humidity(&mut self) -> Result<Reading<Humidity>, Error> {
+        Ok(self.measure_climate().await?.humidity)
+    }
+}
+
+type Ruler = Probe<SimulatedDistanceSensor<'static>, Reading<Distance>>;
+
+impl DistanceSensor for Ruler {
+    fn distance_limits(&self) -> DistanceLimits {
+        let mut limits = self.part.distance_limits();
+        if self.fault == Fault::LimitsTurned {
+            (limits.least, limits.most) = (limits.most, limits.least);
+        }
+        limits
+    }
+
+    async fn measure_distance(&mut self) -> Result<Reading<Distance>, Error> {
+        let measure = |part: &mut SimulatedDistanceSensor| wait(part.measure_distance());
+        let mut found = self.measure(measure).await;
+        if self.fault == Fault::NothingAsNumber && matches!(found, Err(Error::NoValue(_))) {
+            found = Ok(Reading::new(
+                Distance { millimeters: 0 },
+                Time(1),
+                Quality::Good,
+            ));
+        }
+        let mut found = found?;
+        if self.fault == Fault::SameTime {
+            found.at = Time(1);
+        }
+        Ok(found)
+    }
+}
+
+const WARM: Temperature = Temperature {
+    millicelsius: 21_000,
+};
+const HUMID: Humidity = Humidity {
+    millipercent: 40_000,
+};
+
+fn weather(fault: Fault) -> Weather {
+    Probe::new(fault, SimulatedClimateSensor::new(&[]))
+}
+
+fn weather_broken(weather: &mut Weather, broken: bool) {
+    weather.part.fail(broken.then_some(Error::NoAnswer));
+}
+
+fn check_temperature(fault: Fault) {
+    let warm = |weather: &mut Weather, warm| weather.part.feels(warm, HUMID);
+    check::temperature_sensor(|| weather(fault), weather_broken, warm);
+}
+
+fn check_humidity(fault: Fault) {
+    let humid = |weather: &mut Weather, humid| weather.part.feels(WARM, humid);
+    check::humidity_sensor(|| weather(fault), weather_broken, humid);
+}
+
+fn check_climate(fault: Fault) {
+    let climate = |weather: &mut Weather, warm, humid| weather.part.feels(warm, humid);
+    check::climate_sensor(|| weather(fault), weather_broken, climate);
+}
+
+fn check_distance(fault: Fault) {
+    let new = || Ruler::new(fault, SimulatedDistanceSensor::new(&[]));
+    let broken = |ruler: &mut Ruler, now: bool| ruler.part.fail(now.then_some(Error::NoAnswer));
+    check::distance_sensor(new, broken, |ruler, distance| ruler.part.sees(distance));
+}
+
+#[test]
+fn the_checks_for_other_sensors_accept_a_right_one_and_find_each_fault() {
+    use Fault::*;
+    let old = "the value is wrong or old";
+    let all = [
+        check_temperature as fn(_),
+        check_humidity,
+        check_climate,
+        check_distance,
+    ];
+    for check in all {
+        check(None);
+        for (fault, expected) in [
+            (OldValue, old),
+            (OldAfterAnError, old),
+            (ErrorAsValue, "has to be an error"),
+            (SameTime, "each value has a later time"),
+            (LimitsTurned, "the limits make no sense"),
+            (WaitsForSomethingElse, "something else than its bus"),
+        ] {
+            finds(|| check(fault), expected);
+        }
+    }
+    for (check, fault, expected) in [
+        (check_temperature as fn(_), NoMinus, old),
+        (check_temperature, NoEnds, "the quality with"),
+        (check_humidity, HumidityWithEnds, "the quality with"),
+        (check_climate, NoMinus, old),
+        (check_climate, NoEnds, "the quality with"),
+        (check_climate, HumidityWithEnds, "the quality with"),
+        (check_climate, OldHumidity, old),
+        (check_climate, TwoMoments, "of the same moment"),
+        (check_distance, NothingAsNumber, "it has to be NoValue"),
+    ] {
+        finds(|| check(fault), expected);
+    }
+}
+
+/// Parts with a small range, such as one that measures only from 0 to 50 degrees.
+#[test]
+fn the_checks_take_their_values_from_the_range_of_the_part() {
+    struct Small(Result<(i32, Quality), Error>, u64);
+    impl TemperatureSensor for Small {
+        fn temperature_limits(&self) -> TemperatureLimits {
+            let [least, most] = [0, 50_000].map(|millicelsius| Temperature { millicelsius });
+            TemperatureLimits::new(2000, least, most, 1)
+        }
+        async fn measure_temperature(&mut self) -> Result<Reading<Temperature>, Error> {
+            self.1 += 1;
+            let (millicelsius, quality) = self.0?;
+            Ok(Reading::new(
+                Temperature { millicelsius },
+                Time(self.1),
+                quality,
+            ))
+        }
+    }
+    let real = Cell::new(0);
+    let broken = Cell::new(false);
+    let update = |small: &mut Small| {
+        small.0 = match real.get() {
+            _ if broken.get() => Err(Error::NoAnswer),
+            0 => Ok((0, Quality::AtMost)),
+            50_000 => Ok((50_000, Quality::AtLeast)),
+            inside => Ok((inside / 2000 * 2000, Quality::Good)),
+        };
+    };
+    check::temperature_sensor(
+        || Small(Err(Error::NoAnswer), 0),
+        |small, now| {
+            broken.set(now);
+            update(small);
+        },
+        |small, warm| {
+            real.set(warm.millicelsius);
+            update(small);
+        },
+    );
+}
+
+#[test]
+fn the_pretended_sensors_know_their_ends_and_can_be_lent() {
+    fn warmth(mut sensor: impl TemperatureSensor + HumiditySensor + ClimateSensor) -> Quality {
+        assert!(wait(sensor.measure_humidity()).unwrap().value <= sensor.humidity_limits().most);
+        let both = wait(sensor.measure_climate()).unwrap();
+        let found = wait(sensor.measure_temperature()).unwrap();
+        assert_eq!(both.temperature.value, found.value);
+        let limits = sensor.climate_limits();
+        assert_eq!(limits.temperature, sensor.temperature_limits());
+        found.quality
+    }
+    let mut weather = SimulatedClimateSensor::new(&[]);
+    for (millicelsius, expected) in [
+        (i32::MIN, Quality::AtMost),
+        (20_000, Quality::Good),
+        (i32::MAX, Quality::AtLeast),
+    ] {
+        let humid = Humidity {
+            millipercent: u32::MAX,
+        };
+        weather.feels(Temperature { millicelsius }, humid);
+        assert_eq!(warmth(&mut weather), expected);
+    }
+
+    // Each value keeps the quality that the test prepared.
+    let answers = [Ok(((WARM, Quality::Good), (HUMID, Quality::Uncertain)))];
+    let mut weather = SimulatedClimateSensor::new(&answers);
+    let found = wait(weather.measure_humidity()).unwrap();
+    assert_eq!(found.quality, Quality::Uncertain);
+    let found = wait(weather.measure_temperature()).unwrap();
+    assert_eq!(found.quality, Quality::Good);
+
+    fn far(mut sensor: impl DistanceSensor) -> Result<u32, Error> {
+        assert_eq!(sensor.distance_limits(), SimulatedDistanceSensor::LIMITS);
+        wait(sensor.measure_distance()).map(|found| found.value.millimeters)
+    }
+    let mut ruler = SimulatedDistanceSensor::new(&[]);
+    assert_eq!(far(&mut ruler), Err(Error::NoAnswer));
+    for (distance, expected) in [
+        (None, Err(Error::NoValue(Reason::WeakSignal))),
+        (Some(29), Err(Error::NoValue(Reason::TooClose))),
+        (Some(30), Ok(30)),
+        (Some(4000), Ok(4000)),
+        (Some(4001), Err(Error::NoValue(Reason::TooFar))),
+    ] {
+        ruler.sees(distance.map(|millimeters| Distance { millimeters }));
+        assert_eq!(far(&mut ruler), expected);
     }
 }
 

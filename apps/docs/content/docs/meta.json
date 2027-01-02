@@ -26,6 +26,8 @@
             "sdk/sleep",
             "sdk/sleep-schedules",
             "sdk/clock",
+            "sdk/settings",
+            "sdk/storage",
             "sdk/shell",
             "sdk/log",
             "sdk/board-module"
@@ -71,6 +73,8 @@
             "sdk/reference/clock",
             "sdk/reference/shell",
             "sdk/reference/log",
+            "sdk/reference/settings",
+            "sdk/reference/storage",
             "sdk/reference/test"
           ]
         }
@@ -148,6 +152,8 @@
             "drivers/catalog/gpio-button",
             "drivers/catalog/gpio-led",
             "drivers/catalog/pwm-led",
+            "drivers/catalog/rgb-led",
+            "drivers/catalog/ws2812",
             "drivers/catalog/vl53l0x",
             "drivers/catalog/adc-voltage",
             "drivers/catalog/ds18b20",
@@ -220,6 +226,8 @@
                 "drivers/reference/device-classes/index",
                 "drivers/reference/device-classes/light",
                 "drivers/reference/device-classes/light-sensor",
+                "drivers/reference/device-classes/climate",
+                "drivers/reference/device-classes/distance",
                 "drivers/reference/device-classes/for-drivers"
               ]
             },

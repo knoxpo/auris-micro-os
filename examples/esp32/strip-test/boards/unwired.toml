@@ -1,0 +1,14 @@
+# A strip of 300 LEDs that is not there, for a bare development board. Nothing may be connected to the pin, because
+# the test drives it and reads it back inside the chip.
+schema = 1
+
+[board]
+name = "Unwired board for a strip"
+target = "esp32-wroom-32"
+test_only = true
+
+[devices.strip]
+class = "light.strip.v1"
+driver = "auris-ws2812"
+bind = { data = 25 }
+leds = 300

@@ -22,6 +22,8 @@ pub enum Peripheral {
     Ledc,
     /// Pulse capture and 1-Wire share it, so [`share`] is the way to it.
     Rmt,
+    /// It sends bits without a pause, see `bits`.
+    I2s1,
 }
 
 /// Who may change a bit of the clock and reset registers.
@@ -61,7 +63,7 @@ pub const TABLE: [(&str, u32, Owner); 23] = [
     ("I2C_EXT1", 18, Owner::Module("i2c")),
     ("TWAI", 19, Owner::Nobody),
     ("PWM1", 20, Owner::Nobody),
-    ("I2S1", 21, Owner::Nobody),
+    ("I2S1", 21, Owner::Claimed(Peripheral::I2s1)),
     ("SPI_DMA", 22, Owner::Nobody),
     ("UART2", 23, Owner::Claimed(Peripheral::Uart2)),
     // The buffers of all three UARTs, so also those of the console. A driver only makes sure that
@@ -78,6 +80,7 @@ impl Peripheral {
             Self::Rmt => 9,
             Self::Ledc => 11,
             Self::Spi3 => 16,
+            Self::I2s1 => 21,
             Self::Uart2 => 23,
         }
     }
@@ -90,6 +93,7 @@ impl Peripheral {
             Self::Spi2 => Some(Source::SPI[0]),
             Self::Spi3 => Some(Source::SPI[1]),
             Self::Rmt => Some(Source::RMT),
+            Self::I2s1 => Some(Source::I2S1),
             Self::Ledc => None,
         }
     }
@@ -215,13 +219,14 @@ pub use registers::{Claim, share};
 mod tests {
     use super::*;
 
-    const ALL: [Peripheral; 6] = [
+    const ALL: [Peripheral; 7] = [
         Peripheral::Uart1,
         Peripheral::Uart2,
         Peripheral::Spi2,
         Peripheral::Spi3,
         Peripheral::Ledc,
         Peripheral::Rmt,
+        Peripheral::I2s1,
     ];
 
     #[test]

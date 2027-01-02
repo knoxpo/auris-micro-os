@@ -1,4 +1,4 @@
-//! The Rust examples of three pages of the documentation, so that they compile: `sdk/devices.md`,
+//! The Rust examples of some pages of the documentation, so that they compile: `sdk/devices.md`,
 //! `drivers/serial-lines.md` and `drivers/device-classes.md`. `scripts/page_examples_test.py` checks that every one of them is here, word
 //! for word. Nothing here is meant to run.
 #![no_std]
@@ -15,9 +15,12 @@ use auris::{
 
 mod device_classes;
 mod driver_guides;
+mod files;
 mod serial_lines;
 
 auris::board!();
+auris::storage!();
+auris::tree!(storage);
 
 use board::Board;
 
@@ -36,7 +39,14 @@ fn pages(cx: ThreadCx) -> ! {
     println!("{:?}", serial_lines::first_four(&cx, &mut board.uart1));
     println!("{:?}", device_classes::pin(&cx, &mut board));
     println!("{:?}", device_classes::pwm(&cx, &mut board));
+    println!("{:?}", device_classes::color(&cx, &mut board));
+    println!("{:?}", device_classes::strip(&cx, &mut board));
     println!("{:?}", device_classes::part(&cx, &mut board));
+    println!("{:?}", files::again(&cx).map(|_| ()));
+    println!("{:?}", files::without_files(&cx, [1; 4], [0; 4]));
+    println!("{}", size_of_val(files::COMMANDS));
+    println!("{}", size_of_val(files::WITH_TREE));
+    device_classes::sensors(&cx, &mut board);
     auris::run_tasks(&cx, |spawner| {
         spawner.spawn(device_classes::blink(board.lamp).unwrap())
     })

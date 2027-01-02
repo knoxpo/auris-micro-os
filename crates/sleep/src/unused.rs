@@ -9,10 +9,16 @@ pub const MOST_MS: u32 = 24 * 3_600_000;
 /// While the device should be off, it stays on for this long without use, if nothing else is set.
 pub const AT_NIGHT_MS: u32 = 60_000;
 
+/// After a wake-up by time that is not use, the device stays awake for at least this long, so that its threads can
+/// begin their work or take a wake lock.
+pub const BRIEF_MS: u32 = 1_000;
+
 /// How long until the device sleeps by itself, or `None` for never. `idle` is how long ago the last use was,
-/// `after` is the setting, and `off` says that the device should be off at this time of day.
-pub fn left(idle: u64, after: Option<u32>, off: bool) -> Option<u64> {
+/// `after` is the setting, and `off` says that the device should be off at this time of day. `brief` says that the
+/// time woke it, that this is not use, and that nothing used it since.
+pub fn left(idle: u64, after: Option<u32>, off: bool, brief: bool) -> Option<u64> {
     let wait = after.or(off.then_some(AT_NIGHT_MS))?;
+    let wait = if brief { BRIEF_MS } else { wait };
     Some(u64::from(wait).saturating_sub(idle))
 }
 
@@ -80,23 +86,32 @@ mod tests {
 
     #[test]
     fn it_sleeps_after_the_time_without_use() {
-        assert_eq!(left(0, Some(300_000), false), Some(300_000));
-        assert_eq!(left(299_999, Some(300_000), false), Some(1));
-        assert_eq!(left(300_000, Some(300_000), false), Some(0));
-        assert_eq!(left(u64::MAX, Some(300_000), false), Some(0));
+        assert_eq!(left(0, Some(300_000), false, false), Some(300_000));
+        assert_eq!(left(299_999, Some(300_000), false, false), Some(1));
+        assert_eq!(left(300_000, Some(300_000), false, false), Some(0));
+        assert_eq!(left(u64::MAX, Some(300_000), false, false), Some(0));
         // Nothing is set.
-        assert_eq!(left(u64::MAX, None, false), None);
+        assert_eq!(left(u64::MAX, None, false, false), None);
     }
 
     #[test]
     fn at_night_a_minute_is_enough() {
-        assert_eq!(left(0, None, true), Some(60_000));
-        assert_eq!(left(59_000, None, true), Some(1_000));
+        assert_eq!(left(0, None, true, false), Some(60_000));
+        assert_eq!(left(59_000, None, true, false), Some(1_000));
         // Nobody has used it for hours, so it goes off at once.
-        assert_eq!(left(7_200_000, None, true), Some(0));
+        assert_eq!(left(7_200_000, None, true, false), Some(0));
         // The setting counts at night too, whether it is shorter or longer.
-        assert_eq!(left(0, Some(10_000), true), Some(10_000));
-        assert_eq!(left(60_000, Some(300_000), true), Some(240_000));
+        assert_eq!(left(0, Some(10_000), true, false), Some(10_000));
+        assert_eq!(left(60_000, Some(300_000), true, false), Some(240_000));
+    }
+
+    #[test]
+    fn a_wake_up_that_is_not_use_is_short() {
+        assert_eq!(left(0, Some(300_000), false, true), Some(1_000));
+        assert_eq!(left(1_000, Some(300_000), false, true), Some(0));
+        assert_eq!(left(0, None, true, true), Some(1_000));
+        // It never sleeps by itself, so this changes nothing.
+        assert_eq!(left(0, None, false, true), None);
     }
 
     #[test]

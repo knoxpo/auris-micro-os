@@ -25,7 +25,7 @@ auris new device --profile micro --target esp32-wroom-32 --os-path "$repo" >/dev
 cp -R "$repo/drivers/vl53l0x/src" distance
 cp -R "$repo/examples/packages/sht3x/src" "$repo/examples/packages/sht3x/build.rs" climate
 package() {
-  printf '[package]\nname = "%s"\nversion = "1.0.0"\nedition = "2024"\n%s\n[package.metadata.auris]\nschema = 1\nkind = "driver"\nadi = 1\nchips = ["esp32"]\n%s\nheap = false\n[package.metadata.auris.bind.bus]\ntype = "i2c"\n[dependencies]\nembedded-hal = "1"\n%s\n' "$@" >"$1/Cargo.toml"
+  printf '[package]\nname = "%s"\nversion = "1.0.0"\nedition = "2024"\n%s\n[package.metadata.auris]\nschema = 1\nkind = "driver"\nadi = 1\nchips = ["esp32"]\n%s\nheap = false\n[package.metadata.auris.bind.bus]\ntype = "i2c"\n[dependencies]\nembedded-hal = "1"\nauris-device = { path = "'"$repo"'/crates/device" }\n%s\n' "$@" >"$1/Cargo.toml"
 }
 package distance '' $'stack_bytes = 208\nbuffer_bytes = 12' ''
 package climate 'links = "climate"' $'c_code = true\nstack_bytes = 176\nbuffer_bytes = 6' \

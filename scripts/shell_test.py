@@ -1,11 +1,11 @@
 """Talks to the shell of examples/esp32/shell-test: with the real `auris` command, in frames, and as somebody
 types in any terminal. Then to a release of it, whose shell runs only what is signed, and with the real command to
-examples/esp32/apps. At last, `auris time set` with a release. shell_test.sh starts it. Arguments: all, or time or
-tasks for only that part, `auris`, the folder with the programs and keys, and then
+examples/esp32/apps. At last, `auris time set` with a release. shell_test.sh starts it. Arguments: all, or time,
+tasks, power, settings or files for only that part, `auris`, the folder with the programs and keys, and then
 either the port of the board, or the emulator, the size of the profile, and an image that starts on trial or
 nothing.
 It ends by itself after LIMIT seconds, whatever the device does."""
-import json, os, pty, random, re, select, signal, subprocess, sys, tempfile, threading, time, tty
+import hashlib, json, os, pty, random, re, select, signal, subprocess, sys, tempfile, threading, time, tty
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import p256, qemu, serial_port
@@ -18,7 +18,7 @@ OPENED, COMMAND, OUTPUT, ENDED, REFUSED, SIGNED_IN, STARTED, LOCKED = 144, 145, 
 NAMES = ["crashes", "help", "power", "priority", "restart", "threads", "uptime", "version"]
 SESSION = b"\x11\x22\x33\x44"
 # Those of the program.
-OWN = ["count", "fail", "repeat", "wait"]
+OWN = ["count", "fail", "pins", "repeat", "wait"]
 LIMIT = 30 * 60
 
 
@@ -297,17 +297,38 @@ def on_trial(program, image, size):
         device.end()
 
 
-def used_stack(what, text, thread):
+def used_stack(what, text, thread, who="the shell"):
     """Checks that a quarter of the stack was never used."""
     if row := threads(text).get(thread):
         used, size = (int(row[n].replace(",", "")) for n in (5, 6))
-        check(f"{what}, the shell used {used} of {size} bytes of stack, and a quarter is left", used <= size * 3 / 4)
+        check(f"{what}, {who} used {used} of {size} bytes of stack, and a quarter is left", used <= size * 3 / 4)
     else:
         check(f"{what}, the stack of the shell", False, text)
 
 
+def pins():
+    """The command of the board module, with `examples/esp32/shell-test/boards/pins.toml`."""
+    numbers = {"i2c0 sda": 21, "i2c0 scl": 22, "boot": 25, "light": 23, "battery": 35}
+    out = ends("lists every pin of the board file", "pins", 0, "NAME")
+    listed = {" ".join(row.split()[:-3]): int(row.split()[-3]) for row in out.splitlines()[1:] if "open drain" not in row}
+    listed.update({" ".join(row.split()[:-4]): int(row.split()[-4]) for row in out.splitlines() if "open drain" in row})
+    check("auris shell pins: the names and numbers of the board file", listed == numbers, out)
+    for number in numbers.values():
+        for wrong in (f"pins {number} high", f"pins {number} low", f"pins {number}"):
+            ends("", wrong, 2, "does not take these arguments")
+        ends("", f"pin {number} high", 2, "no such command")
+    ends("nothing has changed", "pins", 0, out)
+    # The emulator has no registers of the pins, so only a board shows how they are set up.
+    if isinstance(device, Board):
+        rows = {row.split()[0]: row.split()[-2:] for row in out.splitlines()[1:]}
+        good = rows.get("boot") == ["input", "high"] and rows.get("light") == ["output", "low"]
+        check("auris shell pins: the button is an input that pulls up, the light an output that is off", good, out)
+        print(out)
+
+
 def own_commands():
     """Those of the program `shell-test`, which is a single app."""
+    pins()
     ends("", 'repeat "two words" 2 true', 0, "two words!\ntwo words!\n")
     ends("", "fail", 1, "this command never works")
     for wrong in ("repeat x 2", "repeat x 256 true", "repeat x 2 yes", "repeat two words 2 true"):
@@ -787,7 +808,14 @@ if which == "all" and len(rest) > 2 and rest[2]:
 
 
 def start_with(image):
-    return Board(rest[0], image) if len(rest) == 1 else Emulator(rest[0], image, int(rest[1]))
+    if len(rest) == 1:
+        return Board(rest[0], image)
+    size = int(rest[1])
+    # Its volume in flash is behind the system.
+    with open(f"{work}/volumes") as f:
+        if image in (f"{work}/files/all.img", f"{work}/tree/all.img") and "data" in f.read():
+            size += 64 << 10
+    return Emulator(rest[0], image, size)
 
 
 def ended():
@@ -995,11 +1023,335 @@ def processor_times_signed():
     check("auris inspect tasks: the owner sees them", status == 0 and "text" in times(out)[0], (status, out, err))
 
 
+def battery():
+    """The program `power`. Nobody needs to connect a battery, so the board may find any voltage or none."""
+    global everything
+    everything = b""
+    device.open(reset=True)
+    printed = rb"\npower: battery, (?:no voltage: (\w+)|(\d+) mV, (?:not )?calibrated, (\w+))\r?\n"
+    start = listen(120, lambda data: re.search(printed, data))
+    check("battery: the program measures", re.search(printed, start), start)
+    command, env = auris_command()
+    command[1:2] = ["inspect", "power"]
+    done = subprocess.run(command, env=env, capture_output=True, text=True, errors="replace", timeout=400,
+                          stdin=subprocess.DEVNULL)
+    device.is_lent = False
+    out = done.stdout
+    shown = re.search(r"^battery    (no voltage: \w+|\d+ mV, not calibrated), (\d+) s ago\nenough     (yes|no, .+)$", out, re.M)
+    check("auris inspect power: the battery, and if it is enough", done.returncode == 0 and shown,
+          (done.returncode, out, done.stderr))
+    check("it was measured in the last seconds", shown and int(shown[2]) <= 10, out)
+    check("and the sleep as before", out.startswith("sleep      never. auris.toml has no [services.sleep]\n"), out)
+    if isinstance(device, Emulator):
+        check("the emulator has no ADC, so there is no voltage and no yes",
+              "no voltage: NoResult, " in out and "enough     no, without a voltage\n" in out, out)
+    used_stack("battery", ends("", "threads", 0, "console"), "console")
+
+
+def settings(has_updates):
+    """Values that stay in flash, in a program without updates, and in one whose updates use the same place."""
+    global everything
+    everything = b""
+    names = ["brightness", "offset", "night", "name"]
+    device.open(reset=True)
+    start = listen(120, lambda data: b"the brightness is " in data)
+    check("settings: the program reads one", b"the brightness is " in start, start)
+    # The board can have some from before.
+    for name in names:
+        ends("back to the default", f"unset {name}", 0, " (default)\n")
+    defaults = """brightness           40 (default)
+offset               -5 (default)
+night                false (default)
+name                 "Lamp" (default)
+"""
+    out = ends("the defaults", "settings", 0, "brightness")
+    check("settings lists all of them, and nothing else", out == defaults, out)
+    for line, shown in [("set brightness 60", "60\n"), ("set offset -32768", "-32768\n"), ("set night true", "true\n"),
+                        ('set name "two words"', '"two words"\n'), ("get offset", "-32768\n")]:
+        out = ends("", line, 0, shown.strip())
+        check("and nothing else", out == shown, out)
+    device.open()
+    seen = listen(60, lambda data: b"the brightness is 60\n" in data.replace(b"\r", b""))
+    check("the running program sees the new value", b"the brightness is 60" in seen, seen)
+    for line, can_be in [("set brightness 256", "0 to 255"), ("set brightness bright", "0 to 255"),
+                         ("set offset 32768", "-32768 to 32767"), ("set night 1", "true or false"),
+                         ("set name 12345678901234567", "a text of up to 16 bytes")]:
+        out = ends("", line, 1, "that is not possible, so nothing changed")
+        check("it says what is possible", f"can be {can_be}\n" in out, out)
+    for line in ("get epoch", "set epoch 9", "unset epoch", "set 65281 9", "get pairing", 'set "" 1'):
+        ends("only the settings of the program can be reached", line, 1, "there is no such setting")
+    for line in ("get", "set brightness", "set brightness 1 2", "unset", "settings all"):
+        ends("", line, 2, "does not take these arguments")
+    out = ends("", "threads", 0, "console")
+    used_stack("settings", out, "console")
+    used_stack("settings", out, "text", "the thread that reads one")
+    ends("", "restart", 0, "the outputs are off, and the device restarts")
+    check("the device starts again", starts_again())
+    after = "brightness           60\noffset               -32768\nnight                true\nname                 \"two words\"\n"
+    out = ends("after a restart, all values are there", "settings", 0, "brightness")
+    check("as they were", out == after, out)
+    device.open()
+    listen(1)
+    if has_updates:
+        again = everything.rpartition(b"Auris bootloader ")[2]
+        check("the update says nothing about lost settings", b"the settings " not in again, again)
+        # If the shell had lost the epoch, the update would have written it a second time.
+        if isinstance(device, Emulator):
+            with open(device.flash, "rb") as f:
+                written = f.read().count(hashlib.sha256(b"shell-test").digest()[:4] + (3).to_bytes(4, "little"))
+            check("the security epoch was written once, and found again after the restart", written == 1, written)
+    for name in names:
+        ends("", f"unset {name}", 0, " (default)\n")
+    out = ends("all defaults are back", "settings", 0, "brightness")
+    check("and nothing else", out == defaults, out)
+    check("nothing crashed", b"panic in thread" not in everything and b"exception: " not in everything, everything[-2000:])
+
+
+def space(volume):
+    """How much is free."""
+    out = ends("", "space", 0, volume)
+    return int(re.search(rf"^{volume} +(\d+) of \d+ bytes are free$", out, re.M)[1])
+
+
+def listed(folder):
+    """The names in a folder, with the size of each file."""
+    rows = [row.split(maxsplit=1) for row in ends("", f"ls {folder}", 0, "").splitlines()]
+    return {name: size for size, name in rows}
+
+
+def without_files(folder):
+    """Removes what an earlier run left."""
+    for name, size in listed(folder).items():
+        if name not in ("big", "held"):
+            if size == "folder":
+                without_files(f"{folder}/{name}")
+            ends("", f"rm {folder}/{name}", 0, "")
+
+
+def files_in(volume, big):
+    """Each command, and each mistake, in one volume."""
+    without_files(volume)
+    own = {"big": str(big), "held": "4"} if volume == "scratch" else {"big": str(big)}
+    ends("", f'write {volume}/a.txt "two words"', 0, "")
+    out = ends("shows what was written", f"cat {volume}/a.txt", 0, "two words\n")
+    check("and nothing else", out == "two words\n", out)
+    out = ends("", f"cat {volume}/big", 0, "....\n")
+    check(f"{volume}: a large file is shown whole", out == ("." * 63 + "\n") * (big // 64), len(out))
+    ends("", f"mkdir {volume}/docs", 0, "")
+    ends("", f"cp {volume}/a.txt {volume}/docs/b.txt", 0, "")
+    ends("", f"mv {volume}/a.txt {volume}/docs/a.txt", 0, "")
+    check(f"{volume}: the folder has both", listed(f"{volume}/docs") == {"a.txt": "9", "b.txt": "9"})
+    check(f"{volume}: and the volume only the folder", listed(volume) == {**own, "docs": "folder"})
+    ends("", f"rm {volume}/docs", 1, "the folder is not empty")
+    ends("", f"mkdir {volume}/docs", 1, "there is something with this name already")
+    ends("", f"cat {volume}/docs", 1, "this is a folder where a file is needed")
+    ends("", f"mv {volume}/docs {volume}/docs/c", 1, "A folder cannot be inside itself")
+    for line in (f"cat {volume}/none", f"rm {volume}/none", f"mv {volume}/none {volume}/x", f"cp {volume}/none {volume}/x",
+                 f"ls {volume}/none", f"write {volume}/none/x 1"):
+        ends("", line, 1, "there is no such file or folder")
+    long = "n" * 65
+    for line in (f"write {volume}/{long} 1", f"mkdir {volume}/{long}"):
+        ends("", line, 1, "a name has 1 to 64 bytes")
+    ends("", f"write {volume}/{long[1:]} 1", 0, "")
+    ends("", f"rm {volume}/{long[1:]}", 0, "")
+    check(f"{volume}: no mistake left anything", listed(volume) == {**own, "docs": "folder"})
+    # Until nothing fits any more.
+    for copies in range(20):
+        free = space(volume)
+        status, out, err = shell(f"cp {volume}/big {volume}/fill{copies}")
+        if status:
+            break
+    check(f"{volume}: full after {copies} copies", status == 1 and copies > 0 and "the volume is full" in out + err, (status, out, err))
+    check(f"{volume}: and the last one left nothing", f"fill{copies}" not in listed(volume) and space(volume) == free)
+    ends("", f"cp {volume}/big {volume}/docs/a.txt", 1, "the volume is full")
+    ends("a file that could not be replaced is as before", f"cat {volume}/docs/a.txt", 0, "two words\n")
+    for copy in range(copies):
+        ends("", f"rm {volume}/fill{copy}", 0, "")
+
+
+def files():
+    """Files in a volume in RAM, and in Micro also in one in flash."""
+    global everything
+    everything = b""
+    device.open(reset=True)
+    start = listen(120, lambda data: b"the volumes are ready" in data)
+    check("files: the program has mounted its volumes", b"the volumes are ready" in start, start)
+    with open(f"{work}/volumes") as f:
+        volumes = f.read().split()
+    before = system_flash()
+    for volume in volumes:
+        files_in(volume, 64 * (24 if volume == "scratch" else 192))
+    ends("nothing steers the terminal", "cat scratch/held", 0, "\\x1b[2J\n")
+    ends("", "rm scratch/held", 1, "the program has this file open")
+    if "data" in volumes:
+        ends("", "cp data/docs/a.txt scratch/from-flash", 0, "")
+        ends("", "cat scratch/from-flash", 0, "two words\n")
+        ends("", "mv data/docs/a.txt scratch/x", 1, "this only works in one volume")
+    else:
+        ends("there is no place for it in flash", "ls data", 1, "the volume does not work")
+    ends("", "ls spare", 1, "the program has not mounted this volume")
+    ends("", "space", 0, "not mounted by the program")
+    for path in ("settings", "settings/65281", "slot-a", "0x20000", "/", "/scratch/big", "..", "../scratch/big", "Scratch/big", '""'):
+        ends("only volumes can be reached", f"cat {path}", 1, "a path begins with a volume")
+        ends("", f"write {path} 1", 1, "a path begins with a volume")
+    for path in ("scratch/../settings", "scratch/./big", "scratch//big"):
+        ends("", f"cat {path}", 1, "a name has 1 to 64 bytes")
+    for line in ("ls", "cat", "write scratch/x", "cp scratch/big", "mv scratch/big", "rm", "mkdir", "space all"):
+        ends("", line, 2, "does not take these arguments")
+    out = ends("", "threads", 0, "console")
+    used_stack("files", out, "console")
+    used_stack("files", out, "text", "the thread that mounts")
+    ends("", "restart", 0, "the outputs are off, and the device restarts")
+    check("the device starts again", starts_again())
+    check("after a restart, the volume in RAM is new", set(listed("scratch")) == {"big", "held"})
+    if "data" in volumes:
+        ends("and the one in flash has its files", "cat data/docs/a.txt", 0, "two words\n")
+        without_files("data")
+    check("nothing else in flash has changed", system_flash() == before)
+    check("nothing crashed", b"panic in thread" not in everything and b"exception: " not in everything, everything[-2000:])
+
+
+def value(path):
+    """What `cat` shows, without the end of the line."""
+    return ends("", f"cat {path}", 0, "\n")[:-1]
+
+
+def tree():
+    """The tree of names, with the files of the volumes in it. Each value has to be that of another command."""
+    global everything
+    everything = b""
+    device.open(reset=True)
+    start = listen(120, lambda data: b"the volumes are ready" in data)
+    check("tree: the program has mounted its volumes", b"the volumes are ready" in start, start)
+    before = system_flash()
+    check("the root", listed("/") == {"boot": "folder", "dev": "folder", "mnt": "folder", "proc": "folder", "sys": "folder"})
+    check("/sys", listed("/sys") == {"reset": "value", "uptime": "value", "version": "value"})
+    check("/boot", listed("/boot") == {"layout": "value", "slot": "value", "state": "value"})
+    out = ends("", "version", 0, "shell-test ")
+    version, state = value("/sys/version"), value("/boot/state")
+    check("version and state are those of version", out == f"shell-test {version}, {state}\n", (out, version, state))
+    check("the layout is the one that was built", value("/boot/layout") == os.path.basename(work))
+    check("the slot", value("/boot/slot") == "a")
+    value_of = lambda text: sum(int(n) * {"d": 86400, "h": 3600, "min": 60, "s": 1}[unit] for n, unit in re.findall(r"(\d+) (\w+)", text))
+    first = value_of(ends("", "uptime", 0, " s\n"))
+    now = value_of(value("/sys/uptime"))
+    last = value_of(ends("", "uptime", 0, " s\n"))
+    check("the uptime is between two of uptime", first <= now <= last, (first, now, last))
+    rows = threads(ends("", "threads", 0, "console"))
+    check("/proc has each thread", listed("/proc") == {row[1]: "folder" for row in rows.values()}, rows)
+    for name, row in rows.items():
+        folder = f"/proc/{row[1]}"
+        # The thread that ends the trial of a version ends by itself a few seconds after the start.
+        if name == "auris trial":
+            limit = time.monotonic() + 120
+            while name in threads(ends("", "threads", 0, "console")) and time.monotonic() < limit:
+                time.sleep(1)
+            ends("a thread that has ended is gone", f"cat {folder}/name", 1, "nothing has this name")
+            check("also from the list", row[1] not in listed("/proc"))
+            continue
+        check(f"{folder} has the name, the priority and the stack of threads",
+              value(f"{folder}/name") == name and value(f"{folder}/priority") == row[3]
+              and value(f"{folder}/stack").endswith(f" of {row[6]}"), row)
+        check(f"{folder}/state", value(f"{folder}/state") in ("running", "ready", "waiting"))
+    check("the thread of the shell runs while it answers", value(f"/proc/{rows['console'][1]}/state") == "running")
+    ends("", "stat /sys/uptime", 0, "value\n")
+    ends("", "stat /proc", 0, "folder\n")
+    devices()
+    # Both names of a file.
+    check("/mnt has all volumes", {"data", "scratch", "spare"} >= set(listed("/mnt")) >= {"scratch"})
+    without_files("scratch")
+    ends("", 'write /mnt/scratch/a.txt "two words"', 0, "")
+    for path in ("scratch/a.txt", "/mnt/scratch/a.txt"):
+        out = ends("", f"cat {path}", 0, "two words\n")
+        check("and nothing else", out == "two words\n", out)
+        ends("", f"stat {path}", 0, "file, 9 bytes\n")
+    check("one folder by both names", listed("scratch") == listed("/mnt/scratch") and "a.txt" in listed("scratch"))
+    ends("", "stat /mnt/scratch", 0, "folder\n")
+    ends("", "cp /mnt/scratch/a.txt scratch/b.txt", 0, "")
+    ends("", "rm /mnt/scratch/b.txt", 0, "")
+    ends("", "rm scratch/a.txt", 0, "")
+    ends("", "cat /mnt/scratch/a.txt", 1, "there is no such file or folder")
+    ends("", "ls /mnt/spare", 1, "the program has not mounted this volume")
+    # Nothing that nobody should see has a name, and nothing is changed.
+    for path in ("/keys", "/settings", "/settings/65281", "/boot/0x20000", "/sys/key", "/dev/mem", "/proc/31", "/proc/00", "/mnt/other",
+                 "/mnt/other/x", "/SYS"):
+        ends("", f"cat {path}", 1, "nothing has this name")
+    for path in ("/sys/", "//sys", "/sys/../boot/slot", "/mnt/scratch/../x"):
+        ends("", f"cat {path}", 1, "a path is like /")
+    for line in ("write /sys/uptime 1", "write /boot/slot b", "rm /proc/0", "cp scratch/big /sys/version", "mkdir /x", "write /mnt 1"):
+        ends("", line, 1, "a path begins with a volume")
+    ends("", "cat /sys", 1, "this is a folder")
+    ends("", "ls /sys/uptime", 1, "this is no folder")
+    for line in ("ls", "cat", "stat", "ls / /sys"):
+        ends("", line, 2, "does not take these arguments")
+    used_stack("tree", ends("", "threads", 0, "console"), "console")
+    check("nothing else in flash has changed", system_flash() == before)
+    ends("", "restart", 0, "the outputs are off, and the device restarts")
+    check("the device starts again", starts_again())
+    # The emulator does not say why it started.
+    if not isinstance(device, Emulator):
+        check("the reason of the start", value("/sys/reset") in ("watchdog", "restart"), value("/sys/reset"))
+    check("nothing crashed", b"panic in thread" not in everything and b"exception: " not in everything, everything[-2000:])
+
+
+# Those of `examples/esp32/shell-test/boards/pins.toml`: driver, class and pin.
+DEVICES = {"boot": ("auris-gpio-button", "not known", 25), "light": ("auris-gpio-led", "light.v1", 23),
+           "battery": ("auris-adc-voltage", "not known", 35)}
+
+
+def devices():
+    """Each device of the board file, by its name and by its pin."""
+    check("/dev has each device of the board file, and no other", listed("/dev") == {**dict.fromkeys(DEVICES, "folder"), "gpio": "folder"})
+    check("/dev/gpio has their pins, and no other", listed("/dev/gpio") == {str(pin): "link" for _, _, pin in DEVICES.values()})
+    for name, (driver, kind, pin) in DEVICES.items():
+        for folder in (f"/dev/{name}", f"/dev/gpio/{pin}"):
+            check(f"{folder} is this device", [value(f"{folder}/{one}") for one in ("driver", "class", "pins")] == [driver, kind, f"GPIO{pin}"])
+            ends("", f"stat {folder}", 0, "folder\n")
+    for path in ("/dev/fan", "/dev/gpio/26", "/dev/gpio/21", "/dev/gpio/023", "/dev/light/state", "/dev/i2c0"):
+        ends("", f"cat {path}", 1, "nothing has this name")
+
+
+def tree_signed():
+    """The same in a release: only the owner of the key can look."""
+    global everything
+    everything = b""
+    device.open(reset=True)
+    start = listen(120, lambda data: ms(data) > 0)
+    check("tree, release: the program runs", ms(start) > 0, start)
+    if isinstance(device, Emulator):
+        pretends(1)
+    nothing = ask(RUN, 90, SESSION + b"cat /sys/version")
+    check("without a signature, cat does not run", not [m for m in nothing if m[0] == OUTPUT], nothing)
+    ends("the owner sees it", "cat /sys/version", 0, "0.0.1\n")
+    ends("", "ls /", 0, "folder proc\n")
+    # The tree has the pins of the command `pins`, and looking changes none of them.
+    before = ends("", "pins", 0, "NAME")
+    devices()
+    check("the command pins shows the same pins for the devices", all(re.search(rf"^{name} +{pin} ", before, re.M) for name, (_, _, pin) in DEVICES.items()), before)
+    ends("no pin has changed", "pins", 0, before)
+    ends("without volumes there are no files", "cat scratch/big", 1, "a path is like /")
+    used_stack("tree, release", ends("", "threads", 0, "console"), "console")
+
+
+def system_flash():
+    """All of flash but the volumes. Only the emulator shows it."""
+    if isinstance(device, Emulator):
+        with open(device.flash, "rb") as f:
+            return f.read(int(rest[1]))
+
+
 TESTS = [("test", development_build), ("release", signed_release), ("off", without_shell), ("apps", two_apps),
          ("log", lambda: with_log(False)), ("log-release", lambda: with_log(True))]
 TIME_TESTS = [("clock", signed_time), ("signed", without_clock), ("clock-off", clock_without_shell)]
+POWER_TESTS = [("power", battery)]
+# Nano has no updates.
+SETTINGS_TESTS = [("settings", lambda: settings(False)), ("settings-updates", lambda: settings(True))]
+SETTINGS_TESTS = [test for test in SETTINGS_TESTS if os.path.exists(f"{work}/{test[0]}")]
+FILES_TESTS = [("files", files)]
+TREE_TESTS = [("tree", tree), ("tree-signed", tree_signed)]
 TASK_TESTS = [("times", processor_times), ("times-signed", processor_times_signed)]
-for image, test in {"all": TESTS + TIME_TESTS + TASK_TESTS, "time": TIME_TESTS, "tasks": TASK_TESTS}[which]:
+for image, test in {"all": TESTS + TIME_TESTS + TASK_TESTS + POWER_TESTS + SETTINGS_TESTS + FILES_TESTS + TREE_TESTS, "time": TIME_TESTS, "tasks": TASK_TESTS,
+                    "power": POWER_TESTS, "settings": SETTINGS_TESTS, "files": FILES_TESTS, "tree": TREE_TESTS}[which]:
     device = start_with(f"{work}/{image}/all.img")
     try:
         test()

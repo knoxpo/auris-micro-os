@@ -299,8 +299,10 @@ What that means for each profile:
 - **Micro with Bluetooth** was [planned with 634 to 688 KiB](applications-and-profiles.md#applications) of its 704. That
   leaves 16 to 70 KiB for the tree and the whole application runtime.
 - **The file system** has 424 bytes left of its limit of 16 KiB, so the tree must not add code there.
-- **Limit for steps 2 to 4: 4 KiB of flash together, and no fixed RAM of their own.** It is a goal, chosen because
-  the commands for files take about 3.5 KB. If the first measurement is over it, names go before anything is added.
+- **Limit for steps 2 to 4: 5 KiB of flash together, in every profile, and no fixed RAM of their own.** It was 4 KiB,
+  chosen because the commands for files take about 3.5 KB. The system, the threads and the files took 4,080 bytes of it,
+  so there was no room for the devices. `scripts/shell_test.sh` measures it with the three devices of its board file and
+  fails above it. Each further device takes about 160 bytes more.
 
 ## What to leave out, or do later
 
@@ -370,7 +372,8 @@ time, although that has been built since, as a choice of the program.
    what a stopped thread held.
 6. **Scripts on the device, users with `chmod`, and a remote terminal stay out for now.** Each needs a plan of its own, and
    the computer and the keys cover the need today.
-7. **4 KiB of flash is the limit for steps 2 to 4, and the tree is off unless a program names it.** Nano and Micro with
-   Bluetooth have little room, and nobody should pay for what they do not use.
+7. **5 KiB of flash is the limit for steps 2 to 4, and the tree is off unless a program names it.** Nano and Micro with
+   Bluetooth have little room, and nobody should pay for what they do not use. The devices are a choice of their own,
+   also off unless a program names them. The limit was 4 KiB at first, and was raised on the same day for the devices.
 8. **This page may be in the public repository.** It leaves out the reserved area, and the profiles that it names are
    already public.

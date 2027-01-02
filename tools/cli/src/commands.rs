@@ -422,9 +422,10 @@ A device in deep sleep does not answer. Then this command ends with exit code 3.
         details: "\
 Asks the program that runs on the board: how it sleeps, how long it slept, what woke it, how
 late a deadline was at most, and which wake locks are held. With `[services.clock]` it also shows
-the time, and the device gets that of this computer. It changes nothing else. The program needs the
-feature `shell` of Auris. The question itself keeps the device awake for 30 seconds. A release
-answers only the owner of a key, and gets no time from this command.
+the time, and the device gets that of this computer. On a battery, with `[services.power]`, it shows
+the last voltage and whether that is enough. It changes nothing else. The program needs the feature
+`shell` of Auris. The question itself keeps the device awake for 30 seconds. A release answers only
+the owner of a key, and gets no time from this command.
 
 A device in deep sleep does not answer. Then this command ends with exit code 3.",
         options: &[

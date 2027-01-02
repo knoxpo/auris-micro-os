@@ -4,6 +4,9 @@
 //! **C code shares the memory of the firmware and can corrupt it.** Rust does not check what is in
 //! `sht3x.c`.
 //!
+//! With a clock, it provides `sensor.climate.v1`, `sensor.temperature.v1` and `sensor.humidity.v1`: see
+//! [`Sht3x::with_clock`].
+//!
 //! # Who may call it
 //! Any thread, also several at once with a sensor each. [`Sht3x::measure`] waits for the bus and the
 //! sensor in the thread that calls it, so it does not belong into an interrupt handler. `&mut self`
@@ -17,6 +20,9 @@
 use core::ffi::c_void;
 
 use embedded_hal::{delay::DelayNs, i2c::I2c};
+
+mod class;
+pub use class::WithClock;
 
 /// If the pin ADDR of the sensor is low.
 pub const ADDRESS: u8 = 0x44;

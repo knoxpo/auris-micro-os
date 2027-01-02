@@ -1,6 +1,8 @@
 //! The distance sensor VL53L0X from STMicroelectronics (ST) on an I2C bus. Uses no heap, and
 //! 12 bytes for an answer.
 //!
+//! With a clock, it provides `sensor.distance.v1`: see [`Vl53l0x::with_clock`].
+//!
 //! # Where the numbers come from
 //! ST's datasheet DS11555 has the address and the model number, but no register to measure with.
 //! It points to ST's own C code instead, "VL53L0X API" (STSW-IMG005), copyright 2016
@@ -25,6 +27,9 @@
 #![forbid(unsafe_code)]
 
 use embedded_hal::{delay::DelayNs, i2c::I2c};
+
+mod class;
+pub use class::WithClock;
 
 /// The sensor has this address after each reset. This driver does not change it.
 pub const ADDRESS: u8 = 0x29;
@@ -174,6 +179,7 @@ impl<B: I2c> Vl53l0x<B> {
 
 #[cfg(test)]
 mod tests {
+    use auris_device::{Clock, Time, check};
     use embedded_hal::i2c::{
         ErrorKind::{self, *},
         ErrorType, NoAcknowledgeSource, Operation,
@@ -273,6 +279,63 @@ mod tests {
         let result = Vl53l0x::new(shared).measure(&mut shared);
         *sensor = cell.into_inner();
         result
+    }
+
+    impl Clock for Shared<'_> {
+        fn now(&self) -> Time {
+            Time(u64::from(self.0.borrow().waited_ms) * 1000)
+        }
+    }
+
+    #[test]
+    fn it_is_a_distance_sensor() {
+        let cell = core::cell::RefCell::new(Sensor::new());
+        check::distance_sensor(
+            || Vl53l0x::new(Shared(&cell)).with_clock(Shared(&cell)),
+            |_, broken| {
+                let from = if broken { 0 } else { u32::MAX };
+                cell.borrow_mut().fail = (from, NOBODY);
+            },
+            |_, distance| {
+                let target = distance.map_or((4, 20), |d| (11, d.millimeters as u16));
+                cell.borrow_mut().target = target;
+            },
+        );
+    }
+
+    #[test]
+    fn each_error_has_its_common_one() {
+        use auris_device::{Error as Common, Reason as Why};
+        for (error, common) in [
+            (Error::Bus(NOBODY), Common::NoAnswer),
+            (Error::Bus(ArbitrationLoss), Common::Bus),
+            (Error::WrongModel(1), Common::WrongDevice),
+            (Error::NotReady, Common::Fault),
+            (Error::Timeout, Common::Timeout),
+            (Error::NoDistance(Reason::Fault), Common::Fault),
+            (
+                Error::NoDistance(Reason::WeakSignal),
+                Common::NoValue(Why::WeakSignal),
+            ),
+            (
+                Error::NoDistance(Reason::Unclear),
+                Common::NoValue(Why::Unclear),
+            ),
+            (
+                Error::NoDistance(Reason::Other(7)),
+                Common::NoValue(Why::Unclear),
+            ),
+            (
+                Error::NoDistance(Reason::TooClose),
+                Common::NoValue(Why::TooClose),
+            ),
+            (
+                Error::NoDistance(Reason::TooFar),
+                Common::NoValue(Why::TooFar),
+            ),
+        ] {
+            assert_eq!(Common::from(error), common, "{error:?}");
+        }
     }
 
     #[test]

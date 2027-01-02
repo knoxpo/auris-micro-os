@@ -1,0 +1,11 @@
+[package]
+name = "auris-volume"
+description = "Lists and copies out the files of a storage volume in an image file. Runs on the host"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+auris-fs = { workspace = true, features = ["large-units"] }

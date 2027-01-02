@@ -991,6 +991,7 @@ fn describe(package: &Value, project: &Project) -> Result<String, Failure> {
                     Part::Output => "an output pin",
                     Part::Analog => "an analog input",
                     Part::Pwm => "a PWM output",
+                    Part::Bits => "an output for bits",
                     Part::I2c => "an I2C bus",
                     Part::Uart => "a UART",
                     Part::OneWire => "a 1-Wire bus",

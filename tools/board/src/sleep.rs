@@ -17,6 +17,7 @@ const WAKE_AT: &str = "wake_at";
 const OFF_AT: &str = "off_at";
 const ON_AT: &str = "on_at";
 const OFF_MODE: &str = "off_mode";
+const TIMED_WAKE_IS_USE: &str = "timed_wake_is_use";
 /// In seconds.
 const UNITS: [(&str, u64); 4] = [("min", 60), ("s", 1), ("h", 3600), ("d", 86400)];
 /// In seconds, and as text.
@@ -36,6 +37,8 @@ pub struct Sleep {
     pub light_when_off: bool,
     /// Sleeps by itself after this time without use.
     pub after_seconds: Option<u32>,
+    /// Whether a wake-up by time keeps it awake for that long too.
+    pub timed_wake_is_use: bool,
     pub wake_every_seconds: Option<u32>,
     pub times: Times,
     /// Pins of buttons to 3.3 V that wake the device from deep sleep.
@@ -52,7 +55,16 @@ impl Sleep {
     /// `clock` is `None` if there is no `[services.clock]`.
     pub fn read(section: &Section, clock: Option<&Clock>) -> Result<Self, Problem> {
         let refuse = |key, text| Err(section.problem(key, None, text));
-        section.only(&[MODE, AFTER, WAKE_EVERY, WAKE_AT, OFF_AT, ON_AT, OFF_MODE])?;
+        section.only(&[
+            MODE,
+            AFTER,
+            WAKE_EVERY,
+            WAKE_AT,
+            OFF_AT,
+            ON_AT,
+            OFF_MODE,
+            TIMED_WAKE_IS_USE,
+        ])?;
         if !section.has(MODE) {
             let text = "[services.sleep] needs mode, which is \"light\" or \"deep\". After light sleep the program goes on, and after deep sleep it starts from its top";
             return refuse(MODE, text.into());
@@ -71,6 +83,12 @@ impl Sleep {
         if section.has(OFF_MODE) && !section.has(OFF_AT) {
             let text = format!("{OFF_MODE} is only for the time between {OFF_AT} and {ON_AT}");
             return refuse(OFF_MODE, text);
+        }
+        if section.has(TIMED_WAKE_IS_USE) && after_seconds.is_none() {
+            let text = format!(
+                "{TIMED_WAKE_IS_USE} needs {AFTER}: it says whether a wake-up by time keeps the device awake for that long"
+            );
+            return refuse(TIMED_WAKE_IS_USE, text);
         }
         for key in [WAKE_EVERY, WAKE_AT] {
             if light && section.has(key) && after_seconds.is_none() {
@@ -95,6 +113,10 @@ impl Sleep {
                 false => light,
             },
             after_seconds,
+            timed_wake_is_use: match section.has(TIMED_WAKE_IS_USE) {
+                true => section.flag(TIMED_WAKE_IS_USE)?,
+                false => true,
+            },
             wake_every_seconds,
             times: times(section)?,
             high: Vec::new(),
@@ -235,10 +257,11 @@ impl Sleep {
             warn(OFF_AT, text);
         }
         if let (Some(after), Some(every)) = (self.after_seconds, self.wake_every_seconds)
+            && self.timed_wake_is_use
             && u64::from(after) * 2 > u64::from(every)
         {
             let text = format!(
-                "this device is awake most of the time: after each step of {WAKE_EVERY}, it stays awake for the time in {AFTER}. Make {AFTER} much shorter, or call sleep::now when the work is done"
+                "this device is awake most of the time: after each step of {WAKE_EVERY}, it stays awake for the time in {AFTER}. Make {AFTER} much shorter, set {TIMED_WAKE_IS_USE} = false, or call sleep::now when the work is done"
             );
             warn(AFTER, text);
         }

@@ -1,5 +1,6 @@
 """Watches examples/esp32/schedule-test. schedule_test.sh starts it. Arguments: emulator, `auris`, the folder with the
-image, the emulator, the size of the profile. Or: board, `auris`, the folder, the port, short or night."""
+image, the emulator, the size of the profile, short or timed-wake. Or: board, `auris`, the folder, the port, short,
+night or timed-wake."""
 import fcntl, os, re, select, subprocess, sys, tempfile, termios, threading, time, tty
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -151,7 +152,23 @@ def power(device):
 
 AWAKE = re.compile(r"awake \d+ ms after the start, (\d+) long sleeps, by (.*)")
 
+
+
+def end():
+    device.end()
+    what = "on the ESP32" if real else "pretended sleep in the emulator, not hardware"
+    print(f"\nschedule, {what}: " + ("FAILED: " + "; ".join(failed) if failed else "all passed"))
+    sys.exit(1 if failed else 0)
+
+
 device = (Board if real else Emulator)()
+if sys.argv[-1] == "timed-wake":
+    lines = watch(device, 400, lambda line: "timed wake tests done" in line)
+    without_crashes("tests", lines)
+    check("timed wake tests done, all passed" in text_of(lines), "every step passed")
+    starts = [match[1] for _, line in lines if (match := START.fullmatch(line))]
+    check(starts == ["0", "1", "2", "3"], f"it started once for each deep sleep: {', '.join(starts)}")
+    end()
 lines = watch(device, 1500, lambda line: "schedule tests done" in line)
 without_crashes("tests", lines)
 text = text_of(lines)
@@ -188,7 +205,4 @@ lines += watch(device, 200, lambda line: (m := AWAKE.fullmatch(line)) is not Non
 without_crashes("the end", lines)
 counts = [int(m[1]) for _, line in lines if (m := AWAKE.fullmatch(line))]
 check(bool(counts) and counts[-1] > count + 1, "it sleeps by itself again after 30 s")
-device.end()
-what = "on the ESP32" if real else "pretended sleep in the emulator, not hardware"
-print(f"\nschedule, {what}: " + ("FAILED: " + "; ".join(failed) if failed else "all passed"))
-sys.exit(1 if failed else 0)
+end()

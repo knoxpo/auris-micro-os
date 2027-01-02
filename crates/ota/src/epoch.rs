@@ -115,7 +115,9 @@ pub fn raise_in<F: Flash>(
     raise_if(confirmed, &mut storage, flash, product, own)
 }
 
-fn raise_if<F: Flash>(
+/// As [`raise`], for a `flash` that cannot read the slot choice. `confirmed` says whether the program that runs is
+/// confirmed.
+pub fn raise_if<F: Flash>(
     confirmed: bool,
     storage: &mut Storage,
     flash: &mut F,

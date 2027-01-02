@@ -14,7 +14,8 @@ const KIB: u32 = 1024;
 pub struct FlashLayout {
     /// Also the feature that chooses it, except for `micro`.
     pub name: &'static str,
-    /// What the profile may use, from the start of flash. Nothing here is outside of it.
+    /// What the profile may use, from the start of flash. Nothing here is outside of it, except for
+    /// `volumes`.
     pub size: u32,
     /// How large the bootloader says that the flash is. The ROM and the driver refuse
     /// everything beyond, also if the chip has more.
@@ -37,6 +38,10 @@ pub struct FlashLayout {
     pub settings: Region,
     /// Crash records use all of it today.
     pub crash_and_logs: Region,
+    /// Volumes for files and raw data of the program, behind everything else. Only a chip that has
+    /// more flash than the profile needs has it, so ask the chip first: see [`chip_size`]. Without it,
+    /// there are only volumes in RAM.
+    pub volumes: Option<Region>,
     /// Reserved flash that only the tests on the ESP32 use. Lite and Nano have none to spare.
     pub spare_test_sector: Option<Region>,
 }
@@ -48,7 +53,7 @@ pub const ALL: [FlashLayout; 4] = [NANO, LITE_512K, LITE_1M, MICRO];
 pub const MICRO: FlashLayout = FlashLayout {
     name: "micro",
     size: 2048 * KIB,
-    // More than the profile uses. It was so before there were other profiles.
+    // More than the 2 MiB of the profile, for the volumes on chips that have it.
     visible: 4096 * KIB,
     bootloader: Region::new(0x1000, 0xE000),
     boot: Layout {
@@ -68,6 +73,7 @@ pub const MICRO: FlashLayout = FlashLayout {
     update_progress: Some(Region::new(0x1_7000, 0x1_9000)),
     settings: Region::new(0x1E_0000, 0x1F_0000),
     crash_and_logs: Region::new(0x1F_0000, 0x20_0000),
+    volumes: Some(Region::new(0x20_0000, 0x40_0000)),
     spare_test_sector: Some(Region::new(0x1_9000, 0x1_A000)),
 };
 
@@ -101,6 +107,7 @@ const fn lite(name: &'static str, size: u32, target: [u8; 4]) -> FlashLayout {
         crash_and_logs: Region::new(data + 0x8000, data + 0xC000),
         update_progress: Some(Region::new(data + 0xC000, data + 0xE000)),
         factory_data: Region::new(data + 0xE000, size),
+        volumes: None,
         spare_test_sector: None,
     }
 }
@@ -125,6 +132,7 @@ pub const NANO: FlashLayout = FlashLayout {
     crash_and_logs: Region::new(0xC000, 0xE000),
     update_progress: None,
     factory_data: Region::new(0xE000, 0x1_0000),
+    volumes: None,
     spare_test_sector: None,
 };
 
@@ -161,6 +169,19 @@ impl FlashLayout {
     }
 }
 
+/// How large a flash chip is. `id` is what it answers to the command `RDID`: maker, type and size,
+/// the maker in the lowest byte. None if that is no size that we know.
+///
+/// Addresses behind the end of a chip begin at its start again. So writing to a volume on a chip that
+/// is too small would overwrite the bootloader.
+pub const fn chip_size(id: u32) -> Option<u32> {
+    match id >> 16 & 0xFF {
+        // As a power of two, from 256 KiB to 16 MiB. More has other commands.
+        bits @ 18..=24 => Some(1 << bits),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::vec::Vec;
@@ -169,6 +190,7 @@ mod tests {
 
     use super::*;
 
+    /// The parts of the system: everything except for the volumes.
     fn parts(layout: &FlashLayout) -> Vec<Region> {
         let mut parts = Vec::from([
             layout.bootloader,
@@ -205,12 +227,42 @@ mod tests {
             // The ROM looks for the bootloader there.
             assert_eq!(parts[0].start, 0x1000);
             assert_eq!(parts.last().unwrap().end, layout.size, "{}", layout.name);
-            // Micro says more, for the reason above. The others cannot reach anything behind them.
-            if layout.name == "micro" {
-                assert_eq!(layout.visible, 2 * layout.size);
-            } else {
-                assert_eq!(layout.visible, layout.size, "{}", layout.name);
+            // Behind that, there are only volumes, and nobody can reach anything behind those.
+            let end = layout.volumes.map_or(layout.size, |volumes| {
+                assert_eq!(volumes.start, layout.size, "{}", layout.name);
+                volumes.end
+            });
+            assert_eq!(layout.visible, end, "{}", layout.name);
+        }
+    }
+
+    /// So the disk for volumes, which is exactly this region, holds no part of the system.
+    #[test]
+    fn volumes_are_only_in_micro_and_apart_from_the_system() {
+        for layout in &ALL {
+            let Some(volumes) = layout.volumes else {
+                assert_ne!(layout.name, "micro");
+                continue;
+            };
+            assert_eq!(layout.name, "micro");
+            assert_eq!((volumes.start % SECTOR, volumes.end % SECTOR), (0, 0));
+            // The most that one volume of `auris-fs` can have.
+            assert_eq!(volumes.size(), 512 * SECTOR);
+            for part in parts(layout) {
+                assert!(part.end <= volumes.start, "{part:x?}");
             }
+        }
+    }
+
+    #[test]
+    fn a_chip_says_how_large_it_is() {
+        // Chips of three makers, with 4, 2 and 16 MiB.
+        assert_eq!(chip_size(0x16_40C8), Some(MICRO.volumes.unwrap().end));
+        assert_eq!(chip_size(0x15_40EF), Some(MICRO.size));
+        assert_eq!(chip_size(0x18_4020), Some(16 << 20));
+        // No answer, and sizes that need other commands.
+        for id in [0, 0xFF_FFFF, 0x19_40EF, 0x20_4020] {
+            assert_eq!(chip_size(id), None);
         }
     }
 

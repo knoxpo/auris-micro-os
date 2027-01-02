@@ -4,7 +4,11 @@
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 use auris_boot::Flash;
-use auris_chip_esp32::flash::{FlashError, RomFlash};
+use auris_chip_esp32::{
+    LAYOUT, VOLUMES,
+    flash::{FlashError, RomFlash},
+};
+use auris_fs::{DiskError, FlashDisk};
 use auris_kernel::{ThreadCx, flash_window};
 
 /// Splits the work into flash windows, one per page or sector, so that other threads and
@@ -24,6 +28,26 @@ impl<'a> WindowedFlash<'a> {
     pub fn new(cx: &'a ThreadCx, flash: RomFlash) -> Self {
         Self { cx, flash }
     }
+
+    /// How large the chip itself says that it is.
+    pub fn chip_size(&mut self) -> Option<u32> {
+        let mut size = None;
+        let _ = self.window(&mut |flash| {
+            size = flash.chip_size();
+            Ok(())
+        });
+        size
+    }
+
+    /// The only place that opens a window. The compiler makes each one large, and this package is in
+    /// instruction RAM.
+    #[inline(never)]
+    fn window(
+        &mut self,
+        work: &mut dyn FnMut(&mut RomFlash) -> Result<(), FlashError>,
+    ) -> Result<(), FlashError> {
+        flash_window(self.cx, || work(&mut self.flash))
+    }
 }
 
 impl Flash for WindowedFlash<'_> {
@@ -37,7 +61,7 @@ impl Flash for WindowedFlash<'_> {
         // As a whole first, so that a refused operation does nothing.
         self.flash.check(offset, buf.len(), 4)?;
         for (at, part) in (offset..).step_by(PAGE).zip(buf.chunks_mut(PAGE)) {
-            flash_window(self.cx, || self.flash.read(at, part))?;
+            self.window(&mut |flash| flash.read(at, part))?;
         }
         Ok(())
     }
@@ -47,7 +71,7 @@ impl Flash for WindowedFlash<'_> {
         #[cfg(feature = "sleep")]
         let _under_way = UnderWay::begin();
         for (at, part) in (offset..).step_by(PAGE).zip(data.chunks(PAGE)) {
-            flash_window(self.cx, || self.flash.program(at, part))?;
+            self.window(&mut |flash| flash.program(at, part))?;
         }
         Ok(())
     }
@@ -55,7 +79,7 @@ impl Flash for WindowedFlash<'_> {
     fn erase_sector(&mut self, offset: u32) -> Result<(), FlashError> {
         #[cfg(feature = "sleep")]
         let _under_way = UnderWay::begin();
-        flash_window(self.cx, || self.flash.erase_sector(offset))
+        self.window(&mut |flash| flash.erase_sector(offset))
     }
 }
 
@@ -87,4 +111,30 @@ impl Drop for UnderWay {
 #[cfg(feature = "sleep")]
 pub fn is_writing() -> bool {
     WRITES.load(Relaxed) != 0
+}
+
+/// The disk for volumes in flash. It does not name the type of the flash: everything with the name of
+/// this package in it goes to instruction RAM, and a disk has no need for that.
+pub type VolumesDisk<'a, P> = FlashDisk<&'a mut (dyn Flash<Error = FlashError> + 'a), P>;
+
+/// The part of flash for volumes, as a disk. Nothing of the system is on it: not the bootloader, the
+/// slots and the slot choice, not settings, crash records or the progress of an update.
+///
+/// `Outside` if the layout has no such part, or if the chip is too small for it.
+///
+/// Several threads may each have one of these, for volumes that are apart, and use settings and
+/// updates at the same time: each window belongs to one of them. While a window is open, only
+/// interrupt handlers in RAM run. Between two windows, more urgent threads do. The others only run
+/// while `pause` sleeps, which comes after each sector that was erased or completed.
+pub fn volumes<'a, P: FnMut()>(
+    flash: &'a mut WindowedFlash,
+    pause: P,
+) -> Result<VolumesDisk<'a, P>, DiskError> {
+    let region = VOLUMES.ok_or(DiskError::Outside)?;
+    // Behind the end of a chip comes its start again, so this must be sure.
+    match flash.chip_size() {
+        Some(size) if size >= region.end => {}
+        _ => return Err(DiskError::Outside),
+    }
+    Ok(FlashDisk::new(flash, region, LAYOUT.sector_size, pause))
 }

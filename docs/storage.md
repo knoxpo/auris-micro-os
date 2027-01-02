@@ -1,7 +1,7 @@
 # Settings and pairing keys
 
 `crates/storage` keeps small values in flash, through restarts and power cuts. It knows no chip.
-Only the security epoch of `crates/ota` uses it so far, in each program with `auris::update`. Its place on the ESP32 depends on the profile:
+Two things use it in a program with the `auris` package: the security epoch of `crates/ota`, with `auris::update`, and the [settings of the program](#settings-with-names-and-types), with `auris::settings!`. Its place on the ESP32 depends on the profile:
 
 | | Micro | Lite, 1 MiB | Lite, 512 KiB | Nano |
 |---|---|---|---|---|
@@ -43,6 +43,21 @@ Each value takes 16 bytes more than its length, which is rounded up to a multipl
   two sectors, so a counter that changes often does not belong there.
 - A setting that is replaced or removed can stay readable in flash until the next rewrite.
 - Nothing is encrypted. Whoever can read the flash can read the keys.
+
+## Settings with names and types
+
+`auris_storage::typed` puts names and types on top, and `auris::settings!` makes the list of a program. See the
+[page for programs](../apps/docs/content/docs/sdk/settings.md).
+
+- All of them belong to the owner `0xFEFF`, version 1. So a program with its own keys takes another number.
+- The number of a key is the FNV-1a hash of the name with 32 bits, modulo 65,535. If two names of a program have the same
+  number, it does not compile.
+- The first byte of a value says its type: 1 to 3 are `u8`, `u16` and `u32`, 4 to 6 are `i8`, `i16` and `i32`, 7 is
+  `bool` and 8 is text. Numbers follow with their lowest byte first. Devices keep this, so it never changes.
+
+On the ESP32, `auris_start_esp32::settings` is the only one that opens the settings then. The program, the shell and the update
+go through it, one thread at a time. It opens only the sectors of the settings, so nothing that comes from there can
+read or change a pairing key. Without the feature `settings`, the update opens the store by itself, as before.
 
 ## Power cuts
 

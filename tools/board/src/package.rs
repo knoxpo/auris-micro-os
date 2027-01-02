@@ -28,8 +28,9 @@ const PARTS_2: &[(&str, Part)] = &[
     ("gpio-output", Part::Output),
     ("pwm", Part::Pwm),
     ("i2c", Part::I2c),
+    ("bit-output", Part::Bits),
 ];
-const PLANNED_PARTS_2: &[&str] = &["spi", "bit-output"];
+const PLANNED_PARTS_2: &[&str] = &["spi"];
 const OPTIONS: &[&str] = &["flag", "choice", "number", "size"];
 /// Settings of a device that Auris reads itself, so no option of a driver can have their names.
 const TAKEN: &[&str] = &[
@@ -159,6 +160,8 @@ pub enum Part {
     Uart,
     OneWire,
     Pwm,
+    /// Long and short pulses, for a strip of LEDs.
+    Bits,
 }
 
 /// Such as `motor.telemetry.v1`. Two versions of one interface do not fit together.
@@ -334,7 +337,7 @@ fn binding(name: &str, section: &Section) -> Result<Binding, Problem> {
     section.only(match part {
         Part::Input => &["type", "optional", "interrupt"],
         Part::I2c | Part::Uart | Part::OneWire => &["type", "optional", "exclusive"],
-        Part::Output | Part::Analog | Part::Pwm => &["type", "optional"],
+        Part::Output | Part::Analog | Part::Pwm | Part::Bits => &["type", "optional"],
     })?;
     let flag = |key| Ok(section.has(key) && section.flag(key)?);
     Ok(Binding {
@@ -691,6 +694,7 @@ fn fits<'a>(
                 Part::OneWire => (has_bus("one-wire"), "a 1-Wire bus"),
                 Part::Analog => (!target.pins.adc1.is_empty(), "an analog input"),
                 Part::Pwm => (target.shared.pwm_outputs > 0, "a PWM output"),
+                Part::Bits => (target.shared.bit_outputs > 0, "an output for bits"),
                 Part::Input | Part::Output => return None,
             };
             (!there).then_some((&b.name, what))

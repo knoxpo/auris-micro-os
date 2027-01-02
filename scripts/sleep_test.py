@@ -1,6 +1,6 @@
 """Watches examples/esp32/sleep-test while it sleeps and wakes. sleep_test.sh starts it.
 Arguments: emulator, the folder with the images, the emulator, the size of the profile. Or: board, the
-folder, the port, short or night."""
+folder, the port, short, night or signed."""
 import os, re, select, subprocess, sys, tempfile, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -67,6 +67,7 @@ class Board:
 
 Device = Emulator if sys.argv[1] == "emulator" else Board
 real = sys.argv[1] == "board"
+signed = os.path.exists(f"{sys.argv[2]}/damaged-signature")
 
 
 def watch(name, seconds, done, ask=None, then=None, quiet=False):
@@ -104,10 +105,15 @@ def watch(name, seconds, done, ask=None, then=None, quiet=False):
         device.end()
 
 
+def without_failures(name, lines):
+    for _, line in lines:
+        if line.startswith("FAIL ") or "done, FAILED" in line:
+            check(False, f"{name}: {line}")
+
+
 def without_crashes(name, lines):
     text = "\n".join(line for _, line in lines)
-    for line in re.findall(r"^FAIL .*|.*done, FAILED.*", text, re.MULTILINE):
-        check(False, f"{name}: {line}")
+    without_failures(name, lines)
     crashes = test_log.crashes(text.encode())
     check(not crashes, f"{name}: no crash and no other restart {crashes or ''}".rstrip())
 
@@ -125,7 +131,7 @@ def after(count):
 
 def tests():
     """All steps, and then some hours or minutes of sleep."""
-    turns = {"emulator": 5, "short": 200, "night": 8 * 3600 // EVERY}[sys.argv[4] if real else "emulator"]
+    turns = {"emulator": 5, "short": 200, "signed": 200, "night": 8 * 3600 // EVERY}[sys.argv[4] if real else "emulator"]
     lines = watch("tests", 300 + turns * (EVERY + 1), after(turns))
     without_crashes("tests", lines)
     text = "\n".join(line for _, line in lines)
@@ -133,6 +139,7 @@ def tests():
     check(real or text.count("skip ") == 3, "only the three steps with a pin were skipped")
     warning = "the wake lock forgotten is held for more than its 10 ms"
     check(text.count(warning) == 1, "it warns once of a wake lock that somebody forgot")
+    check(("signed start is on, key " in text) == signed, f"signed start is {'on' if signed else 'off'}")
     # After a wake-up, the bootloader has nothing to say. It speaks after power on and one restart.
     check(text.count("Auris bootloader ") == 2, "the bootloader is quiet after a wake-up")
     ups = wake_ups(lines)
@@ -187,10 +194,11 @@ def update():
         check(25 < waited < 45, "it sleeps when nothing came for 30 s")
 
 
-def damaged():
-    """The start after a wake-up is fast and quiet, but checks the whole program."""
-    lines = watch("damaged", 120, lambda line: "no program can start" in line or after(3)(line))
-    check("no program can start" in lines[-1][1], "a program that was damaged meanwhile does not start")
+def damaged(name, what):
+    """The start after a wake-up is fast and quiet, but checks the whole program, and its signature."""
+    lines = watch(name, 120, lambda line: "no program can start" in line or after(3)(line))
+    check("no program can start" in lines[-1][1], f"{what} that was damaged meanwhile does not start")
+    without_failures(name, lines)
     check(numbers_of(lines) == [1, 2], "it started again before that")
 
 
@@ -222,7 +230,9 @@ def off():
 
 
 tests()
-damaged()
+damaged("damaged", "a program")
+if signed:
+    damaged("damaged-signature", "a signature")
 if real:
     off()
 if os.path.exists(f"{sys.argv[2]}/large"):

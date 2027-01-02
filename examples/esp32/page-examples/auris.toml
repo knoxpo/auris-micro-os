@@ -3,3 +3,7 @@ schema = 1
 [app]
 profile = "micro"
 board = "boards/pages.toml"
+
+[storage.data]
+on = "ram"
+size = "8 KiB"

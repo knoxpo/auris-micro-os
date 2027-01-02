@@ -64,3 +64,5 @@ pwm_outputs = 8
 # So many different frequencies, for all outputs together.
 pwm_frequencies = 4
 pulse_inputs = 2
+# For a strip of LEDs. It takes the whole second I2S.
+bit_outputs = 1

@@ -1,0 +1,12 @@
+The tree of names in the shell, on the ESP32. 2 January 2027.
+settings profile micro, release build, commit f2a5ca68
+settings board: ESP32 DevKit V1, revision 3.1, 4 MiB of flash. Nobody at it
+
+scripts/shell_test.sh board tree               112 checks, all passed
+  the thread of the shell used 5152 of 8192 bytes of stack, and 6156 of 16384 in a signed release
+  An earlier run, with commit f0884ec9, had 108 checks that passed and 4 that failed. The test asked for the thread
+  "auris trial", which ends by itself after the start. The test now waits for that, and the tree is the same.
+
+The tree takes 4080 bytes of flash in Micro and the smaller Lite, and 4048 in Nano. No memory of its own.
+Only the emulator shows whether something else in flash was written. There, nothing was.
+Not covered: Lite and Nano on the ESP32.
