@@ -23,7 +23,8 @@ def play(name, hide, command, passed):
     for line in tool.stdout:
         line = line.rstrip("\n")
         if not line.startswith("@"):
-            last = line
+            # The tool for the iPhone says something after it.
+            last = line if line.startswith("phone test done") else last
             show(f"{name} | {line}")
             if place := re.search("app: it is (.*)", line):
                 places is None or places.append(place[1])

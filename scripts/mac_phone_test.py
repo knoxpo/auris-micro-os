@@ -255,7 +255,7 @@ JOINS = "print('@press', flush=True); assert input() == 'done'; print('joined', 
 asked = []
 mac_phone.ORDERS["@left"], left_one = lambda device: asked.append(0), mac_phone.left
 mac_phone.left = lambda device, others: asked.append(others)
-code, board = two(JOINS + "print('@left', flush=True); assert input() == 'done'; " + LEAVES, LEAVES)
+code, board = two(JOINS + "print('@left', flush=True); assert input() == 'done'; " + LEAVES, LEAVES + "; print('The app terminated with the exit code 0.')")
 said = board.said.splitlines()
 check(code == 0 and sorted(asked) == [0, 1, 1] and said[-1] == "phone test done with two phones at once and both apps in the background, all passed", f"two programs for two phones run at the same time: {asked}")
 check("Android | joined" in said and f"iPhone | {DONE}" in said, "each line says which phone it is from")
