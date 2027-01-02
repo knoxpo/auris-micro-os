@@ -16,9 +16,9 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 | M2 Radio contract | 6 of 6 | Done, and in `main`. An iPhone paired with the ESP32, and stayed connected for an hour. The `auris` package has no Bluetooth yet |
 | M3 Boards and SDK | 7 of 11 | The `auris` package and `hello`. Every build reports its size, memory and contents. Board files are checked, and become a module for the program, which works on the ESP32. `auris new`, `build`, `flash` and `monitor` take a project to a running board, and `auris doctor` checks the computer |
 | M4 Auris OTA core | 9 of 13 | The flash driver, the supervisor, the update, the settings store, diagnostics, the tests of power cuts, and recovery with U-04 are done. The signature check, and O0 to O2 with O5 are partly done. All of it is in `main`. Signed updates over the cable work on the ESP32, also after 13 real power cuts. Signed start works on the ESP32, and secure boot needs a second board |
-| M5 Packages and power | 10 of 19 | `auris build` checks what a package says about itself, and drivers can be in C, which works on the ESP32. A shell on the device works on the ESP32, also in a release, where each command is signed. It can show the pins of the board file. Files are still missing there, and settings work partly. The power service is partly done. UART, SPI, PWM, pulse capture and 1-Wire are done. They pass their tests on the ESP32, alone and all at once, with I2C beside them, but no real device was ever connected. Deep sleep, light sleep, schedules and the time of day work on the ESP32. A press of the BOOT button woke it from light sleep, tried once. Nobody has measured the current there |
+| M5 Packages and power | 10 of 19 | `auris build` checks what a package says about itself, and drivers can be in C, which works on the ESP32. A shell on the device works on the ESP32, also in a release, where each command is signed. It can show and switch the pins of the board file, show and change settings, and read and write files. Auris has a file system of its own, for RAM and the flash of the chip. The power service is partly done. UART, SPI, PWM, pulse capture and 1-Wire are done. They pass their tests on the ESP32, alone and all at once, with I2C beside them, but no real device was ever connected. Deep sleep, light sleep, schedules and the time of day work on the ESP32. A press of the BOOT button woke it from light sleep, tried once. Nobody has measured the current there |
 | M6 to M10 | none | Not started |
-| AR Application runtime | none | Not started. It comes after M7 and before v0.1 |
+| AR Application runtime | 1 of 17 | The tree of names, AR-14 to AR-17, comes first. Its package is done, and shows nothing of a device yet. The rest comes after M7 and before v0.1 |
 | MP Micro Plus and Edge, AE Application ecosystem | none | Not started. After v0.1 |
 | Nano and Lite | 5 of 6 | Both run on the ESP32, with settings in both, and signed updates over the cable in Lite. The decision about a preview is open |
 
@@ -451,6 +451,14 @@ Between M7 and M8, so it is a part of v0.1. Agreed on 1 January 2027, in the
 [proposal](../proposals/applications-and-profiles.md). An application is installed, replaced and removed
 without a new firmware. Applications inside the firmware stay possible.
 
+AR-14 to AR-17 do not wait for M7. They are one tree of [names](names.md) for what a device has, which applications will use
+too. Agreed on 2 January 2027, in the [proposal](../proposals/resources-and-system.md). AR-15 to AR-17 need the files and the
+pins of M5, so they reach `main` after those.
+
+- [x] **AR-14** The tree of names, as a package that only reads: `crates/names`, with tests on the computer. No program uses it yet, and `hello` is the same to the byte
+- [ ] **AR-15** The system, the threads and the files in the tree, with commands in the shell
+- [ ] **AR-16** The devices of the board file in the tree
+- [ ] **AR-17** Move through the tree in `auris shell`, with `cd` and `pwd`
 - [ ] **AR-01** Measure and decide: a separate program runs on the ESP32, from flash and from RAM
 - [ ] **AR-02** Interface between applications and the system, version 1
 - [ ] **AR-03** SDK for applications, with `auris app create` and `auris app build`
@@ -461,7 +469,7 @@ without a new firmware. Applications inside the firmware stay possible.
 - [ ] **AR-08** Checks before an application is installed and started
 - [ ] **AR-09** Permissions of an application, and one owner for each pin and bus
 - [ ] **AR-10** Several applications at once
-- [ ] **AR-11** Commands for applications, in `auris` and in the device shell
+- [ ] **AR-11** Commands for applications, in `auris` and in the device shell, with `systemctl` as an alias of `app`
 - [ ] **AR-12** Gate A-01: a power cut at any point of install, replace and remove leaves a working device, and wrong packages are refused
 - [ ] **AR-13** Gate A-02: three applications run for 24 hours. One is replaced, and one that crashes does not stop the others
 

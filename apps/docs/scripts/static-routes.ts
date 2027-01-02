@@ -43,7 +43,7 @@ await copyFile(shell, join(dist, '404.html'));
 const assets = (await readdir(join(dist, 'assets')))
   .filter((name) => !name.endsWith('.woff2') || /-latin-wght-/.test(name))
   .map((name) => `assets/${name}`);
-const keep = ['', 'reference.json', 'manifest.webmanifest', 'icons/app-192.png', ...assets];
+const keep = ['', 'os/simulator/index.html', 'reference.json', 'manifest.webmanifest', 'icons/app-192.png', ...assets];
 const version = new Bun.CryptoHasher('sha256').update(html);
 for (const file of keep) if (file) version.update(file).update(await Bun.file(join(dist, file)).bytes());
 await writeFile(

@@ -712,11 +712,16 @@
   grid-column: 1 / -1;
 }
 .au-footer-top > div p {
-  max-width: 17rem;
+  max-width: 20rem;
   margin-top: 1rem;
   color: var(--color-fd-muted-foreground);
   font-size: 0.875rem;
   line-height: 1.6;
+}
+.au-footer-top > div p a {
+  color: var(--color-fd-foreground);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
 }
 @media (min-width: 40rem) {
   .au-footer-top {
@@ -766,6 +771,59 @@
 }
 .au-footer .au-copyright {
   margin-top: 3.5rem;
+}
+.au-contact {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem 3rem;
+  margin-top: 1.25rem;
+}
+.au-contact > div {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+  width: 100%;
+}
+.au-contact > div a {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 1.5rem;
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.875rem;
+}
+.au-contact > div svg {
+  width: 1rem;
+  height: 1rem;
+}
+.au-contact section > div {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+.au-contact section a {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 50%;
+  background: var(--color-fd-background);
+  color: var(--color-fd-muted-foreground);
+  transition: border-color 150ms, color 150ms;
+}
+.au-contact section a:hover {
+  border-color: var(--color-fd-primary);
+}
+.au-contact section svg {
+  width: 1rem;
+  height: 1rem;
+}
+.au-contact [role="status"]:not(:empty) {
+  display: block;
+  margin-top: 0.5rem;
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.8125rem;
 }
 /* On a phone the columns are one list, and each opens by itself. */
 @media (max-width: 39.99rem) {
@@ -825,6 +883,21 @@
   }
   .au-footer .au-copyright {
     margin-top: 2.5rem;
+  }
+  /* Large enough for a finger. */
+  .au-contact section a {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+  .au-contact section svg {
+    width: 1.125rem;
+    height: 1.125rem;
+  }
+  .au-contact > div {
+    gap: 0;
+  }
+  .au-contact > div a {
+    min-height: 2.75rem;
   }
 }
 :is(.au-hero, .au-product, .au-sections, .au-footer) :is(a, button):focus-visible {

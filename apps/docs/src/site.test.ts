@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { Glob } from 'bun';
-import { ais, questionAbout } from '@/lib/ask';
+import { ais, questionAbout, questionAboutAuris } from '@/lib/ask';
 import meta from '../content/docs/meta.json';
 import cli from '@/data/cli-data.json';
 import { program } from '@/lib/emulator';
@@ -12,6 +12,7 @@ import { beginLink, comeBack, fromDevice, fromPhone, leave } from '@/lib/link';
 import { groups, systems } from '@/data/compare';
 import { drawing } from '@/components/logo';
 import { downloads, release, ways as installs } from '@/data/install';
+import { deviceFor } from '@/data/simulator';
 import { aboutPage, comparePage, domains, installPage, moved, parts, products, roadmapPage } from '@/data/products';
 import { after, begin, press, running, step } from '@/lib/scheduler';
 import { afterCut, phases } from '@/lib/update';
@@ -32,14 +33,14 @@ test('every link of the home and product pages leads somewhere', async () => {
   expect(links.filter((url) => !known.has(url) && !url.startsWith('/dev/'))).toEqual([]);
 });
 
-test('each AI gets the whole question about a page, or the reader pastes it', () => {
-  const question = questionAbout('/docs/drivers.md');
+test('each AI gets the whole question, or the reader pastes it', () => {
   expect(ais.map(({ name }) => name)).toEqual(['Claude', 'ChatGPT', 'Grok', 'Gemini', 'Perplexity']);
-  for (const { url, paste } of ais) {
-    const { protocol, searchParams } = new URL(url(encodeURIComponent(question)));
-    expect(protocol).toBe('https:');
-    expect(searchParams.get('q')).toBe(paste ? null : question);
-  }
+  for (const question of [questionAbout('/docs/drivers.md'), questionAboutAuris])
+    for (const { url, paste } of ais) {
+      const { protocol, searchParams } = new URL(url(encodeURIComponent(question)));
+      expect(protocol).toBe('https:');
+      expect(searchParams.get('q')).toBe(paste ? null : question);
+    }
 });
 
 test('the logo that moves is the logo of the brand', async () => {
@@ -51,8 +52,14 @@ test('the logo that moves is the logo of the brand', async () => {
 
 test('the parts of Micro OS are below it, and their old addresses lead there', () => {
   expect(domains.map(({ url }): string => url)).toEqual(['/micro-os', '/os', '/packages', '/marketplace']);
+  // Auris OS is a vision until there is something to install. Its page shows a simulation, and must not read as a release.
+  expect(products.find(({ name }) => name === 'Auris OS')).toMatchObject({ chip: 'Coming soon', title: 'Auris OS: coming soon' });
   expect(moved.map(({ from }) => from)).toEqual(['/kernel', '/drivers', '/cli', '/connect', '/ota']);
   for (const { url } of parts) expect(url).toStartWith('/micro-os/');
+});
+
+test('the preview of Auris OS starts on the device of the visitor', () => {
+  expect([deviceFor(true, 390), deviceFor(true, 744), deviceFor(true, 1024), deviceFor(false, 390)]).toEqual(['phone', 'tablet', 'tablet', 'desktop']);
 });
 
 test('the pump runs at once, and the others go on after it', () => {

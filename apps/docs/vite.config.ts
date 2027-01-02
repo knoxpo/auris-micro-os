@@ -31,7 +31,11 @@ export default defineConfig({
   publicDir: '.source',
   // `@/` is `src/`, as in tsconfig.json.
   resolve: { alias: { '@': join(import.meta.dirname, 'src') } },
-  build: { target: 'esnext' },
+  // The simulation of Auris OS is a page of its own, which the site shows in a frame.
+  build: {
+    target: 'esnext',
+    rolldownOptions: { input: ['index.html', 'os/simulator/index.html'].map((page) => join(import.meta.dirname, page)) },
+  },
   // The logo and icons live in the brand folder of the repository.
   server: { fs: { allow: ['../..'] } },
 });

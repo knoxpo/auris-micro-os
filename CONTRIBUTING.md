@@ -66,7 +66,7 @@ We move the tickets on the board. **Testing** means that the work is built, but 
    | Check | What it asks for |
    |---|---|
    | `description` | Text below each of the headings What, Why, and How it was tested |
-   | `code` | `scripts/check.sh` passes, on Linux and without the emulator |
+   | `code` | `scripts/check.sh` passes, on Linux and without the emulator. Each part of it has a job of its own, such as `code / host`, and a change only to `apps/docs` or the change log runs only the parts that read it |
    | `docs` | `bun run check` passes in `apps/docs` |
 
    It also needs two approvals. A new push removes the approvals that it had.

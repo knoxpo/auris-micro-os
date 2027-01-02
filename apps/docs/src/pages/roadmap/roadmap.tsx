@@ -86,16 +86,7 @@ function Traveller({ timeline, planned }: { timeline: RefObject<HTMLDivElement |
       size.disconnect();
     };
   }, [timeline]);
-  const now = journey[Math.round(position)];
-  return (
-    <>
-      <GrowingMark position={position} planned={planned} />
-      {/* Shown on a tablet, where Auris is not beside the card. */}
-      <p>
-        <span>{now.id}</span> {now.name}
-      </p>
-    </>
-  );
+  return <GrowingMark position={position} planned={planned} />;
 }
 
 /** Three paths from the outer trace of the bus to the contact of a card, and the current that runs in them. */
