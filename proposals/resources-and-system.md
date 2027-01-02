@@ -1,6 +1,7 @@
 # Proposal: one tree of names, and managing what runs
 
-Status: a proposal of 2 January 2027. Nothing of it is agreed, and nothing is built.
+Status: agreed on 2 January 2027, with [all eight recommendations](#decided-on-2-january-2027) and one addition:
+`systemctl` is an alias of `app`. Nothing is built.
 
 The owner supplied a specification for a shared tree of names (`/dev`, `/sys`, `/etc` and so on), a shell, the start of
 the device and a manager for services, for all profiles. This page compares its sections 3 to 13 with what Auris has,
@@ -21,7 +22,7 @@ page. All sizes come from the documents and benchmarks that are named beside the
 - **Build handles, rights and the manager once, as a part of the [application runtime](applications-and-profiles.md).**
   Its tickets AR-02, AR-06, AR-07 and AR-09 to AR-11 already plan them for installed applications.
 - **The specification differs from earlier decisions in [13 places](#where-it-conflicts-with-what-was-decided).** For
-  most of them, this page recommends keeping the decision.
+  most of them, the decision stays.
 
 ## What exists, and what does not
 
@@ -117,7 +118,7 @@ resources. Links do not exist, and nothing needs them yet.
 | `help`, `history` | `help`. The history is on the computer |
 | `powerctl`, `boardctl` | `power`, and `pins` [P5], only to read |
 | `otactl`, `pkgctl` | `auris ota` and `auris add`, on the computer |
-| `appctl`, `systemctl` | `app`, planned in AR-11 |
+| `appctl`, `systemctl` | `app`, planned in AR-11. `systemctl` becomes an alias of it |
 | `pwd`, `cd`, `stat`, `tree`, `find`, `grep`, `du`, `free`, `which`, `devctl`, `resctl`, `logctl` | Missing |
 | `mount`, `umount`, `sync` | Missing on purpose: the shell never mounts a volume |
 | `chmod`, `chown`, `id`, `whoami`, `secctl` | Missing: there are no users |
@@ -266,8 +267,13 @@ another application.
 States as in section 9.4, a limit for restarts, and the difference between what was asked for and what is. Which
 application needs which other one comes with AE-01.
 
+`systemctl` is an alias of `app` in the shell of the device: `systemctl start meter` does exactly what `app start meter`
+does. It is the same code behind a second name, with the same words, the same rights and the same answers. A word that
+`app` does not have is refused, and `help` names it as an alias. It manages installed applications only, and no part of
+the firmware.
+
 **Proof:** the tests of AR-10. Also: after the last allowed restart the application stays stopped, with the reason, and
-a part of the system cannot be stopped.
+a part of the system cannot be stopped. Each word gives the same result behind `app` and behind `systemctl`.
 
 ## What it costs
 
@@ -292,7 +298,7 @@ What that means for each profile:
 - **Micro with Bluetooth** was [planned with 634 to 688 KiB](applications-and-profiles.md#applications) of its 704. That
   leaves 16 to 70 KiB for the tree and the whole application runtime.
 - **The file system** has 424 bytes left of its limit of 16 KiB, so the tree must not add code there.
-- **Proposed limit for steps 2 to 4: 4 KiB of flash together, and no fixed RAM of their own.** It is a goal, chosen because
+- **Limit for steps 2 to 4: 4 KiB of flash together, and no fixed RAM of their own.** It is a goal, chosen because
   the commands for files take about 3.5 KB. If the first measurement is over it, names go before anything is added.
 
 ## What to leave out, or do later
@@ -321,14 +327,14 @@ for it in finished programs makes sense once such code exists.
 
 ## Where it conflicts with what was decided
 
-| | The specification | Decided or built before | Recommended |
+| | The specification | Decided or built before | Agreed |
 |---|---|---|---|
 | 1 | A program opens `/dev/sensors/temperature` while it runs | The compiler checks each device of the [board file](../docs/board-files.md), and one thread owns it | Keep. Paths only for reading the list, and for installed applications |
 | 2 | `[resources.status_led]` with `class = "gpio"` and `pin` | `[devices.status_led]` with `driver` and `bind`, and [device classes](device-classes.md), agreed on 29 December 2026 | Keep |
 | 3 | TOML files in `/etc` on the device, also for units | `auris.toml` is read when building, and settings are typed values | Keep |
 | 4 | LittleFS and FAT as possible file systems | A file system of our own, decided on 27 December 2026 | Keep. FAT only if cards have to be read by a computer, with a new decision |
 | 5 | A remote terminal, if the device has a network | The shell is [only on the cable](device-shell.md#safety). Bluetooth has pairing and roles of its own | Keep |
-| 6 | `systemctl`, `reboot`, `ps`, `dmesg`, `otactl`, `pkgctl` | `app`, `restart`, `threads`, `crashes`, `auris ota`, `auris add` | Keep one name for each thing, and no second one |
+| 6 | `systemctl`, `reboot`, `ps`, `dmesg`, `otactl`, `pkgctl` | `app`, `restart`, `threads`, `crashes`, `auris ota`, `auris add` | Keep one name for each thing. The one exception is `systemctl`, as an alias of `app` |
 | 7 | Scripts with variables, conditions and loops on the device | [Not in the first version](device-shell.md#not-in-the-first-version) of the shell | Keep |
 | 8 | Stop and restart each service | The kernel [cannot stop a thread](device-shell.md#what-there-will-not-be), because its locks and buses would stay taken. The supervisor restarts the whole device | Keep for the firmware. Only installed applications can be stopped, because AR-06 gives back what they held |
 | 9 | Users, groups, `chmod`, and a prompt with `admin@` | A key for each person, and no roles in the first version | Keep |
@@ -349,21 +355,21 @@ time, although that has been built since, as a choice of the program.
 - The tickets were read, and may change before AR starts.
 - Names and commands can still change, because phase 5 is at work on the shell and the files.
 
-## Decisions
+## Decided on 2 January 2027
 
-1. **Is the tree only for looking, while programs keep their typed calls?**
-   Recommended: yes. The compiler finds a missing device before it reaches a customer, and a path cannot.
-2. **Handles, rights and the manager as a part of the application runtime, and not before?**
-   Recommended: yes. Otherwise there would be two managers and two lists of rights.
-3. **When do steps 2 to 4 come?**
-   Recommended: at the start of AR, before AR-02. Applications need the names of the devices, and phases 5 to 7 are not delayed.
-4. **Which words: `systemctl` and the other Linux names, or those that exist?**
-   Recommended: those that exist, with `app start` and `app stop`. `systemctl` would promise more than a device can do.
-5. **May a part of the firmware be stopped and started while the device runs?**
-   Recommended: no, only installed applications. The kernel cannot give back what a stopped thread held.
-6. **Do scripts, users with `chmod`, and a remote terminal stay out for now?**
-   Recommended: yes. Each needs a plan of its own, and the computer and the keys cover the need today.
-7. **Is 4 KiB the limit for steps 2 to 4, and is the tree off unless a program names it?**
-   Recommended: yes. Nano and Micro with Bluetooth have little room, and nobody should pay for what they do not use.
-8. **May this page be pushed to the public repository?**
-   Recommended: yes, as it is. It leaves out the reserved area, and the profiles that it names are already public.
+1. **The tree is only for looking, and programs keep their typed calls.** The compiler finds a missing device before it
+   reaches a customer, and a path cannot.
+2. **Handles, rights and the manager are a part of the application runtime, and do not come before it.** Otherwise there
+   would be two managers and two lists of rights.
+3. **Steps 2 to 4 come at the start of AR, before AR-02.** Applications need the names of the devices, and phases 5 to 7
+   are not delayed.
+4. **The words that exist stay, with `app start` and `app stop`. `systemctl` is an alias of `app`.** The alias was added by
+   the owner, for people who know it from Linux. It promises no units of systemd.
+5. **No part of the firmware is stopped while the device runs, only installed applications.** The kernel cannot give back
+   what a stopped thread held.
+6. **Scripts on the device, users with `chmod`, and a remote terminal stay out for now.** Each needs a plan of its own, and
+   the computer and the keys cover the need today.
+7. **4 KiB of flash is the limit for steps 2 to 4, and the tree is off unless a program names it.** Nano and Micro with
+   Bluetooth have little room, and nobody should pay for what they do not use.
+8. **This page may be in the public repository.** It leaves out the reserved area, and the profiles that it names are
+   already public.
