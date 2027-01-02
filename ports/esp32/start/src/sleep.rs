@@ -58,6 +58,8 @@ pub struct Settings {
     pub light_when_off: bool,
     /// How long after the last use it sleeps, in milliseconds, or 0.
     pub after: u32,
+    /// Whether a wake-up by time keeps it awake for that long too.
+    pub timed_wake_is_use: bool,
 }
 
 static NONE: Settings = Settings {
@@ -70,18 +72,31 @@ static NONE: Settings = Settings {
     light: false,
     light_when_off: false,
     after: 0,
+    timed_wake_is_use: true,
 };
 static SETTINGS: AtomicPtr<Settings> = AtomicPtr::new(null_mut());
 
 /// The board module calls this before the program gets the board.
 pub fn set_up(settings: &'static Settings) {
     // Before the first light sleep, which writes over it.
-    woken_from_deep();
+    let woken = woken_from_deep();
     SETTINGS.store(core::ptr::from_ref(settings).cast_mut(), Relaxed);
     itself::set_up(settings.after);
+    // The time alone. Otherwise the start is use, as it is without this.
+    if woken == Some((true, 0)) {
+        itself::used(by_time(Woken::Time));
+    }
     #[cfg(feature = "light-sleep")]
     if settings.light {
         crate::light::set_up();
+    }
+}
+
+/// What a wake-up that no button and no cable made counts as. If it is not clear what it was, it is use.
+fn by_time(woken: Woken) -> itself::By {
+    match woken {
+        Woken::Time | Woken::OnTime if !settings().timed_wake_is_use => itself::By::TimedWake,
+        _ => itself::By::Start,
     }
 }
 
@@ -668,7 +683,7 @@ unsafe fn sleep_light(alarm: Option<u64>, rate: Rate) -> Result<(), Refusal> {
         Woken::Pins(pins) => itself::used(itself::By::Pin(pins.trailing_zeros() as u8)),
         // It sleeps on at once, in another way.
         _ if goes_off => {}
-        _ => itself::used(itself::By::Start),
+        _ => itself::used(by_time(woken)),
     }
     Ok(())
 }

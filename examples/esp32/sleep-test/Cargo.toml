@@ -13,6 +13,8 @@ pretended-sleep = ["auris/pretended-sleep"]
 plain = []
 # As `plain`, and damages itself in flash before it sleeps for the second time. It must not start again.
 damaged = []
+# The same, but it damages its signature, and then writes a checksum that fits. Only for a bootloader with signed start.
+damaged-signature = ["damaged", "dep:sha2"]
 # As `plain`, and takes updates over the cable, and only shows that one keeps the device awake.
 update = ["auris/update"]
 # Switches the device off at its first line. Only the reset line brings it back.
@@ -30,3 +32,4 @@ auris = { workspace = true, features = ["esp32", "sleep"] }
 auris-boot.workspace = true
 auris-chip-esp32.workspace = true
 auris-kernel-esp32 = { workspace = true, features = ["sleep"] }
+sha2 = { workspace = true, optional = true }

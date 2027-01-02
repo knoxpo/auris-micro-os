@@ -590,8 +590,9 @@ Settings and files will be counted by themselves, without the store and the file
   update change one store. Each value is the old or the new one, and no byte of the pairing keys changes.
 - **Tested in the emulator:** `scripts/shell_test.sh emulator settings`. It passes in Micro, in
   Lite with 1 MB and in Nano. The shell used at most 4,464 of 8,192 bytes of stack, and beside updates 8,016 of 16,384.
-- **On the ESP32,** in Micro: a program without updates passed. Beside updates, the commands passed, but the update had no
-  room for its security epoch, probably because of what another test had left in flash. That run has to be repeated.
+- **On the ESP32,** in all four profiles, and beside updates in Micro and Lite, with
+  [these results](../benchmarks/shell-all-profiles-esp32.txt). An earlier run beside updates had no room for the security epoch,
+  because another test had left two keys of the system in flash.
 
 ### Step 7 as built
 
@@ -620,7 +621,7 @@ the shell does not need them.
 | 3, done | `#[auris::command]`, apps with their own commands, `--app`, an example with two apps, and the documentation | Each mistake in a program has a tested message. Two apps with a command of the same name each run their own on the ESP32, and `--app` shows only one of them |
 | 4, done | Release builds, the question about `release`, and signing in | No release has an open shell, whichever command made it. Recorded, changed, repeated and foreign signatures run nothing, and neither does one made for an update. Works on the ESP32 |
 | 5, done | Pins | A test tries every pin of a board file, and none can be changed |
-| 6, in the emulator | Settings | The update and the shell use the store in one program, with a power cut at every write and erase. No command reaches a pairing key |
+| 6, done | Settings | The update and the shell use the store in one program, with a power cut at every write and erase. No command reaches a pairing key |
 | 7, done | Files | Each command works on a volume in RAM and one in flash |
 
 After step 2, `auris inspect tasks` from the PRD can use the same messages. It waits today because a
