@@ -2,7 +2,7 @@ export type WidgetSize = 'small' | 'medium' | 'large';
 export interface Cell { x: number; y: number; w: number; h: number }
 /** `free`: widgets keep the place they were given, counted from the right edge. Otherwise they flow in order. */
 export interface Grid { cols: number; rows: number; free: boolean }
-export interface Placeable { id: number; size: WidgetSize; /** Columns to its right, and rows above it. */ at?: { right: number; y: number } }
+export interface Placeable { id: number; size: WidgetSize; /** Columns to its right, and rows above it. */ at?: { right: number; y: number }; /** Page of a phone's home screen, from 0. Other screens have one. */ page?: number }
 
 const spans: Record<WidgetSize, [number, number]> = { small: [1, 1], medium: [2, 1], large: [2, 2] };
 const fits = (c: Cell, taken: Cell[], { cols, rows }: Grid) => c.x >= 0 && c.y >= 0 && c.x + c.w <= cols && c.y + c.h <= rows
@@ -70,4 +70,22 @@ export function step<T extends Placeable>(list: readonly T[], id: number, dx: nu
     if (fits(to, [...cells.values()], grid)) return put(list, id, to, list.find((w) => w.id === id)!.size, grid);
   }
   return null;
+}
+
+export const pageOf = (w: Placeable) => w.page ?? 0;
+/** How many pages have something on them. The first one always counts, for it has the clock and the apps. */
+export const pagesOf = (list: readonly Placeable[]) => Math.max(0, ...list.map(pageOf)) + 1;
+/** Pages that became empty close up. */
+export function tidy<T extends Placeable>(list: readonly T[]): T[] {
+  const used = [...new Set([0, ...list.map(pageOf)])].sort((a, b) => a - b);
+  return list.map((w) => ({ ...w, page: used.indexOf(pageOf(w)) }));
+}
+/** On a phone: to another page, as the last one there, or to the place of a neighbour. */
+export function shift<T extends Placeable>(list: readonly T[], id: number, to: { page: number } | { before: number }): T[] {
+  const one = list.find((w) => w.id === id)!;
+  const rest = list.filter((w) => w.id !== id);
+  if ('page' in to) return [...rest, { ...one, page: to.page }];
+  // Counted with itself still in the list, it lands before or behind, depending on where it comes from.
+  const at = list.findIndex((w) => w.id === to.before);
+  return rest.toSpliced(at, 0, { ...one, page: pageOf(list[at]!) });
 }

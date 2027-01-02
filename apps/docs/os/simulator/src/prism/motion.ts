@@ -15,7 +15,7 @@ export const play = (el: Element, frames: Keyframe[], duration: number, easing: 
   moves(el) ? el.animate(frames, { duration, easing }) : null;
 
 /** Animates something React is about to remove: an inert copy plays the exit, so app code never waits for it. */
-export function leave(el: HTMLElement, frames: Keyframe[], duration: number) {
+export function leave(el: HTMLElement, frames: Keyframe[], duration: number, easing: string = ease.out) {
   if (!el.isConnected || !moves(el)) return;
   const ghost = el.cloneNode(true) as HTMLElement;
   ghost.inert = true;
@@ -27,7 +27,7 @@ export function leave(el: HTMLElement, frames: Keyframe[], duration: number) {
   const copies = ghost.getElementsByTagName('*');
   [...el.getElementsByTagName('*')].forEach((from, i) => { if (from.scrollTop) copies[i]!.scrollTop = from.scrollTop; });
   const end = () => ghost.remove();
-  ghost.animate(frames, { duration, easing: ease.out, fill: 'forwards' }).finished.then(end, end);
+  ghost.animate(frames, { duration, easing, fill: 'forwards' }).finished.then(end, end);
 }
 
 /** Exit animation for the element in `ref` when its component unmounts. */

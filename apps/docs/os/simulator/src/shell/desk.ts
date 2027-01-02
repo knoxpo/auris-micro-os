@@ -3,12 +3,16 @@ import { inject, service } from '@joinbud/di';
 import { flushSync } from 'react-dom';
 import { type AppId, catalog } from '../apps/catalog.tsx';
 import type { Rect, Snap } from '../core/wm.ts';
+import { own } from '../platform/people.ts';
 import { Runtime } from '../platform/runtime.ts';
 import { Spaces } from '../platform/spaces.ts';
 import { Widgets } from '../platform/widgets.ts';
 
 /** `bounds` is the floating place the user chose. Snapping and small screens never overwrite it. */
 export interface WindowState { bounds?: Rect; snap?: Snap; minimised?: boolean; /** The workspace it is on. */ space?: number; /** When it last came to the front. */ used?: Date }
+
+/** The overview, the search over every app, or on a phone the drawer that they are kept in. */
+type Over = 'overview' | 'launcher' | 'drawer' | null;
 
 /** Which apps are open, in what order (front-most last), on which workspace, and where. For now: one window per app. */
 export const Desk = service(
@@ -18,24 +22,26 @@ export const Desk = service(
     const widgets = inject(Widgets);
     /** Windows of the current workspace always come last, so the last one is in front on every screen. */
     const order = signal<readonly AppId[]>([]);
-    const windows = signal<Readonly<Partial<Record<AppId, WindowState>>>>({});
+    /** Each person's windows open where that person left them. */
+    const places = own<Readonly<Partial<Record<AppId, WindowState>>>>(() => ({}));
+    const windows = places.value;
     const space = signal(spaces.list.peek()[0]!.id);
     /** Phone only: the home screen is in front of every app. */
     const home = signal(true);
     /** What covers the desktop right now. */
-    const over = signal<'overview' | 'launcher' | null>(null);
-    const set = (id: AppId, change: WindowState) => windows.update((all) => ({ ...all, [id]: { ...all[id], ...change } }));
+    const over = signal<Over>(null);
+    const set = (id: AppId, change: WindowState) => places.update((all) => ({ ...all, [id]: { ...all[id], ...change } }));
     const instance = (id: AppId) => runtime.ids.peek().find((i) => i.startsWith(`${id}#`));
     const sort = (all: readonly AppId[]) => {
       const here = (id: AppId) => windows.peek()[id]?.space === space.peek();
       return [...all.filter((id) => !here(id)), ...all.filter(here)];
     };
     const go = (id: number) => { if (id !== space.peek()) { space.set(id); order.update(sort); } };
-    const show = (what: 'overview' | 'launcher' | null) => { over.set(what); if (what) widgets.edit(false); };
+    const show = (what: Over) => { over.set(what); if (what) widgets.edit(false); };
     const move = (id: AppId, to: number) => { set(id, { space: to }); order.update((all) => sort([...all.filter((a) => a !== id), id])); };
 
     return {
-      order: order.asReadonly(), windows: windows.asReadonly(), space: space.asReadonly(), home: home.asReadonly(), over: over.asReadonly(),
+      order: order.asReadonly(), windows, space: space.asReadonly(), home: home.asReadonly(), over: over.asReadonly(),
       injector(id: AppId) { const i = instance(id); return i ? runtime.injector(i) : undefined; },
       unsaved(id: AppId) { const i = instance(id); return i ? runtime.unsaved(i) : undefined; },
       /** Starts the app if needed, goes to the workspace it is on, and brings it to the front. */

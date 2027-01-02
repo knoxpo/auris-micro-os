@@ -1,6 +1,6 @@
 import { useDeltaValue } from '@joinbud/delta-react';
 import { InjectionProvider, useInject } from '@joinbud/react';
-import { type FocusEvent, useEffect, useRef, useState } from 'react';
+import { type FocusEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { type AppId, catalog } from '../apps/catalog.tsx';
 import { type Card, clamp, GAP, type Insets, type Mode, type Rect, type Size, slot, type Snap, spread } from '../core/wm.ts';
 import { Runtime } from '../platform/runtime.ts';
@@ -8,17 +8,19 @@ import { Settings } from '../platform/settings.ts';
 import { Spaces } from '../platform/spaces.ts';
 import { Widgets } from '../platform/widgets.ts';
 import type { DockEdge } from '../prism/tokens.ts';
+import { play } from '../prism/motion.ts';
 import { Wallpaper } from '../prism/Wallpaper.tsx';
 import { Desk } from './desk.ts';
 import { Dock } from './Dock.tsx';
-import { Home, HomeBar } from './Home.tsx';
+import { paintEdge } from './edge.ts';
+import { Home, HomeBar, NavButtons } from './Home.tsx';
 import { useAppMenu } from './app-menu.tsx';
 import { Launcher } from './Launcher.tsx';
 import { MenuBar } from './MenuBar.tsx';
 import { Overview, STRIP } from './Overview.tsx';
 import { Session } from './session.ts';
 import { Status } from './Status.tsx';
-import { Canvas, desktopGrid, phoneGrid, WidgetTray } from './Widgets.tsx';
+import { Canvas, desktopGrid, focusHome, phoneGrid, WidgetTray } from './Widgets.tsx';
 import { WindowFrame } from './WindowFrame.tsx';
 
 /** Space the dock takes from its edge, including its own margin. */
@@ -49,7 +51,7 @@ function opening(id: AppId, area: Rect): Rect {
 /** Where the dragged window will land. It glides from slot to slot. */
 const SnapPreview = ({ rect: { x, y, width, height } }: { rect: Rect }) => <div className="snap-preview" style={{ left: x, top: y, width, height }} />;
 
-export function Shell({ mode, size, safe, keyboard, scheme, touch, active }: { mode: Mode; size: Size; safe: Insets; keyboard: number; scheme: 'light' | 'dark'; touch: boolean; /** False while locked or asleep: everything stays as it is, out of reach. */ active: boolean }) {
+export function Shell({ mode, size, safe, keyboard, scheme, touch, framed, active }: { mode: Mode; size: Size; safe: Insets; keyboard: number; scheme: 'light' | 'dark'; touch: boolean; framed: boolean; /** False while locked or asleep: everything stays as it is, out of reach. */ active: boolean }) {
   const desk = useInject(Desk);
   const runtime = useInject(Runtime);
   const prefs = useDeltaValue(useInject(Settings).prefs);
@@ -146,7 +148,7 @@ export function Shell({ mode, size, safe, keyboard, scheme, touch, active }: { m
   useEffect(() => {
     const from = was.current;
     was.current = { phone, shown, overview };
-    if (overview || desk.over.peek() === 'launcher' || from.phone !== phone || (from.shown === shown && from.overview === overview)) return;
+    if (overview || desk.over.peek() === 'launcher' || desk.over.peek() === 'drawer' || from.phone !== phone || (from.shown === shown && from.overview === overview)) return;
     const app = shown && find('.window[data-focused]');
     if (app) { if (!app.contains(document.activeElement)) enter(app); return; }
     const to = find(from.overview ? "[data-tool='overview']" : `:is(.home, .dock) [data-app='${from.shown}']`) ?? find("[data-tool='launcher']");
@@ -156,13 +158,29 @@ export function Shell({ mode, size, safe, keyboard, scheme, touch, active }: { m
   useEffect(() => {
     if (!active || over || document.activeElement !== document.body) return;
     const app = shown && find('.window[data-focused]');
-    if (app) enter(app); else find("[data-tool='launcher']")?.focus({ preventScroll: true });
+    if (app) enter(app); else focusHome(find("[data-tool='launcher']"));
   }, [active, over]);
+
+  // An app that fills a phone also fills the strip around it that belongs to the real device.
+  const fills = active && phone && !atHome && !overview ? front : undefined;
+  useEffect(() => {
+    const body = fills && !framed && find('.window[data-focused] .window-body');
+    paintEdge('app', body ? getComputedStyle(body).backgroundColor : undefined);
+    return () => paintEdge('app', undefined);
+  }, [fills, scheme, size.width, framed]);
+
+  // The desktop comes to rest while the lock screen is lifted off it.
+  useLayoutEffect(() => {
+    const el = shell.current!;
+    if (!active) return;
+    play(el, [{ scale: 1.09 }, { scale: 1 }], 760);
+    el.querySelectorAll('.home-apps button, .widget, .dock').forEach((part, i) => play(part, [{ scale: .8, opacity: 0 }, { scale: 1, opacity: 1 }], Math.min(900, 520 + i * 45)));
+  }, [active]);
 
   return (
     <div className="shell" ref={shell} onFocusCapture={remember} inert={!active} data-overview={overview || undefined} data-large={large || undefined} data-editing={editing || undefined}>
       {prefs.wallpaper === 'dawn' && <Wallpaper scheme={scheme} />}
-      {area ? <Canvas area={full!} grid={grid} editing={editing} /> : <Home covered={!atHome || overview} editing={editing} />}
+      {area ? <Canvas area={full!} grid={grid} editing={editing} /> : <Home covered={!atHome || overview} under={over === 'launcher' || over === 'drawer'} editing={editing} drawer={prefs.apps === 'drawer'} />}
       <main className="workspace" inert={editing || overview}>
         {preview && area && <SnapPreview rect={slot(preview, area)} />}
         {ids.map((instance) => {
@@ -194,7 +212,7 @@ export function Shell({ mode, size, safe, keyboard, scheme, touch, active }: { m
       {phone ? (
         <>
           <Status phone home={atHome && !overview} scheme={scheme} />
-          {!atHome && !overview && <HomeBar app={() => shell.current!.querySelector('.window[data-focused][data-state=shown]')} />}
+          {prefs.navigation === 'buttons' ? <NavButtons atHome={atHome} /> : <HomeBar atHome={atHome} drawer={prefs.apps === 'drawer'} />}
         </>
       ) : (
         <>
@@ -203,7 +221,7 @@ export function Shell({ mode, size, safe, keyboard, scheme, touch, active }: { m
         </>
       )}
       {editing && <WidgetTray grid={grid} />}
-      {over === 'launcher' && <Launcher from={() => shell.current!.querySelector<HTMLElement>("[data-tool='launcher']")} />}
+      {(over === 'launcher' || over === 'drawer') && <Launcher key={over} drawer={over === 'drawer'} phone={phone} from={() => shell.current!.querySelector<HTMLElement>(`[data-tool='${over}']`)} />}
       {spaces.length > 1 && !phone && <p className="unseen" role="status">{spaces[index(space)]?.name}</p>}
     </div>
   );

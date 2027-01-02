@@ -76,8 +76,9 @@ export function WindowFrame(props: Props) {
         c.y = page.offsetTop + page.offsetHeight / 2 + (c.y - p.y) / k;
         // The point to shrink towards so that the centre of the app lands on the icon. .13 is the scale in prism.css.
         const from = (at: number, size: number) => `${(at - 0.13 * size / 2) / 0.87}px`;
-        el.style.transformOrigin = `${from(c.x, stage.width)} ${from(c.y, stage.height)}`;
-      }
+        // On another page than the one in view it is out of sight.
+        el.style.transformOrigin = c.x > 0 && c.x < stage.width ? `${from(c.x, stage.width)} ${from(c.y, stage.height)}` : '';
+      } else el.style.transformOrigin = ''; // it came from the drawer
       return;
     }
     el.style.transformOrigin = '';

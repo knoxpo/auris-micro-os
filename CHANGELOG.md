@@ -16,7 +16,7 @@ A version such as `0.1.0-preview.1` is a preview. It is for trying out, and come
 
 ### Documentation
 
-- The page of [Auris OS](https://auris.knoxpo.com/os) still says that it is coming soon, and now shows the vision for its desktop, as a simulation on a laptop, a tablet or a phone. It starts on the one you have, and you can change it. Look around in it, or watch a demonstration.
+- The page of [Auris OS](https://auris.knoxpo.com/os) still says that it is coming soon, and now shows the vision for its desktop, as a simulation on a laptop, a tablet or a phone. It starts on the one you have, and you can change it. Look around in it, or watch a demonstration. Its lock screen has the time, widgets and several people to choose from, and unlocks with a demo passcode or password. On a phone its home screen has pages that widgets can be dragged between, and its settings offer an app drawer, and three buttons in place of gestures. Installed as an app on a phone, it fills the whole screen.
 - The site has a [roadmap](https://auris.knoxpo.com/roadmap): what is done, what is being built and what comes next, as a circuit that Auris travels along.
 - The site has a page [about](https://auris.knoxpo.com/about) Auris: the vision, what the name means, how the plan follows from it, and how to take part.
 - You can sponsor Auris through [GitHub Sponsors](https://github.com/sponsors/knoxpo), each month or once.

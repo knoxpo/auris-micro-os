@@ -38,7 +38,7 @@ const connection = (change: () => void) => {
   return () => { removeEventListener('online', change); removeEventListener('offline', change); };
 };
 /** On only when the simulated switch is on and the browser really has a connection. */
-function useWifi() {
+export function useWifi() {
   const real = useSyncExternalStore(connection, () => navigator.onLine);
   return useDeltaValue(useInject(Settings).prefs).wifi && real;
 }

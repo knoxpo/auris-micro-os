@@ -93,6 +93,6 @@ export function useLens(ref: RefObject<HTMLElement | null>, lens: { bevel: numbe
     fit();
     el.style.setProperty('--lens', `url(#${id})`);
     // A copy playing an exit may still be using the filter.
-    return () => { clearTimeout(later); sizes.disconnect(); setTimeout(() => filter.remove(), 400); };
+    return () => { clearTimeout(later); sizes.disconnect(); setTimeout(() => filter.remove(), 800); };
   }, [bevel, strength]);
 }

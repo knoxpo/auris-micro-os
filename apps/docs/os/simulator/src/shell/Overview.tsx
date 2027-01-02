@@ -95,7 +95,7 @@ export function Overview({ cards, phone, size, rect, dawn, scheme }: {
   const front = order.at(-1);
 
   useEffect(() => {
-    const first = box.current!.querySelector<HTMLElement>(`[data-app='${front}'] .card-open`) ?? box.current!.querySelector<HTMLElement>('.space-open, .overview-done');
+    const first = box.current!.querySelector<HTMLElement>(`[data-app='${front}'] .card-open`) ?? box.current!.querySelector<HTMLElement>('.space-open') ?? box.current;
     first?.focus({ preventScroll: true });
     const onKey = (e: globalThis.KeyboardEvent) => { if (e.key === 'Escape' && !(e.target as Element).matches('input') && !document.querySelector('.menu:not([data-ghost]), .dialog, .panel:not([data-ghost])')) desk.show(null); };
     // In the capture phase, while an open menu is still there.
@@ -103,7 +103,7 @@ export function Overview({ cards, phone, size, rect, dawn, scheme }: {
     return () => document.removeEventListener('keydown', onKey, true);
   }, []);
   // The closed one took the focus with it.
-  useEffect(() => { if (document.activeElement === document.body) box.current!.querySelector<HTMLElement>('.card-open, .overview-done, .space-open')?.focus({ preventScroll: true }); }, [cards.size, all.length]);
+  useEffect(() => { if (document.activeElement === document.body) (box.current!.querySelector<HTMLElement>('.card-open, .space-open') ?? box.current!).focus({ preventScroll: true }); }, [cards.size, all.length]);
   // Only the strip scrolls. `scrollIntoView` would also scroll a page that shows this in a frame.
   useEffect(() => {
     const tile = box.current!.querySelector('.space-open[aria-current]')?.closest<HTMLElement>('.space');
@@ -145,7 +145,7 @@ export function Overview({ cards, phone, size, rect, dawn, scheme }: {
   };
 
   return (
-    <section ref={box} className="overview" aria-label={phone ? 'Recent apps' : 'Overview'} data-phone={phone || undefined} onClick={(e) => { if (e.target === e.currentTarget) desk.show(null); }}>
+    <section ref={box} tabIndex={-1} className="overview" aria-label={phone ? 'Recent apps' : 'Overview'} data-phone={phone || undefined} onClick={(e) => { if (e.target === e.currentTarget) desk.show(null); }}>
       {phone ? <h2>Recent apps</h2> : (
         <ul className="spaces" aria-label="Workspaces" onWheel={(e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY; }}>
           {all.map((space) => <Tile key={space.id} space={space} here={space.id === here} size={size} apps={on(space.id).filter((id) => !windows[id]?.minimised)} rect={rect} dawn={dawn} scheme={scheme} onRemove={() => remove(space)} />)}
@@ -169,7 +169,6 @@ export function Overview({ cards, phone, size, rect, dawn, scheme }: {
         );
       })}
       {!cards.size && <p className="overview-none">{phone ? 'No apps are open' : 'No apps are open here'}</p>}
-      {phone && <button type="button" className="home-edit overview-done" onClick={desk.goHome}>Home</button>}
       {removing && (
         <Dialog
           title={`Remove ${removing.name}?`} description={`${new Intl.ListFormat('en').format(on(removing.id).map((id) => catalog[id].name))} ${on(removing.id).length === 1 ? 'is' : 'are'} open there.`} onDismiss={() => setRemoving(null)}
