@@ -63,6 +63,15 @@ pub fn over_cable(cx: ThreadCx, access: &Access, commands: &'static Commands) ->
     }
 }
 
+/// Lets the commands for the tree of names ask the chip. In a release without a shell, nobody asks.
+#[doc(hidden)]
+pub fn with_facts(cx: &ThreadCx, work: &mut dyn FnMut(&mut dyn auris_shell::tree::Facts)) {
+    #[cfg(feature = "shell-off")]
+    let _ = (cx, work);
+    #[cfg(not(feature = "shell-off"))]
+    answers::with_facts(cx, work);
+}
+
 /// Writes what the power service knows about the battery.
 type ShowBattery = fn(&ThreadCx, &mut dyn fmt::Write) -> fmt::Result;
 static BATTERY: AtomicPtr<()> = AtomicPtr::new(null_mut());

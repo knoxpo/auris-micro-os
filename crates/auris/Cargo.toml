@@ -20,7 +20,7 @@ panic-handler = ["auris-start-esp32?/panic-handler"]
 update = ["auris-start-esp32?/update"]
 # The module `shell`, which answers commands over the serial line. It is open to whoever has the cable, unless
 # this is a release.
-shell = ["dep:auris-shell", "auris-start-esp32?/shell"]
+shell = ["dep:auris-names", "dep:auris-shell", "auris-start-esp32?/shell"]
 # The command `threads`, and with it `auris inspect tasks`, also shows the processor time of each thread.
 task-times = ["shell", "auris-start-esp32?/task-times"]
 # What a release makes of `shell`. `auris` chooses these from `auris.toml`, so a project does not name them.
@@ -101,6 +101,7 @@ auris-gpio-led.workspace = true
 auris-kernel.workspace = true
 auris-log = { workspace = true, optional = true }
 auris-macros.workspace = true
+auris-names = { workspace = true, optional = true }
 auris-one-wire.workspace = true
 auris-power.workspace = true
 auris-shell = { workspace = true, optional = true }

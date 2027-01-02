@@ -77,6 +77,16 @@ pub enum Activity {
     Waiting,
 }
 
+impl Activity {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Running => "running",
+            Self::Ready => "ready",
+            Self::Waiting => "waiting",
+        }
+    }
+}
+
 pub struct BuiltIn {
     pub name: &'static str,
     /// As the help shows them.
@@ -277,11 +287,7 @@ fn threads(call: &mut Call, _: Numbers) -> Done {
         " #  NAME              PRIORITY  STATE    MOST STACK USED"
     );
     call.device.threads(&mut |number, thread| {
-        let activity = match thread.activity {
-            Activity::Running => "running",
-            Activity::Ready => "ready",
-            Activity::Waiting => "waiting",
-        };
+        let activity = thread.activity.name();
         let _ = writeln!(
             out,
             "{number:>2}  {:<16}  {:>8}  {activity:<7}  {} of {}",
@@ -303,11 +309,7 @@ fn threads(call: &mut Call, _: Numbers) -> Done {
         " #  NAME              PRIORITY  STATE    PROCESSOR TIME  MOST STACK USED"
     );
     call.device.threads(&mut |number, thread| {
-        let activity = match thread.activity {
-            Activity::Running => "running",
-            Activity::Ready => "ready",
-            Activity::Waiting => "waiting",
-        };
+        let activity = thread.activity.name();
         let _ = writeln!(
             out,
             "{number:>2}  {:<16}  {:>8}  {activity:<7}  {:>8}.{:03} s      {} of {}",
@@ -330,7 +332,7 @@ fn threads(call: &mut Call, _: Numbers) -> Done {
 }
 
 /// With a comma for the thousands.
-struct Bytes(usize);
+pub(crate) struct Bytes(pub(crate) usize);
 
 impl fmt::Display for Bytes {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {

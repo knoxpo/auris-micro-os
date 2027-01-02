@@ -5,6 +5,8 @@ code:
   - crates/shell/src/shell.rs
   - crates/shell/src/commands.rs
   - crates/shell/src/program.rs
+  - crates/shell/src/tree.rs
+  - crates/auris/src/tree.rs
   - crates/shell/src/signed.rs
   - tools/board/src/shell.rs
   - tools/cli/src/release_shell.rs
@@ -129,6 +131,41 @@ battery                 35  -           -
 - With several apps, list it in one of them: `shell::app!("lights", [board::pins, level])`.
 
 In a signed release it is there like any command of your own, also with `commands = ["look"]`.
+
+## The tree of names
+
+One tree of names shows what the device is and does, as `/proc` and `/sys` do in Linux. The program makes it with one line, and lists the commands that it wants:
+
+```rust
+auris::tree!();
+
+shell::over_cable(cx, &ACCESS, shell::commands![tree::ls, tree::cat, tree::stat])
+```
+
+```
+lamp> ls /
+  folder boot
+  folder proc
+  folder sys
+lamp> cat /sys/uptime
+1 h 2 min 3 s
+lamp> cat /proc/2/stack
+984 of 4,096
+lamp> stat /boot/slot
+value
+```
+
+| Name | Shows |
+|---|---|
+| `/boot/layout`, `/boot/slot`, `/boot/state` | The flash layout, the slot that the program was started from, and whether this version is confirmed or on trial |
+| `/proc/<number>/name`, `priority`, `stack`, `state` | One thread, with its number in `threads` |
+| `/sys/reset`, `/sys/uptime`, `/sys/version` | Why the chip started, how long ago, and the version |
+| `/mnt/<volume>/...` | The files of a volume, for a program with [files](storage.md#the-tree-of-names) |
+
+- **It is only for looking.** Nothing is changed through it, and a program reads these values with its own calls.
+- **Nothing secret has a name there:** no keys, no settings, no raw memory and no raw flash.
+- **A value that the device does not know** is `not known`. The emulator does not know why it started.
+- A program that lists none of the three commands holds nothing of it. In a signed release they are there like any command of your own.
 
 ## Several apps in one program
 

@@ -446,6 +446,25 @@ macro_rules! __storage_commands {
             #[allow(dead_code)]
             static __LIST: $crate::storage::__commands::List = &[$(($name, &$volume)),*];
 
+            /// What `auris::tree!` shows in `/mnt`, and its three commands for files.
+            #[doc(hidden)]
+            #[allow(dead_code)]
+            pub mod __tree {
+                pub const MNT: &[$crate::tree::__Entry<$crate::tree::__Key>] = &[$(
+                    $crate::tree::__Entry::new($name, $crate::tree::__Node::Outside($crate::tree::__Key::Files))
+                ),*];
+                // Not a closure: the linker would take it for a part of the kernel, which is in instruction memory,
+                // because its name has the types of its arguments.
+                pub fn files(
+                    how: $crate::tree::__Look,
+                    cx: &$crate::ThreadCx,
+                    out: &mut $crate::shell::Out,
+                    path: &str,
+                ) -> $crate::shell::Result {
+                    $crate::storage::__commands::look(how, cx, out, super::__LIST, path)
+                }
+            }
+
             /// Lists a folder, such as data or data/docs
             #[allow(dead_code)]
             #[$crate::command]
@@ -530,17 +549,20 @@ pub mod __commands {
     use crate::{
         ThreadCx,
         shell::{Error as Failed, Out, Result},
+        tree::__Look as Look,
     };
 
     pub type List = &'static [(&'static str, &'static Volume)];
 
-    /// The volume in front of the first `/`, and the path in it.
+    /// The volume in front of the first `/`, and the path in it. Also with the name of the volume in the tree, as
+    /// `/mnt/data/a.txt`.
     fn find<'p>(
         cx: &ThreadCx,
         out: &mut Out,
         list: List,
         path: &'p str,
     ) -> core::result::Result<(Files, &'p str), Failed> {
+        let path = path.strip_prefix("/mnt/").unwrap_or(path);
         let (name, path) = path.split_once('/').unwrap_or((path, ""));
         let (_, volume) = (list.iter().find(|(n, _)| *n == name)).ok_or(
             "a path begins with a volume, such as data/a.txt. The command space lists them",
@@ -615,6 +637,28 @@ pub mod __commands {
         }
         if last != b'\n' {
             out.write_str("\n")?;
+        }
+        Ok(())
+    }
+
+    pub fn look(how: Look, cx: &ThreadCx, out: &mut Out, list: List, path: &str) -> Result {
+        match how {
+            Look::Ls => ls(cx, out, list, path),
+            Look::Cat => cat(cx, out, list, path),
+            Look::Stat => stat(cx, out, list, path),
+        }
+    }
+
+    /// Says if it is a file or a folder, and how large it is.
+    fn stat(cx: &ThreadCx, out: &mut Out, list: List, path: &str) -> Result {
+        let (files, path) = find(cx, out, list, path)?;
+        match files.list(cx, path) {
+            Ok(_) => out.write_str("folder\n")?,
+            Err(Error::WrongKind) => {
+                let size = files.size(cx, path).map_err(|e| failed(out, e))?;
+                writeln!(out, "file, {size} bytes")?;
+            }
+            Err(e) => return Err(failed(out, e)),
         }
         Ok(())
     }

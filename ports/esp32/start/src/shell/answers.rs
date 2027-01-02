@@ -2,11 +2,12 @@
 
 use core::cell::Cell;
 
-use auris_boot::{Flash, IMAGE_RECORD_LEN, ImageRecord};
+use auris_boot::{Flash, IMAGE_RECORD_LEN, ImageRecord, Slot};
 use auris_chip_esp32::{
-    LAYOUT,
+    FLASH, LAYOUT,
     console::Console,
     flash::{RomFlash, running_slot},
+    reset::{self, Reset},
     watchdog,
 };
 use auris_crash::Record;
@@ -15,6 +16,7 @@ use auris_kernel_esp32::{crash, flash::WindowedFlash};
 use auris_link::Input;
 use auris_shell::{
     Activity, Commands, Device, NotChanged, PUBLIC_KEY_LEN, State, Thread, latest_before,
+    tree::Facts,
 };
 
 use super::Access;
@@ -277,6 +279,13 @@ fn send(cx: &ThreadCx, stopped: &Cell<bool>, bytes: &[u8]) {
     while !Console::send_together(bytes) {}
 }
 
+pub fn with_facts(cx: &ThreadCx, work: &mut dyn FnMut(&mut dyn Facts)) {
+    work(&mut Chip {
+        cx,
+        stopped: &Cell::new(false),
+    });
+}
+
 struct Chip<'a> {
     cx: &'a ThreadCx,
     /// Set right before the restart.
@@ -373,6 +382,30 @@ impl Device for Chip<'_> {
                     ran: auris_kernel::processor_time(number),
                 },
             );
+        }
+    }
+}
+
+impl Facts for Chip<'_> {
+    fn layout(&mut self) -> &'static str {
+        FLASH.name
+    }
+
+    fn slot(&mut self) -> Option<char> {
+        running_slot().map(|slot| match slot {
+            Slot::A => 'a',
+            Slot::B => 'b',
+        })
+    }
+
+    fn reset(&mut self) -> &'static str {
+        match reset::reason() {
+            Reset::PowerOn => "power or reset pin",
+            Reset::Software => "restart",
+            Reset::DeepSleep => "deep sleep",
+            Reset::TimerWatchdog | Reset::RtcWatchdog => "watchdog",
+            Reset::BrownOut => "low voltage",
+            Reset::Sdio | Reset::Unknown(_) => "not known",
         }
     }
 }

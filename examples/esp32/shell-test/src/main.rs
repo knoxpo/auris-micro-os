@@ -21,14 +21,32 @@ mod with_shell {
     #[cfg(not(feature = "key"))]
     const ACCESS: Access = Access::new("shell-test", &[]);
 
-    #[cfg(not(any(feature = "commands", feature = "settings", feature = "files")))]
+    #[cfg(not(any(
+        feature = "commands",
+        feature = "settings",
+        feature = "files",
+        feature = "tree"
+    )))]
     const COMMANDS: &Commands = shell::commands![];
     #[cfg(feature = "settings")]
     const COMMANDS: &Commands = {
         use super::settings::{get, set, settings, unset};
         shell::commands![settings, get, set, unset]
     };
-    #[cfg(feature = "files")]
+    #[cfg(all(feature = "tree", not(feature = "files")))]
+    const COMMANDS: &Commands = {
+        use super::tree::{cat, ls, stat};
+        shell::commands![ls, cat, stat]
+    };
+    #[cfg(all(feature = "tree", feature = "files"))]
+    const COMMANDS: &Commands = {
+        use super::{
+            storage::{cp, mkdir, mv, rm, space, write},
+            tree::{cat, ls, stat},
+        };
+        shell::commands![ls, cat, stat, write, cp, mv, rm, mkdir, space]
+    };
+    #[cfg(all(feature = "files", not(feature = "tree")))]
     const COMMANDS: &Commands = {
         use super::storage::{cat, cp, ls, mkdir, mv, rm, space, write};
         shell::commands![ls, cat, write, cp, mv, rm, mkdir, space]
@@ -90,6 +108,10 @@ mod settings {
 
 #[cfg(feature = "files")]
 auris::storage!();
+#[cfg(all(feature = "tree", feature = "files"))]
+auris::tree!(storage);
+#[cfg(all(feature = "tree", not(feature = "files")))]
+auris::tree!();
 
 /// What the commands for files find.
 #[cfg(feature = "files")]

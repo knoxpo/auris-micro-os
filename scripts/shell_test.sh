@@ -20,6 +20,8 @@
 #   shell_test.sh emulator files, shell_test.sh board files
 #                               only the part about files. On the board, it writes to the first 64 KiB of the
 #                               volumes, where the files of other tests are lost
+#   shell_test.sh emulator tree, shell_test.sh board tree
+#                               only the part about the tree of names. It uses the volumes as the part about files
 #   shell_test.sh size          only builds, and compares with the same program without a shell
 # AURIS_PROFILE chooses the profile, as in run.sh.
 # On the board, it writes the bootloader, the program and an empty slot choice, as run.sh does, once for each
@@ -27,8 +29,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/env.sh
-[[ "$*" =~ ^(emulator|board|size|(emulator|board) (time|tasks|power|settings|files))$ ]] ||
-  { echo "usage: shell_test.sh size, or shell_test.sh emulator|board [time|tasks|power|settings|files]" >&2; exit 2; }
+[[ "$*" =~ ^(emulator|board|size|(emulator|board) (time|tasks|power|settings|files|tree))$ ]] ||
+  { echo "usage: shell_test.sh size, or shell_test.sh emulator|board [time|tasks|power|settings|files|tree]" >&2; exit 2; }
 choose_layout
 if [ "$1" = board ]; then
   find_port
@@ -66,6 +68,14 @@ make clock-off --features auris/shell-off,auris/clock
 make times --features auris/task-times
 make settings --features example-esp32-shell-test/settings
 make files --features example-esp32-shell-test/files
+make tree-alone --features example-esp32-shell-test/tree
+make tree --features example-esp32-shell-test/files,example-esp32-shell-test/tree
+make tree-signed --features "$key,example-esp32-shell-test/tree,auris/shell-signed"
+make tree-off --features example-esp32-shell-test/tree,auris/shell-off
+if LC_ALL=C grep -qaF "Says what has this name" "$work/tree-off/app.bin"; then
+  echo "FAILED: a release without a shell has the commands for the tree" >&2
+  exit 1
+fi
 # Only Micro has room for volumes in flash.
 volumes=scratch
 [ "$(of_layout size)" = "$(of_layout visible)" ] || volumes="data scratch"
@@ -102,7 +112,7 @@ else
   echo "pass  auris ota sign refuses an open shell and one without a key, and takes a signed one and none"
 fi
 # What a program takes: the file in flash, and the parts of memory.
-for name in without with signed control off clock; do
+for name in without with signed control off clock tree-alone files tree; do
   "$size" -A "$work/$name.elf" | awk -v name="$name" -v file="$(wc -c <"$work/$name/app.bin")" '
     $1 ~ /^\.iram/ || $1 == ".vectors" { code += $2 }
     $1 == ".data" || $1 == ".bss" { data += $2 }
@@ -115,7 +125,15 @@ awk '{ flash[NR] = $2; code[NR] = $6; data[NR] = $10 } END {
     flash[3] - flash[2], code[3] - code[2], data[3] - data[2]
   printf "a release without a shell: %d bytes of flash more than the program that never had one\n", flash[5] - flash[1]
   printf "the clock beside a signed shell: %d bytes of flash more, %d of instruction memory, %d of data memory\n",
-    flash[6] - flash[3], code[6] - code[3], data[6] - data[3] }' "$work/size.txt"
+    flash[6] - flash[3], code[6] - code[3], data[6] - data[3]
+  printf "the tree of names: %d bytes of flash, %d of instruction memory, %d of data memory\n",
+    flash[7] - flash[2], code[7] - code[2], data[7] - data[2]
+  printf "the tree with volumes: %d bytes of flash more than the commands for files, %d of instruction memory, %d of data memory\n",
+    flash[9] - flash[8], code[9] - code[8], data[9] - data[8]
+  if (flash[7] - flash[2] > 4096 || flash[9] - flash[8] > 4096 || data[7] > data[2] || data[9] > data[8]) {
+    print "FAILED: the tree of names takes more than 4 KiB of flash, or data memory"
+    exit 1
+  } }' "$work/size.txt"
 # With what is not part of the size: a crash, commands, two apps, and voltages.
 programs() {
   make test --features example-esp32-shell-test/crash-once,example-esp32-shell-test/commands

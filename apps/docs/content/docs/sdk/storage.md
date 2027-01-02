@@ -133,6 +133,22 @@ two words
 - A line has at most 120 characters. For larger files, write a command of your own.
 - In a signed release they are there like any command of your own, also with `commands = ["look"]`.
 
+### The tree of names
+
+With the [tree of names](shell.md#the-tree-of-names), the volumes are in `/mnt`. Give it the module `storage`, and take its `ls` and `cat` in place of those above:
+
+```rust
+auris::storage!();
+auris::tree!(storage);
+
+use storage::{cp, mkdir, mv, rm, space, write};
+use tree::{cat, ls, stat};
+
+shell::commands![ls, cat, stat, write, cp, mv, rm, mkdir, space]
+```
+
+`/mnt/data/note.txt` and `data/note.txt` are the same file, in every command. `stat` says whether it is a file or a folder, and how large it is.
+
 ## A volume that cannot be mounted
 
 Flash that was never written counts as new, and mounting makes an empty volume. Auris never erases anything else by itself. If something else is there, `mount!` gives `Unknown`, and if the volume is broken, `Damaged`. To erase it and begin again:

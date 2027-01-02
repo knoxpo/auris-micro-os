@@ -452,7 +452,8 @@ too. Agreed on 2 January 2027, in the [proposal](../proposals/resources-and-syst
 pins of M5, so they reach `main` after those.
 
 - [x] **AR-14** The tree of names, as a package that only reads: `crates/names`, with tests on the computer. No program uses it yet, and `hello` is the same to the byte
-- [ ] **AR-15** The system, the threads and the files in the tree, with commands in the shell
+- [ ] **AR-15** The system, the threads and the files in the tree, with commands in the shell. *Partly done.*
+  Works in the emulator, in Micro, Nano and the smaller Lite: `ls`, `cat` and `stat`, also in a signed release. Each value is compared with the command that shows it too. On the computer, a test compares the tree with the [page of names](names.md). It takes 4,080 bytes of flash and no memory of its own, and the limit with AR-16 is 4 KiB. To test again: `scripts/shell_test.sh emulator tree`. Missing: the ESP32.
 - [ ] **AR-16** The devices of the board file in the tree
 - [ ] **AR-17** Move through the tree in `auris shell`, with `cd` and `pwd`
 - [ ] **AR-01** Measure and decide: a separate program runs on the ESP32, from flash and from RAM

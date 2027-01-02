@@ -219,6 +219,8 @@ pub mod settings;
 pub mod shell;
 #[cfg(feature = "storage")]
 pub mod storage;
+#[cfg(feature = "shell")]
+pub mod tree;
 #[cfg(all(feature = "esp32", target_arch = "xtensa"))]
 pub mod wiring;
 

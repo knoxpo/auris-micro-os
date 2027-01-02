@@ -16,6 +16,7 @@ times = []
 auris-boot.workspace = true
 auris-crash.workspace = true
 auris-link.workspace = true
+auris-names.workspace = true
 
 [dev-dependencies]
 auris-ota.workspace = true

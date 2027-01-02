@@ -34,6 +34,7 @@ auris-kernel = { path = "crates/kernel", version = "=0.1.0-preview.2" }
 auris-link = { path = "crates/link", version = "=0.1.0-preview.2" }
 auris-log = { path = "crates/log", version = "=0.1.0-preview.2" }
 auris-macros = { path = "crates/macros", version = "=0.1.0-preview.2" }
+auris-names = { path = "crates/names", version = "=0.1.0-preview.2" }
 auris-one-wire = { path = "crates/one-wire", version = "=0.1.0-preview.2" }
 auris-ota = { path = "crates/ota", version = "=0.1.0-preview.2" }
 auris-ota-link = { path = "crates/ota-link", version = "=0.1.0-preview.2" }

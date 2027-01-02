@@ -1,7 +1,7 @@
 ---
 description: The shell on a running device with every call, and the macros for commands and apps.
 branch: main
-code: [crates/auris/src/shell.rs, crates/shell/src/program.rs, crates/shell/src/out.rs, crates/shell/src/access.rs, ports/esp32/start/src/shell.rs]
+code: [crates/auris/src/shell.rs, crates/shell/src/program.rs, crates/shell/src/out.rs, crates/shell/src/access.rs, ports/esp32/start/src/shell.rs, crates/auris/src/tree.rs]
 ---
 
 # Shell reference
@@ -37,3 +37,13 @@ The rest exists only in a program for the ESP32.
 ::api ports/esp32/start/src/shell.rs over_cable
 
 ::api ports/esp32/start/src/shell.rs STACK
+
+## `auris::tree`
+
+`auris::tree!()` makes the module `tree` of the program, with three commands for the [tree of names](../shell.md#the-tree-of-names). With files, it is `auris::tree!(storage)`. Use it once, at the top of the program, with the feature `shell`.
+
+| Command | What it does |
+|---|---|
+| `tree::ls` | Lists a folder |
+| `tree::cat` | Shows a value or a file |
+| `tree::stat` | Says whether it is a folder, a value or a file |

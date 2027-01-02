@@ -20,6 +20,7 @@ mod serial_lines;
 
 auris::board!();
 auris::storage!();
+auris::tree!(storage);
 
 use board::Board;
 
@@ -44,6 +45,7 @@ fn pages(cx: ThreadCx) -> ! {
     println!("{:?}", files::again(&cx).map(|_| ()));
     println!("{:?}", files::without_files(&cx, [1; 4], [0; 4]));
     println!("{}", size_of_val(files::COMMANDS));
+    println!("{}", size_of_val(files::WITH_TREE));
     device_classes::sensors(&cx, &mut board);
     auris::run_tasks(&cx, |spawner| {
         spawner.spawn(device_classes::blink(board.lamp).unwrap())

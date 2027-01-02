@@ -5,7 +5,10 @@ use auris::{
     shell::{self, Commands},
 };
 
-use crate::storage::{self, Error, Files};
+use crate::{
+    storage::{self, Error, Files},
+    tree,
+};
 
 pub fn again(cx: &ThreadCx) -> Result<Files, Error> {
     let data = storage::volume!("data").format(cx)?;
@@ -24,4 +27,11 @@ pub const COMMANDS: &Commands = {
     use storage::{cat, cp, ls, mkdir, mv, rm, space, write};
 
     shell::commands![ls, cat, write, cp, mv, rm, mkdir, space]
+};
+
+pub const WITH_TREE: &Commands = {
+    use storage::{cp, mkdir, mv, rm, space, write};
+    use tree::{cat, ls, stat};
+
+    shell::commands![ls, cat, stat, write, cp, mv, rm, mkdir, space]
 };

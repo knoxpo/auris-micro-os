@@ -813,7 +813,7 @@ def start_with(image):
     size = int(rest[1])
     # Its volume in flash is behind the system.
     with open(f"{work}/volumes") as f:
-        if image == f"{work}/files/all.img" and "data" in f.read():
+        if image in (f"{work}/files/all.img", f"{work}/tree/all.img") and "data" in f.read():
             size += 64 << 10
     return Emulator(rest[0], image, size)
 
@@ -1211,6 +1211,97 @@ def files():
     check("nothing crashed", b"panic in thread" not in everything and b"exception: " not in everything, everything[-2000:])
 
 
+def value(path):
+    """What `cat` shows, without the end of the line."""
+    return ends("", f"cat {path}", 0, "\n")[:-1]
+
+
+def tree():
+    """The tree of names, with the files of the volumes in it. Each value has to be that of another command."""
+    global everything
+    everything = b""
+    device.open(reset=True)
+    start = listen(120, lambda data: b"the volumes are ready" in data)
+    check("tree: the program has mounted its volumes", b"the volumes are ready" in start, start)
+    before = system_flash()
+    check("the root", listed("/") == {"boot": "folder", "mnt": "folder", "proc": "folder", "sys": "folder"})
+    check("/sys", listed("/sys") == {"reset": "value", "uptime": "value", "version": "value"})
+    check("/boot", listed("/boot") == {"layout": "value", "slot": "value", "state": "value"})
+    out = ends("", "version", 0, "shell-test ")
+    version, state = value("/sys/version"), value("/boot/state")
+    check("version and state are those of version", out == f"shell-test {version}, {state}\n", (out, version, state))
+    check("the layout is the one that was built", value("/boot/layout") == os.path.basename(work))
+    check("the slot", value("/boot/slot") == "a")
+    value_of = lambda text: sum(int(n) * {"d": 86400, "h": 3600, "min": 60, "s": 1}[unit] for n, unit in re.findall(r"(\d+) (\w+)", text))
+    first = value_of(ends("", "uptime", 0, " s\n"))
+    now = value_of(value("/sys/uptime"))
+    last = value_of(ends("", "uptime", 0, " s\n"))
+    check("the uptime is between two of uptime", first <= now <= last, (first, now, last))
+    rows = threads(ends("", "threads", 0, "console"))
+    check("/proc has each thread", listed("/proc") == {row[1]: "folder" for row in rows.values()}, rows)
+    for name, row in rows.items():
+        folder = f"/proc/{row[1]}"
+        check(f"{folder} has the name, the priority and the stack of threads",
+              value(f"{folder}/name") == name and value(f"{folder}/priority") == row[3]
+              and value(f"{folder}/stack").endswith(f" of {row[6]}"), row)
+        check(f"{folder}/state", value(f"{folder}/state") in ("running", "ready", "waiting"))
+    check("the thread of the shell runs while it answers", value(f"/proc/{rows['console'][1]}/state") == "running")
+    ends("", "stat /sys/uptime", 0, "value\n")
+    ends("", "stat /proc", 0, "folder\n")
+    # Both names of a file.
+    check("/mnt has all volumes", {"data", "scratch", "spare"} >= set(listed("/mnt")) >= {"scratch"})
+    without_files("scratch")
+    ends("", 'write /mnt/scratch/a.txt "two words"', 0, "")
+    for path in ("scratch/a.txt", "/mnt/scratch/a.txt"):
+        out = ends("", f"cat {path}", 0, "two words\n")
+        check("and nothing else", out == "two words\n", out)
+        ends("", f"stat {path}", 0, "file, 9 bytes\n")
+    check("one folder by both names", listed("scratch") == listed("/mnt/scratch") and "a.txt" in listed("scratch"))
+    ends("", "stat /mnt/scratch", 0, "folder\n")
+    ends("", "cp /mnt/scratch/a.txt scratch/b.txt", 0, "")
+    ends("", "rm /mnt/scratch/b.txt", 0, "")
+    ends("", "rm scratch/a.txt", 0, "")
+    ends("", "cat /mnt/scratch/a.txt", 1, "there is no such file or folder")
+    ends("", "ls /mnt/spare", 1, "the program has not mounted this volume")
+    # Nothing that nobody should see has a name, and nothing is changed.
+    for path in ("/keys", "/settings", "/settings/65281", "/boot/0x20000", "/sys/key", "/dev/mem", "/proc/31", "/proc/00", "/mnt/other",
+                 "/mnt/other/x", "/SYS"):
+        ends("", f"cat {path}", 1, "nothing has this name")
+    for path in ("/sys/", "//sys", "/sys/../boot/slot", "/mnt/scratch/../x"):
+        ends("", f"cat {path}", 1, "a path is like /")
+    for line in ("write /sys/uptime 1", "write /boot/slot b", "rm /proc/0", "cp scratch/big /sys/version", "mkdir /x", "write /mnt 1"):
+        ends("", line, 1, "a path begins with a volume")
+    ends("", "cat /sys", 1, "this is a folder")
+    ends("", "ls /sys/uptime", 1, "this is no folder")
+    for line in ("ls", "cat", "stat", "ls / /sys"):
+        ends("", line, 2, "does not take these arguments")
+    used_stack("tree", ends("", "threads", 0, "console"), "console")
+    check("nothing else in flash has changed", system_flash() == before)
+    ends("", "restart", 0, "the outputs are off, and the device restarts")
+    check("the device starts again", starts_again())
+    # The emulator does not say why it started.
+    if not isinstance(device, Emulator):
+        check("the reason of the start", value("/sys/reset") in ("watchdog", "restart"), value("/sys/reset"))
+    check("nothing crashed", b"panic in thread" not in everything and b"exception: " not in everything, everything[-2000:])
+
+
+def tree_signed():
+    """The same in a release: only the owner of the key can look."""
+    global everything
+    everything = b""
+    device.open(reset=True)
+    start = listen(120, lambda data: ms(data) > 0)
+    check("tree, release: the program runs", ms(start) > 0, start)
+    if isinstance(device, Emulator):
+        pretends(1)
+    nothing = ask(RUN, 90, SESSION + b"cat /sys/version")
+    check("without a signature, cat does not run", not [m for m in nothing if m[0] == OUTPUT], nothing)
+    ends("the owner sees it", "cat /sys/version", 0, "0.0.1\n")
+    ends("", "ls /", 0, "folder proc\n")
+    ends("without volumes there are no files", "cat scratch/big", 1, "a path is like /")
+    used_stack("tree, release", ends("", "threads", 0, "console"), "console")
+
+
 def system_flash():
     """All of flash but the volumes. Only the emulator shows it."""
     if isinstance(device, Emulator):
@@ -1226,9 +1317,10 @@ POWER_TESTS = [("power", battery)]
 SETTINGS_TESTS = [("settings", lambda: settings(False)), ("settings-updates", lambda: settings(True))]
 SETTINGS_TESTS = [test for test in SETTINGS_TESTS if os.path.exists(f"{work}/{test[0]}")]
 FILES_TESTS = [("files", files)]
+TREE_TESTS = [("tree", tree), ("tree-signed", tree_signed)]
 TASK_TESTS = [("times", processor_times), ("times-signed", processor_times_signed)]
-for image, test in {"all": TESTS + TIME_TESTS + TASK_TESTS + POWER_TESTS + SETTINGS_TESTS + FILES_TESTS, "time": TIME_TESTS, "tasks": TASK_TESTS,
-                    "power": POWER_TESTS, "settings": SETTINGS_TESTS, "files": FILES_TESTS}[which]:
+for image, test in {"all": TESTS + TIME_TESTS + TASK_TESTS + POWER_TESTS + SETTINGS_TESTS + FILES_TESTS + TREE_TESTS, "time": TIME_TESTS, "tasks": TASK_TESTS,
+                    "power": POWER_TESTS, "settings": SETTINGS_TESTS, "files": FILES_TESTS, "tree": TREE_TESTS}[which]:
     device = start_with(f"{work}/{image}/all.img")
     try:
         test()

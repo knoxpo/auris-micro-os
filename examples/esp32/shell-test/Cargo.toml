@@ -18,6 +18,8 @@ commands = ["shell"]
 settings = ["shell", "auris/settings"]
 # Volumes, and the commands for files.
 files = ["shell", "auris/storage"]
+# The tree of names. With `files`, the volumes are in it.
+tree = ["shell"]
 # The shell beside updates, in one thread. Both use the settings in flash.
 updates = ["shell", "auris/update"]
 # The key in AURIS_SHELL_KEY may sign in. For a build with `auris/shell-signed`, as `auris build --release` makes.

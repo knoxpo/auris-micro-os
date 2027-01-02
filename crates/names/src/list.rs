@@ -65,7 +65,7 @@ impl<K: Copy> Found<'_, K> {
                         Node::Outside(_) => Kind::Outside,
                     },
                 }),
-                What::Numbers(key) => {
+                What::Numbers(key, _) => {
                     let next = u16::try_from(position.0).ok();
                     let next = next.and_then(|from| source.next(key, from));
                     next.map(|number| {
