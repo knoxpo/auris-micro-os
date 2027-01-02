@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { arrange, type Placeable, put, step } from '../src/core/widgets.ts';
+import { arrange, pagesOf, type Placeable, put, shift, step, tidy } from '../src/core/widgets.ts';
 
 const desktop = { cols: 7, rows: 4, free: true };
 const list: Placeable[] = [{ id: 1, size: 'small' }, { id: 2, size: 'small' }, { id: 3, size: 'medium' }, { id: 4, size: 'large' }];
@@ -35,4 +35,17 @@ test('no room leaves a widget out, and refuses a larger size', () => {
   const tiny = { cols: 2, rows: 2, free: true };
   expect(arrange(list, tiny).has(4)).toBe(false);
   expect(put(list, 1, { x: 0, y: 0 }, 'large', tiny)).toBeNull();
+});
+
+test('on a phone a widget goes to another page, and pages left empty close up', () => {
+  const show = (l: readonly Placeable[]) => l.map((w) => `${w.id}@${w.page ?? 0}`).join(' ');
+  const far = shift(list, 2, { page: 2 });
+  expect(show(far)).toBe('1@0 3@0 4@0 2@2');
+  expect(pagesOf(far)).toBe(3);
+  expect(show(tidy(far))).toBe('1@0 3@0 4@0 2@1');
+  // Taking the place of one on another page takes its page as well.
+  expect(show(shift(far, 1, { before: 2 }))).toBe('3@0 4@0 2@2 1@2');
+  expect(show(shift(list, 3, { before: 1 }))).toBe('3@0 1@0 2@0 4@0');
+  // The first page stays, even when it has no widgets.
+  expect(show(tidy([{ id: 1, size: 'small', page: 3 }]))).toBe('1@1');
 });

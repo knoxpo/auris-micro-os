@@ -2,7 +2,7 @@ import { signal } from '@joinbud/delta';
 import { useDeltaValue } from '@joinbud/delta-react';
 import { service } from '@joinbud/di';
 import { useInject } from '@joinbud/react';
-import { Accessibility, ChevronLeft, ChevronRight, Info, Leaf, Palette, PanelBottom } from 'lucide-react';
+import { Accessibility, ChevronLeft, ChevronRight, Info, Leaf, Palette, PanelBottom, Smartphone } from 'lucide-react';
 import { type ReactNode, useId, useLayoutEffect, useRef } from 'react';
 import type { AppMenu } from '../catalog.tsx';
 import { Settings } from '../../platform/settings.ts';
@@ -13,10 +13,10 @@ import { fade, useTravel } from '../../prism/motion.ts';
 import { canRefract } from '../../prism/lens.ts';
 import { useWindowWidth } from '../../prism/window-width.ts';
 
-type Section = 'appearance' | 'desktop' | 'power' | 'accessibility' | 'about';
+type Section = 'appearance' | 'desktop' | 'phone' | 'power' | 'accessibility' | 'about';
 export const SettingsState = service(() => ({ section: signal<Section | null>(null) }), { name: 'SettingsState' });
 
-const sections = [['appearance', 'Appearance', Palette], ['desktop', 'Desktop & Dock', PanelBottom], ['power', 'Power & Effects', Leaf], ['accessibility', 'Accessibility', Accessibility], ['about', 'About', Info]] as const;
+const sections = [['appearance', 'Appearance', Palette], ['desktop', 'Desktop & Dock', PanelBottom], ['phone', 'Phone', Smartphone], ['power', 'Power & Effects', Leaf], ['accessibility', 'Accessibility', Accessibility], ['about', 'About', Info]] as const;
 
 type Described = { 'aria-describedby': string | undefined };
 export const settingsMenus: AppMenu[] = [{
@@ -95,7 +95,48 @@ function DesktopSection() {
       <GroupRow label="Dock position" hint="You can also drag the dock to any edge.">{(ids) => <Segmented {...ids} value={p.dock} onChange={(dock) => settings.patch({ dock })} options={edges} />}</GroupRow>
       <GroupRow label="Wallpaper">{(ids) => <Segmented {...ids} value={p.wallpaper} onChange={(wallpaper) => fade(() => settings.patch({ wallpaper }))} options={[['dawn', 'Dawn'], ['solid', 'Plain']]} />}</GroupRow>
       </div>
-      <div className="foot"><p>Phone screens have no dock. Apps are on the home screen.</p></div>
+      <div className="foot"><p>Phone screens have no dock. They have settings of their own, under Phone.</p></div>
+    </>
+  );
+}
+
+/** A phone in small. What is chosen is drawn, not only named. */
+const Sketch = ({ children }: { children: ReactNode }) => <svg viewBox="0 0 72 124" aria-hidden="true"><rect className="sketch-body" x="1" y="1" width="70" height="122" rx="13" />{children}</svg>;
+const icons = (top: number, rows: number) => Array.from({ length: rows * 4 }, (_, i) => <rect key={i} className="sketch-app" x={10 + (i % 4) * 14} y={top + Math.floor(i / 4) * 15} width="10" height="10" rx="3" />);
+const clock = <rect x="21" y="17" width="30" height="8" rx="4" />;
+
+function Pictures<T extends string>({ name, value, options, onChange, ...ids }: { name: string; value: T; options: readonly (readonly [T, string, ReactNode])[]; onChange: (to: T) => void; 'aria-labelledby': string } & Described) {
+  return (
+    <div className="pictures" role="radiogroup" {...ids}>
+      {options.map(([id, label, art]) => <label key={id}><input type="radio" name={name} checked={id === value} onChange={() => onChange(id)} /><Sketch>{art}</Sketch><span>{label}</span></label>)}
+    </div>
+  );
+}
+
+function PhoneSection() {
+  const settings = useInject(Settings);
+  const p = useDeltaValue(settings.prefs);
+  return (
+    <>
+      <div className="group">
+        <GroupRow label="Apps" hint="On the home screen, or in a drawer that leaves it free.">
+          {(ids) => (
+            <Pictures {...ids} name="apps" value={p.apps} onChange={(apps) => settings.patch({ apps })} options={[
+              ['home', 'Home screen', <>{clock}{icons(40, 3)}</>],
+              ['drawer', 'App drawer', <>{clock}<path className="sketch-sheet" d="M5 72a9 9 0 0 1 9-9h44a9 9 0 0 1 9 9v38a9 9 0 0 1-9 9H14a9 9 0 0 1-9-9z" />{icons(74, 2)}</>],
+            ]} />
+          )}
+        </GroupRow>
+        <GroupRow label="Getting around" hint="Swipe the bar at the bottom, or press buttons.">
+          {(ids) => (
+            <Pictures {...ids} name="navigation" value={p.navigation} onChange={(navigation) => settings.patch({ navigation })} options={[
+              ['gestures', 'Gestures', <>{clock}<rect x="22" y="113" width="28" height="3.5" rx="1.75" /></>],
+              ['buttons', 'Three buttons', <>{clock}<path className="sketch-line" d="m19 107-4 4 4 4m13-4 4-4 4 4v4h-8zM53 107h6v8h-6z" /></>],
+            ]} />
+          )}
+        </GroupRow>
+      </div>
+      <div className="foot"><p>{p.navigation === 'gestures' ? 'Swipe up to go home, up and hold for recent apps, and sideways to change app. Pressing the bar goes home too.' : 'Back, home and recent apps are always at the bottom.'} {p.apps === 'drawer' ? 'Swipe up on the home screen for all apps, and down to search.' : 'Swipe down on the home screen to search.'}</p></div>
     </>
   );
 }
@@ -163,7 +204,7 @@ export function SettingsView() {
   }, [active]);
   const body = useRef<HTMLDivElement>(null);
   useTravel(body, active ?? '', narrow && active ? 1 : 0);
-  const Body = active && { appearance: Appearance, desktop: DesktopSection, power: PowerSection, accessibility: AccessibilitySection, about: About }[active];
+  const Body = active && { appearance: Appearance, desktop: DesktopSection, phone: PhoneSection, power: PowerSection, accessibility: AccessibilitySection, about: About }[active];
   const title = sections.find(([id]) => id === active)?.[1];
   return (
     <div className="settings" ref={box}>
@@ -180,7 +221,7 @@ export function SettingsView() {
       {Body && (
         <div className="settings-main" key={active}>
           <div className="toolbar">
-            {narrow && <Glass><IconButton label="Back to Settings" className="back" onClick={() => show(null)}><ChevronLeft size={20} /></IconButton></Glass>}
+            {narrow && <Glass><IconButton label="Back to Settings" className="back" data-back onClick={() => show(null)}><ChevronLeft size={20} /></IconButton></Glass>}
             <Glass className="bar-title" aria-hidden="true">{title}</Glass>
           </div>
           <div className="settings-body" ref={body} onScroll={onScrolled}>

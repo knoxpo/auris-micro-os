@@ -26,7 +26,7 @@ export const FilesState = service(
     const groups = computed(() => {
       let at: FixtureNode = home;
       for (const part of path()) at = at.children!.find((n) => n.name === part)!;
-      return arrange(at.children!, arrangement(), new Date());
+      return arrange(at.children!, arrangement.value(), new Date());
     });
     /** In the order they are seen. */
     const entries = computed(() => groups().flatMap((g) => g.items));
@@ -49,7 +49,7 @@ const groupings: readonly (readonly [Grouping, string])[] = [['none', 'No groups
 type State = ReturnType<typeof FilesState.factory>;
 /** Choosing the same order again turns it round. */
 const arranging = ({ arrangement, sortBy }: State): MenuItem[] => {
-  const { sort, reverse, group } = arrangement.peek();
+  const { sort, reverse, group } = arrangement.value.peek();
   const Way = reverse ? ArrowUp : ArrowDown;
   return [
     ...sorts.map(([id, label]): MenuItem => ({ label: `Sort by ${label.toLowerCase()}`, icon: id === sort ? <Way size={15} /> : null, checked: id === sort, run: () => sortBy(id) })),
@@ -62,9 +62,9 @@ const viewing = (state: State): MenuItem[] => {
   const { view, info, roomy } = state;
   const tick = (on: boolean) => (on ? <Check size={15} /> : null);
   return [
-    ...([['grid', 'As icons'], ['list', 'As list']] as const).map(([id, label]) => ({ label, icon: tick(view.peek() === id), checked: view.peek() === id, run: () => view.set(id) })),
+    ...([['grid', 'As icons'], ['list', 'As list']] as const).map(([id, label]) => ({ label, icon: tick(view.value.peek() === id), checked: view.value.peek() === id, run: () => view.set(id) })),
     'separator', ...arranging(state), 'separator',
-    { label: 'Info pane', icon: tick(info.peek()), checked: info.peek(), disabled: !roomy.peek(), run: () => info.set(!info.peek()) },
+    { label: 'Info pane', icon: tick(info.value.peek()), checked: info.value.peek(), disabled: !roomy.peek(), run: () => info.set(!info.value.peek()) },
   ];
 };
 
@@ -120,8 +120,8 @@ function Tabs({ path, go }: { path: readonly string[]; go: (to: readonly string[
 export function FilesView() {
   const state = useInject(FilesState);
   const width = useWindowWidth();
-  const [path, view, selected, entries, groups] = [useDeltaValue(state.path), useDeltaValue(state.view), useDeltaValue(state.selected), useDeltaValue(state.entries), useDeltaValue(state.groups)];
-  const [info, { sort, reverse, group }] = [useDeltaValue(state.info), useDeltaValue(state.arrangement)];
+  const [path, view, selected, entries, groups] = [useDeltaValue(state.path), useDeltaValue(state.view.value), useDeltaValue(state.selected), useDeltaValue(state.entries), useDeltaValue(state.groups)];
+  const [info, { sort, reverse, group }] = [useDeltaValue(state.info.value), useDeltaValue(state.arrangement.value)];
   useEffect(() => state.roomy.set(width === 'wide'), [width]);
   const list = useRef<HTMLDivElement>(null);
   const title = path.at(-1) ?? 'Home';
@@ -184,7 +184,7 @@ export function FilesView() {
       )}
       <div className="files-main">
         <div className="toolbar">
-          <Glass><IconButton label="Up one folder" disabled={!path.length} onClick={() => state.go(path.slice(0, -1))}><ChevronLeft size={20} /></IconButton></Glass>
+          <Glass><IconButton label="Up one folder" data-back disabled={!path.length} onClick={() => state.go(path.slice(0, -1))}><ChevronLeft size={20} /></IconButton></Glass>
           {width === 'narrow' && <Glass className="bar-title" aria-hidden="true">{title}</Glass>}
           <Glass as="nav" className="breadcrumbs" aria-label="Path">
             {['Home', ...path].map((name, i, all) => (

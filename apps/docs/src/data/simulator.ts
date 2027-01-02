@@ -12,6 +12,7 @@ export const devices: Record<Device, { name: string; width: number; height: numb
     width: 1280,
     height: 800,
     tours: [
+      ['unlock', 'Unlock it'],
       ['windows', 'Arrange windows'],
       ['files', 'Look into files'],
       ['write', 'Write a note'],
@@ -24,6 +25,7 @@ export const devices: Record<Device, { name: string; width: number; height: numb
     width: 768,
     height: 1024,
     tours: [
+      ['unlock', 'Unlock it'],
       ['apps', 'Move between apps'],
       ['files', 'Look into files'],
       ['write', 'Write a note'],
@@ -36,6 +38,7 @@ export const devices: Record<Device, { name: string; width: number; height: numb
     width: 390,
     height: 844,
     tours: [
+      ['unlock', 'Unlock it'],
       ['apps', 'Move between apps'],
       ['files', 'Look into files'],
       ['write', 'Write a note'],

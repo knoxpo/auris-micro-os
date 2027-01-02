@@ -2,9 +2,10 @@ import { useDeltaValue } from '@joinbud/delta-react';
 import { useInject } from '@joinbud/react';
 import { Bell, Check, Minus, MoreHorizontal, Plus } from 'lucide-react';
 import { type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { catalog } from '../apps/catalog.tsx';
 import { FilesState } from '../apps/files/Files.tsx';
-import { arrange, type Cell, type Grid, put, step, type WidgetSize } from '../core/widgets.ts';
+import { arrange, type Cell, type Grid, pageOf, pagesOf, put, shift, step, type WidgetSize } from '../core/widgets.ts';
 import type { Rect, Size } from '../core/wm.ts';
 import { type FixtureNode, home } from '../platform/fixtures.ts';
 import { Notices } from '../platform/notices.ts';
@@ -13,12 +14,15 @@ import { Button, MenuButton, type MenuItem } from '../prism/components.tsx';
 import { useContextMenu } from '../prism/context-menu.tsx';
 import { AppIcon, FileArt } from '../prism/icons.tsx';
 import { useLens } from '../prism/lens.ts';
+import { moves, play } from '../prism/motion.ts';
 import { Desk } from './desk.ts';
 import { clock, time, useNow } from './Status.tsx';
 import { stageOf, track } from '../prism/track.ts';
 
 const UNIT = 160;
 const GAP = 16;
+/** More would be hard to find anything on. */
+export const MAX_PAGES = 6;
 export const phoneGrid: Grid = { cols: 2, rows: 40, free: false };
 /** As many cells as fit, ending above where a dock can be, so the tray for editing never hides a whole row. */
 export const desktopGrid = (area: Rect, screen: Size): Grid => ({ cols: Math.floor((area.width + GAP - 16) / (UNIT + GAP)), rows: Math.floor((Math.min(area.height, screen.height - 86 - area.y) + GAP - 16) / (UNIT + GAP)), free: true });
@@ -135,7 +139,7 @@ function Tile({ widget, cell, held, editing, children, ...rest }: { widget: Widg
   const Face = faces[widget.kind];
   return (
     <section
-      {...rest} ref={box} className="widget" aria-label={names[widget.kind]} data-kind={widget.kind} data-size={widget.size} data-held={held || undefined}
+      {...rest} ref={box} className="widget" data-widget={widget.id} aria-label={names[widget.kind]} data-kind={widget.kind} data-size={widget.size} data-held={held || undefined}
       style={{ '--x': cell.x, '--y': cell.y, '--w': cell.w, '--h': cell.h } as CSSProperties}
     >
       <div className="widget-face" inert={editing}><Face size={widget.size} /></div>
@@ -144,11 +148,20 @@ function Tile({ widget, cell, held, editing, children, ...rest }: { widget: Widg
   );
 }
 
-export function WidgetGrid({ grid, editing, style }: { grid: Grid; editing: boolean; style?: CSSProperties }) {
+/** Gives the focus to something on the home screen. On a page that is out of view nothing can have it, so there the page's dot gets it. */
+export const focusHome = (to: HTMLElement | null | undefined) => (to?.closest('[inert]') ? document.querySelector<HTMLElement>('.home-dots [aria-current]') : to)?.focus({ preventScroll: true });
+
+/** A widget that somebody has in hand, and the place it was taken from. */
+export type Held = { id: number; from: Cell; page: number } | null;
+
+/** On a phone there is one for each page. `hold` is what they share, for a widget can go from one to another. */
+export function WidgetGrid({ grid, editing, style, page = 0, hold }: { grid: Grid; editing: boolean; style?: CSSProperties; page?: number; hold?: [Held, (next: Held) => void] }) {
   const widgets = useInject(Widgets);
-  const list = useDeltaValue(widgets.list);
+  const everything = useDeltaValue(widgets.list);
+  const list = grid.free ? everything : everything.filter((w) => pageOf(w) === page);
   const box = useRef<HTMLDivElement>(null);
-  const [held, setHeld] = useState<{ id: number; from: Cell } | null>(null);
+  const own = useState<Held>(null);
+  const [held, setHeld] = hold ?? own;
   const [landing, setLanding] = useState<Cell | null>(null);
   const cells = arrange(list, grid);
   const menu = useContextMenu();
@@ -162,53 +175,108 @@ export function WidgetGrid({ grid, editing, style }: { grid: Grid; editing: bool
     return () => el.removeEventListener('touchmove', stay);
   }, [editing]);
 
-  const reorder = (id: number, to: number): Widget[] => {
-    const rest = widgets.list.peek().filter((w) => w.id !== id);
-    return rest.toSpliced(to, 0, widgets.list.peek().find((w) => w.id === id)!);
-  };
-  const drag = ({ id, size }: Widget, from: Cell) => (down: PointerEvent<HTMLElement>) => {
-    if (!editing || down.button !== 0 || (down.target as Element).closest('button')) return;
-    const el = down.currentTarget;
+  /** On a desktop it lands in the nearest gap. */
+  const slide = ({ id, size }: Widget, from: Cell, down: PointerEvent<HTMLElement>, el: HTMLElement) => {
     const { scale } = stageOf(el);
     const pitch = (el.offsetWidth + GAP) / from.w;
-    const page = el.closest('.home');
-    const scrolled = page?.scrollTop ?? 0;
     const before = widgets.list.peek();
     let next: Widget[] | null = null;
     let moved = false;
-    let over: number | undefined;
-    const lift = () => { moved = true; setHeld({ id, from }); };
-    const start = () => track(down.nativeEvent, (e) => {
-      const [dx, dy] = [(e.clientX - down.clientX) / scale, (e.clientY - down.clientY) / scale + (page?.scrollTop ?? 0) - scrolled];
+    track(down.nativeEvent, (e) => {
+      const [dx, dy] = [(e.clientX - down.clientX) / scale, (e.clientY - down.clientY) / scale];
       if (!moved && Math.hypot(dx, dy) < 5) return;
-      if (!moved) lift();
+      if (!moved) { moved = true; setHeld({ id, from, page }); }
       el.style.setProperty('--dx', `${dx}px`);
       el.style.setProperty('--dy', `${dy}px`);
-      const at = { x: from.x + dx / pitch, y: from.y + dy / pitch };
-      if (grid.free) {
-        next = put(before, id, { x: Math.round(at.x), y: Math.round(at.y) }, size, grid);
-        setLanding(next && arrange(next, grid).get(id)!);
-        return;
-      }
-      // On a phone the others make way while you drag.
-      const [cx, cy] = [at.x + from.w / 2, at.y + from.h / 2];
-      const now = widgets.list.peek();
-      const under = [...arrange(now, grid)].find(([other, c]) => other !== id && cx >= c.x && cx < c.x + c.w && cy >= c.y && cy < c.y + c.h)?.[0];
-      if (under !== undefined && under !== over) widgets.set(reorder(id, now.findIndex((w) => w.id === under)));
-      over = under;
+      next = put(before, id, { x: Math.round(from.x + dx / pitch), y: Math.round(from.y + dy / pitch) }, size, grid);
+      setLanding(next && arrange(next, grid).get(id)!);
     }, (_, cancelled) => {
       el.style.removeProperty('--dx');
       el.style.removeProperty('--dy');
-      carrying.current = false;
       setHeld(null);
       setLanding(null);
-      if (cancelled) widgets.set(before);
-      else if (next) widgets.set(next);
+      if (next && !cancelled) widgets.set(next);
     });
+  };
+
+  /**
+   * On a phone the others make way while it is dragged, and at the edge of the screen the page turns.
+   * A copy follows the finger above all pages. The widget itself waits where it was: a touch ends when the element it began on goes away.
+   */
+  const carry = ({ id }: Widget, from: Cell, down: PointerEvent<HTMLElement>, el: HTMLElement) => {
+    const { scale, width, point } = stageOf(el);
+    const home = el.closest<HTMLElement>('.home')!;
+    const pages = home.querySelector<HTMLElement>('.home-pages')!;
+    const before = widgets.list.peek();
+    const size = [el.offsetWidth, el.offsetHeight] as const;
+    const pitch = (size[0] + GAP) / from.w;
+    const r = el.getBoundingClientRect();
+    const at = point({ clientX: r.left, clientY: r.top });
+    let copy: HTMLElement | undefined;
+    let now = page;
+    let over: number | undefined;
+    let edge = 0;
+    let timer = 0;
+    const lift = () => {
+      copy = el.cloneNode(true) as HTMLElement;
+      copy.inert = true;
+      copy.setAttribute('aria-hidden', 'true');
+      copy.removeAttribute('data-widget');
+      copy.dataset.held = '';
+      Object.assign(copy.style, { left: `${at.x}px`, top: `${at.y}px`, width: `${size[0]}px`, height: `${size[1]}px` });
+      home.append(copy);
+      setHeld({ id, from, page });
+    };
+    const turn = () => {
+      if (!widgets.editing.peek()) return;
+      const to = now + edge;
+      if (to < 0 || to >= Math.min(MAX_PAGES, pagesOf(before) + 1)) return; // one new page at most
+      now = to;
+      over = undefined;
+      widgets.set(shift(widgets.list.peek(), id, { page: to }));
+      pages.scrollTo({ left: to * pages.clientWidth, behavior: moves(el) ? 'smooth' : 'instant' });
+      timer = window.setTimeout(turn, 900); // held there, it goes on
+    };
+    if (down.pointerType === 'touch') lift();
+    track(down.nativeEvent, (e) => {
+      // Editing ended under the finger. The widget stays where it last was.
+      if (!widgets.editing.peek()) { clearTimeout(timer); if (copy) copy.hidden = true; return; }
+      const [dx, dy] = [(e.clientX - down.clientX) / scale, (e.clientY - down.clientY) / scale];
+      if (!copy && Math.hypot(dx, dy) < 5) return;
+      if (!copy) lift();
+      copy!.style.setProperty('--dx', `${dx}px`);
+      copy!.style.setProperty('--dy', `${dy}px`);
+      const x = point(e).x;
+      const side = x < 26 ? -1 : x > width - 26 ? 1 : 0;
+      if (side !== edge) { edge = side; clearTimeout(timer); if (side) timer = window.setTimeout(turn, 420); }
+      const grids = pages.children[now]!.querySelector('.widgets')!.getBoundingClientRect();
+      const c = copy!.getBoundingClientRect();
+      const [cx, cy] = [(c.left + c.width / 2 - grids.left) / scale / pitch, (c.top + c.height / 2 - grids.top) / scale / pitch];
+      const all = widgets.list.peek();
+      const under = [...arrange(all.filter((w) => pageOf(w) === now), grid)].find(([other, t]) => other !== id && cx >= t.x && cx < t.x + t.w && cy >= t.y && cy < t.y + t.h)?.[0];
+      if (under !== undefined && under !== over) widgets.set(shift(all, id, { before: under }));
+      over = under;
+    }, (_, cancelled) => {
+      clearTimeout(timer);
+      carrying.current = false;
+      if (!copy) return;
+      const last = copy.getBoundingClientRect();
+      copy.remove();
+      flushSync(() => { setHeld(null); if (cancelled) widgets.set(before); });
+      if (cancelled) pages.scrollTo({ left: page * pages.clientWidth, behavior: 'instant' });
+      const there = home.querySelector(`[data-widget='${id}']`);
+      const to = there?.getBoundingClientRect();
+      if (to) play(there!, [{ transform: `translate(${(last.left - to.left) / scale}px, ${(last.top - to.top) / scale}px) scale(1.04)` }, { transform: 'none' }], 320);
+    });
+  };
+  const drag = (widget: Widget, from: Cell) => (down: PointerEvent<HTMLElement>) => {
+    if (!editing || !down.isPrimary || down.button !== 0 || (down.target as Element).closest('button')) return;
+    const el = down.currentTarget;
+    const start = () => (grid.free ? slide : carry)(widget, from, down, el);
     if (grid.free || down.pointerType !== 'touch') { start(); return; }
     // On a phone a swipe scrolls. Holding still for a moment picks the widget up.
     const waiting = new AbortController();
-    const timer = setTimeout(() => { waiting.abort(); if (el.isConnected) { carrying.current = true; lift(); start(); } }, 220);
+    const timer = setTimeout(() => { waiting.abort(); if (el.isConnected) { carrying.current = true; start(); } }, 220);
     const give = () => { clearTimeout(timer); waiting.abort(); };
     const { signal } = waiting;
     addEventListener('pointermove', (e: globalThis.PointerEvent) => { if (Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) > 8) give(); }, { signal });
@@ -222,16 +290,26 @@ export function WidgetGrid({ grid, editing, style }: { grid: Grid; editing: bool
   const options = ({ id, kind, size }: Widget, cell: Cell): MenuItem[] => {
     const index = list.findIndex((w) => w.id === id);
     const name = names[kind];
-    const move = (label: string, next: Widget[] | null): MenuItem => ({ label, disabled: !next, run: () => { widgets.set(next!); widgets.say(`${name} moved ${label.slice(5)}.`); } });
+    const move = (label: string, next: Widget[] | null, along = false): MenuItem => ({ label, disabled: !next, run: () => {
+      widgets.set(next!);
+      widgets.say(`${name} moved ${label.slice(5)}.`);
+      // Goes along with it. The page may only be there after the next drawing.
+      if (along) requestAnimationFrame(() => { const pages = document.querySelector('.home-pages')!, to = pageOf(widgets.list.peek().find((w) => w.id === id)!); pages.scrollTo({ left: to * pages.clientWidth, behavior: moves(pages) ? 'smooth' : 'instant' }); });
+    } });
     return [
       ...widgetSizes[kind].map((to): MenuItem => {
-        const next = grid.free ? put(list, id, cell, to, grid) : list.map((w) => (w.id === id ? { ...w, size: to } : w));
+        const next = grid.free ? put(list, id, cell, to, grid) : everything.map((w) => (w.id === id ? { ...w, size: to } : w));
         return { label: { small: 'Small', medium: 'Medium', large: 'Large' }[to], icon: to === size ? <Check size={15} /> : null, checked: to === size, disabled: !next, run: () => { widgets.set(next!); widgets.say(`${name} is now ${to}.`); } };
       }),
       'separator',
       ...(grid.free
         ? [move('Move left', step(list, id, -1, 0, grid)), move('Move right', step(list, id, 1, 0, grid)), move('Move up', step(list, id, 0, -1, grid)), move('Move down', step(list, id, 0, 1, grid))]
-        : [move('Move earlier', index ? reorder(id, index - 1) : null), move('Move later', index < list.length - 1 ? reorder(id, index + 1) : null)]),
+        : [
+          move('Move earlier', index ? shift(everything, id, { before: list[index - 1]!.id }) : null), move('Move later', index < list.length - 1 ? shift(everything, id, { before: list[index + 1]!.id }) : null),
+          move('Move to the page before', page ? shift(everything, id, { page: page - 1 }) : null, true),
+          // One that is alone on the last page would only leave it behind, empty.
+          move('Move to the next page', page + 1 < Math.min(MAX_PAGES, pagesOf(everything) + (list.length > 1 || !page ? 1 : 0)) ? shift(everything, id, { page: page + 1 }) : null, true),
+        ]),
     ];
   };
   const remove = ({ id, kind }: Widget) => {
@@ -241,14 +319,16 @@ export function WidgetGrid({ grid, editing, style }: { grid: Grid; editing: bool
     requestAnimationFrame(() => (box.current?.querySelector<HTMLElement>('.widget-remove') ?? document.querySelector<HTMLElement>('.widget-tray .primary'))?.focus());
   };
 
+  const target = held && !grid.free ? cells.get(held.id) : landing;
   const rows = Math.max(0, ...[...cells.values()].map((c) => c.y + c.h));
   return (
     <div className="widgets" ref={box} style={{ '--cols': grid.cols, '--rows': grid.free ? grid.rows : rows, ...style } as CSSProperties}>
-      {landing && <div className="widget-landing" style={{ '--x': landing.x, '--y': landing.y, '--w': landing.w, '--h': landing.h } as CSSProperties} />}
-      {list.map((widget) => {
-        const cell = cells.get(widget.id);
-        if (!cell) return null;
+      {target && <div className="widget-landing" style={{ '--x': target.x, '--y': target.y, '--w': target.w, '--h': target.h } as CSSProperties} />}
+      {/* The one in hand stays in the page it came from until it is let go. Where it will land is only an outline. */}
+      {(held && held.page === page && !list.some((w) => w.id === held.id) ? [...list, everything.find((w) => w.id === held.id)!] : list).map((widget) => {
         const mine = held?.id === widget.id;
+        const cell = cells.get(widget.id) ?? (mine ? held.from : undefined);
+        if (!cell || (mine && held.page !== page)) return null;
         return (
           <Tile key={widget.id} widget={widget} cell={mine ? held.from : cell} held={mine} editing={editing} onPointerDown={drag(widget, cell)}
             onContextMenu={menu(names[widget.kind], () => [...options(widget, cell), 'separator', ...(editing ? [] : [{ label: 'Edit widgets', run: () => widgets.edit(true) }]), { label: `Remove ${names[widget.kind]}`, danger: true, run: () => remove(widget) }])}>
@@ -292,26 +372,26 @@ export function WidgetTray({ grid }: { grid: Grid }) {
   useEffect(() => {
     box.current!.querySelector<HTMLElement>('.primary')!.focus({ preventScroll: true });
     // A phone shows what is being edited, not the clock and the apps.
-    document.querySelector('.home .widget')?.scrollIntoView({ block: 'start' });
+    document.querySelector('.home-page[data-current] .widget')?.scrollIntoView({ block: 'start' });
     // Escape first closes an open menu or puts back a dragged widget. Both are still there in the capture phase.
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('.menu, .dialog, .panel:not(.widget-tray), .widget[data-held]')) widgets.edit(false); };
     addEventListener('keydown', onKey, true);
     return () => {
       removeEventListener('keydown', onKey, true);
       // Back to where editing starts, unless an app has the focus now.
-      requestAnimationFrame(() => { if (document.activeElement === document.body) document.querySelector<HTMLElement>('.home-edit[data-tool=widgets], .bar-item.mark')?.focus({ preventScroll: true }); });
+      requestAnimationFrame(() => { if (document.activeElement === document.body) focusHome(document.querySelector<HTMLElement>('.home-edit[data-tool=widgets], .bar-item.mark')); });
     };
   }, []);
   const add = (kind: WidgetKind) => {
-    const next = widgets.with(kind);
+    const next = widgets.with(kind, grid.free ? 0 : widgets.page.peek());
     if (!arrange(next, grid).has(next.at(-1)!.id)) { widgets.say(`No room for ${names[kind]}. Remove a widget or make one smaller.`); return; }
     widgets.set(next);
     widgets.say(`${names[kind]} added.`);
-    requestAnimationFrame(() => [...document.querySelectorAll('.home .widget')].at(-1)?.scrollIntoView({ block: 'nearest' }));
+    requestAnimationFrame(() => document.querySelector(`.home [data-widget='${next.at(-1)!.id}']`)?.scrollIntoView({ block: 'nearest' }));
   };
   return (
     <section className="panel widget-tray" ref={box} aria-label="Edit widgets">
-      <header><h2>Widgets</h2><p role="status"><span key={said.n}>{said.text || (list.length ? `${grid.free ? 'Drag' : 'Hold and drag'} to move. Press one below to add it.` : 'Press one below to add it.')}</span></p><Button variant="primary" onClick={() => widgets.edit(false)}>Done</Button></header>
+      <header><h2>Widgets</h2><p role="status"><span key={said.n}>{said.text || (list.length ? grid.free ? 'Drag to move. Press one below to add it.' : 'Hold and drag to move. At the edge, the page turns.' : 'Press one below to add it.')}</span></p><Button variant="primary" onClick={() => widgets.edit(false)}>Done</Button></header>
       <div className="widget-samples">
         {(Object.keys(widgetSizes) as WidgetKind[]).map((kind) => {
           const Face = faces[kind];

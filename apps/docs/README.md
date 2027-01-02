@@ -183,7 +183,8 @@ does `/packages`. `/marketplace` is one window that says "Coming soon", made wit
 a tablet or a phone. It starts on the one that the visitor has. Nothing on it may
 read as if Auris OS could be used already. The simulation is a web app of its own in `os/simulator/`, which this project
 builds as a second page and shows in a frame. `bun run dev` serves it too, at `/os/simulator/`. `src/data/simulator.ts` has the
-names of its tours, which `os/simulator/src/shell/tour.ts` plays.
+names of its tours, which `os/simulator/src/shell/tour.ts` plays. Opened by itself it can be installed as an app, with
+`os.webmanifest` from `scripts/generate.ts` and the icons `os-*` from `scripts/icons.ts`. `vite.config.ts` links them.
 The parts of Micro OS were at the root before, such as `/kernel`, and those addresses still lead to them.
 They are in `src/pages/products/`, their names and addresses in `src/data/products.ts`, and the parts that they
 share in `src/components/product.tsx`. Each ends with what works today and what does not, so update that list

@@ -2,6 +2,8 @@ import type { AppId } from '../apps/catalog.tsx';
 import type { Mode } from '../core/wm.ts';
 import type { Host } from '../platform/host.ts';
 import { Notices } from '../platform/notices.ts';
+import { DEMO_CODE } from '../platform/people.ts';
+import type { Preferences } from '../prism/tokens.ts';
 import { Settings } from '../platform/settings.ts';
 import { Spaces } from '../platform/spaces.ts';
 import { ease, moves } from '../prism/motion.ts';
@@ -121,16 +123,48 @@ export function tours(host: Host) {
     // Read when the tour starts: the page may have given the frame another size.
     const mode = stage.dataset.mode as Mode;
     const phone = mode === 'compact';
+    /** Types the demo code, as a person would. */
+    const code = async () => {
+      const pad = !!document.querySelector('.entrance[data-pad]:not([data-ghost])');
+      if (pad) {
+        // What somebody typed before, or a tour that was stopped.
+        for (let n = 0; n < DEMO_CODE.length && document.querySelector('.entrance:not([data-ghost]) .lock-dots [data-on]'); n++) await click(await find('.lock-keys button', 'Delete'));
+        await say('Enter the demo passcode.');
+        for (const key of DEMO_CODE) await click(await find('.lock-keys button', key));
+      } else {
+        await say('Enter the demo password.');
+        const field = await find('.lock-field input') as HTMLInputElement;
+        await click(field);
+        const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+        for (let n = 1; n <= DEMO_CODE.length; n++) {
+          set.call(field, DEMO_CODE.slice(0, n));
+          field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+          await wait(190);
+        }
+        await click(await find('.lock-field .lock-go'));
+      }
+    };
+    /** Goes on until somebody can log in or unlock, or already has. */
+    const wake = async () => {
+      for (let tries = 0; tries < 60; tries++) {
+        const state = host.power.state.peek();
+        if (state === 'login' || state === 'locked' || state === 'active') return state;
+        // Somebody who reads the details of the start has to go on from there.
+        if (state === 'booting' && document.querySelector('.starting:not([data-ghost]) ol')) await click(await find('.starting [data-first]'));
+        else if (state === 'booting' || state === 'restarting' || state === 'stopping') await wait(150);
+        else { await say(state === 'sleeping' ? 'Wake it up.' : 'Turn it on.'); await click(await find('.screen [data-first]')); }
+      }
+      throw new Stopped('The session did not start');
+    };
     /** Gets to an empty desktop without closing anything that the visitor has open. */
     const prepare = async () => {
-      for (let tries = 0; host.power.state.peek() !== 'active'; tries++) {
-        if (tries > 60) throw new Stopped('The session did not start');
+      for (let tries = 0; await wake() !== 'active'; tries++) {
+        if (tries > 9) throw new Stopped('The session did not start');
         const state = host.power.state.peek();
-        // Somebody who reads the details of the start has to go on from there.
-        if (state === 'booting' && document.querySelector('.starting:not([data-ghost]) ol')) { await click(await find('.starting [data-first]')); continue; }
-        if (state === 'booting' || state === 'restarting' || state === 'stopping') { await wait(150); continue; }
-        await say(state === 'login' ? 'Log in. There is no password here.' : 'Wake it up.');
-        await click(await find('.screen [data-first]'));
+        if (document.querySelector('.entrance[data-pad]:not([data-open], [data-ghost])')) await click(await find('.lock-hint'));
+        if (document.querySelector('.entrance:not([data-ghost]) :is(.lock-dots, .lock-field)')) await code(); else await click(await find('.screen [data-first]'));
+        // Then the screen is lifted away.
+        for (let n = 0; n < 30 && host.power.state.peek() === state; n++) await wait(100);
       }
       const desk = boot().get(Desk);
       boot().get(Session).cancel();
@@ -141,6 +175,7 @@ export function tours(host: Host) {
       (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       desk.show(null);
       desk.go(spaces.list.peek()[0]!.id);
+      document.querySelector('.home-pages')?.scrollTo({ left: 0, behavior: 'instant' });
       if (phone) desk.goHome(); else for (const id of desk.order.peek()) desk.minimise(id);
       await wait(500);
     };
@@ -163,6 +198,30 @@ export function tours(host: Host) {
     };
 
     const acts: Record<string, () => Promise<void>> = {
+      unlock: async () => {
+        if (await wake() === 'active') {
+          await say('Lock the screen. Everything stays open behind it.');
+          boot().get(Session).lock();
+          await wait(900);
+        } else await wait(400); // it may have come only now
+        const pad = !!document.querySelector('.entrance[data-pad]:not([data-ghost])');
+        if (pad && !document.querySelector('.entrance[data-open]:not([data-ghost])')) {
+          await say('Swipe up. A sheet of glass rises over the time.');
+          const hint = await find('.lock-hint');
+          const from = centre(hint);
+          await drag(hint, from, { x: from.x + 12, y: from.y - innerHeight * 0.45 }, 250);
+        }
+        // Choosing somebody else ends a session that is open, so only before there is one.
+        if (host.power.state.peek() === 'login') {
+          await say('Several people can share a device. Each has a desktop of their own.');
+          await click(await find('.lock-who button', 'Noor'));
+          await click(await find('.lock-who button', 'Mira'));
+        }
+        if (!document.querySelector('.entrance:not([data-ghost]) :is(.lock-dots, .lock-field)')) return click(await find('.screen [data-first]'));
+        await code();
+        await wait(1200);
+        if (host.power.state.peek() !== 'active') throw new Stopped('It did not unlock');
+      },
       // For screens with a pointer and room: windows.
       windows: async () => {
         await say('Open Files from the dock.');
@@ -281,9 +340,10 @@ export function tours(host: Host) {
       },
     };
     // A page that shows another screen than it asks a tour for gets an end, not a broken tour.
-    const fits = mode === 'expanded' ? tour !== 'apps' : tour !== 'windows' && !(phone && tour === 'spaces');
+    const fits = tour === 'unlock' || (mode === 'expanded' ? tour !== 'apps' : tour !== 'windows' && !(phone && tour === 'spaces'));
 
     let done = false;
+    let theirs: Partial<Preferences> = {};
     try {
       if (!Object.hasOwn(acts, tour) || !fits) return;
       pointer.toggleAttribute('data-touch', touch);
@@ -291,7 +351,15 @@ export function tours(host: Host) {
       if (at.x > innerWidth || at.y > innerHeight) at = { x: innerWidth * 0.62, y: innerHeight * 0.7 };
       pointer.style.translate = `${at.x - 5}px ${at.y - 3}px`;
       pointer.dataset.on = '';
-      await prepare();
+      // A question that nobody answered would stay on top of everything.
+      host.boot.peek()?.injector.get(Session).cancel();
+      if (tour !== 'unlock') await prepare();
+      // It shows the way that a phone comes with. The visitor's own choice is back at the end.
+      if (phone && tour !== 'unlock') {
+        const { apps, navigation } = settings.prefs.peek();
+        theirs = { apps, navigation };
+        settings.patch({ apps: 'home', navigation: 'gestures' });
+      }
       await acts[tour]!();
       done = true;
     } catch (error) {
@@ -299,18 +367,22 @@ export function tours(host: Host) {
       if (error.message) console.warn(`Tour stopped: ${error.message}`);
     } finally {
       playing = null;
+      settings.patch(theirs);
       delete pointer.dataset.on;
       tell({ auris: 'end', tour, done });
     }
   }
 
   let queue = Promise.resolve();
+  /** Counts what the page asked for. A tour that still waits for its turn is dropped when something newer comes. */
+  let asked = 0;
   addEventListener('message', ({ source, data }) => {
     if (source !== parent || typeof data !== 'object' || !data) return;
-    if (data.auris === 'stop') playing?.stop.abort();
+    if (data.auris === 'stop') { asked++; playing?.stop.abort(); }
     if (data.auris === 'play' && typeof data.tour === 'string') {
+      const mine = ++asked;
       playing?.stop.abort();
-      queue = queue.then(() => run(data.tour)).catch(reportError);
+      queue = queue.then(() => (mine === asked ? run(data.tour) : tell({ auris: 'end', tour: data.tour, done: false }))).catch(reportError);
     }
   });
   // The visitor takes over by touching anything.

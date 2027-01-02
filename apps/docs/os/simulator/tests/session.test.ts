@@ -4,7 +4,9 @@ import { add, MAX_SPACES, nameProblem, neighbour, shift, type Space } from '../s
 import { spread } from '../src/core/wm.ts';
 import { createHost } from '../src/platform/host.ts';
 import { Notices } from '../src/platform/notices.ts';
+import { People } from '../src/platform/people.ts';
 import { Runtime } from '../src/platform/runtime.ts';
+import { Settings } from '../src/platform/settings.ts';
 import { Spaces } from '../src/platform/spaces.ts';
 import { Desk } from '../src/shell/desk.ts';
 import { Session } from '../src/shell/session.ts';
@@ -80,6 +82,26 @@ test('a saved note outlives a restart, a discarded one does not', async () => {
   boot.get(Session).close('editor');
   boot.get(Session).discard();
   expect(text().peek()).toBe('kept');
+});
+
+test('people: each keeps their own things, the device is shared, and a switch waits for unsaved work', async () => {
+  const { host, state, desk, session } = login();
+  const [people, settings] = [host.root.get(People), host.root.get(Settings)];
+  settings.patch({ mode: 'dark', volume: 10 });
+  desk.open('editor');
+  desk.injector('editor')!.get(EditorState).text.set('of Mira');
+  session.end('logout', 'noor');
+  session.cancel();
+  expect([state(), people.current.peek()]).toEqual(['active', 'mira']);
+  session.end('logout', 'noor');
+  await session.save();
+  const { mode, volume, accent } = settings.prefs.peek();
+  expect([state(), people.current.peek(), mode, volume, accent]).toEqual(['login', 'noor', 'system', 10, 'garnet']);
+  host.power.send('enter');
+  desk.open('editor');
+  expect(desk.injector('editor')!.get(EditorState).text.peek()).toBe('');
+  session.end('logout', 'mira');
+  expect([settings.prefs.peek().mode, settings.prefs.peek().accent]).toEqual(['dark', 'glacier']);
 });
 
 test('workspaces: windows move without closing, each keeps its own front window, and removing one moves its windows', () => {

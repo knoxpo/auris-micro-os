@@ -11,10 +11,10 @@ import { Button, Glass } from '../../prism/components.tsx';
 /** For now: one note, enough to have unsaved work. It can edit files once they are stored. */
 export const EditorState = service(
   () => {
-    const saved = inject(SavedNote).text;
+    const { text: saved, save } = inject(SavedNote);
     const text = signal(saved.peek());
     const dirty = computed(() => text() !== saved());
-    return { text, dirty, save: async () => saved.set(text.peek()) };
+    return { text, dirty, save: async () => save(text.peek()) };
   },
   { name: 'EditorState' },
 );

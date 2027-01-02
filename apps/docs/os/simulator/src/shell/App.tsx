@@ -1,14 +1,15 @@
 import { useDeltaValue } from '@joinbud/delta-react';
 import { InjectionProvider, useInject } from '@joinbud/react';
-import { type CSSProperties, useMemo, useState, useSyncExternalStore } from 'react';
+import { type CSSProperties, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { Mode } from '../core/wm.ts';
 import type { Host } from '../platform/host.ts';
 import { Notices } from '../platform/notices.ts';
 import { Settings } from '../platform/settings.ts';
 import { OverlayContext } from '../prism/components.tsx';
 import { ContextMenus } from '../prism/context-menu.tsx';
-import { type Environment, resolveTheme, themeVars } from '../prism/tokens.ts';
+import { type Environment, resolveTheme, themeVars, wallpaper } from '../prism/tokens.ts';
 import { DemoMenu } from './DemoMenu.tsx';
+import { paintEdge } from './edge.ts';
 import { SaveQuestion, Screens } from './Screens.tsx';
 import { Shell } from './Shell.tsx';
 import { Stage } from './Stage.tsx';
@@ -37,7 +38,7 @@ export function useTheme(touch: boolean) {
     return {
       theme,
       style: { ...themeVars(theme, prefs), colorScheme: theme.scheme } as CSSProperties,
-      data: { 'data-scheme': theme.scheme, 'data-density': theme.density, 'data-contrast': theme.high ? 'high' : undefined, 'data-solid': theme.solid ? '' : undefined, 'data-saving': prefs.saving ? '' : undefined, 'data-flat': theme.blur ? undefined : '', 'data-refract': prefs.refraction ? '' : undefined },
+      data: { 'data-scheme': theme.scheme, 'data-density': theme.density, 'data-contrast': theme.high ? 'high' : undefined, 'data-solid': theme.solid ? '' : undefined, 'data-saving': prefs.saving ? '' : undefined, 'data-flat': theme.blur ? undefined : '', 'data-refract': prefs.refraction ? '' : undefined, 'data-nav': prefs.navigation },
     };
   }, [prefs, env, touch]);
 }
@@ -46,24 +47,27 @@ export function App({ host, embedded }: { host: Host; embedded: boolean }) {
   const boot = useDeltaValue(host.boot);
   const state = useDeltaValue(host.power.state);
   const settings = useInject(Settings);
-  const { brightness } = useDeltaValue(settings.prefs);
+  const { brightness, wallpaper: backdrop } = useDeltaValue(settings.prefs);
   const session = state === 'active' || state === 'locked' || state === 'sleeping';
   const [requested, setRequested] = useState<'auto' | Mode>('auto');
   const [roots, setRoots] = useState<{ root: HTMLElement | null; below: HTMLElement | null }>({ root: null, below: null });
   const [hostRoot, setHostRoot] = useState<HTMLElement | null>(null);
   const { theme, style, data } = useTheme(requested === 'compact' || requested === 'medium');
+  const framed = requested !== 'auto';
+  const top = backdrop === 'dawn' ? wallpaper[theme.scheme].sky[0] : theme.palette.canvas;
+  useEffect(() => paintEdge('base', framed ? (theme.scheme === 'light' ? '#D9DFE6' : '#050608') : !session && state !== 'login' || state === 'sleeping' ? '#04070B' : top), [framed, state, backdrop, theme]);
   return (
     <OverlayContext value={roots}>
-      <div className="host" style={style} {...data}>
+      <div className="host" style={{ ...style, '--top-colour': top } as CSSProperties} {...data}>
         <ContextMenus>
         <Stage requested={requested} style={style} data={data} onRoots={setRoots}>
           {({ mode, size, safe, keyboard }) => {
-            const screens = <Screens host={host} scheme={theme.scheme} />;
+            const screens = <Screens host={host} scheme={theme.scheme} pad={mode !== 'expanded' || theme.density === 'comfortable'} />;
             return (
               <>
                 {boot ? (
                   <InjectionProvider key={boot.id} injector={boot.injector}>
-                    {session && <Shell mode={mode} size={size} safe={safe} keyboard={keyboard} scheme={theme.scheme} touch={theme.density === 'comfortable'} active={state === 'active'} />}
+                    {session && <Shell mode={mode} size={size} safe={safe} keyboard={keyboard} scheme={theme.scheme} touch={theme.density === 'comfortable'} framed={framed} active={state === 'active'} />}
                     {screens}
                     <SaveQuestion />
                   </InjectionProvider>

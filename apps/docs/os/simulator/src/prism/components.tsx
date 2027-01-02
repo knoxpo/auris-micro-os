@@ -100,7 +100,9 @@ export function useDismiss(box: RefObject<HTMLElement | null>, trigger: () => HT
     // The trigger toggles by itself.
     // A right-click menu may open from a panel, and is the first to close.
     const other = (menu: Element | null) => !!menu && menu !== box.current;
-    const outside = (e: PointerEvent) => !other((e.target as Element).closest('.menu')) && !box.current?.contains(e.target as Node) && !trigger()?.contains(e.target as Node) && latest.current(false);
+    // The system buttons of a phone close it by themselves: Back must do nothing more than that.
+    // So does the bar, for the search and the drawer: a swipe up from it leaves them.
+    const outside = (e: PointerEvent) => !(e.target as Element).closest(box.current?.matches('.launcher') ? '.nav-buttons, .home-bar' : '.nav-buttons') && !other((e.target as Element).closest('.menu')) && !box.current?.contains(e.target as Node) && !trigger()?.contains(e.target as Node) && latest.current(false);
     const onKey = (e: globalThis.KeyboardEvent) => e.key === 'Escape' && !other(document.querySelector('.menu:not([data-ghost])')) && latest.current(true);
     document.addEventListener('pointerdown', outside, true);
     document.addEventListener('keydown', onKey);
@@ -156,7 +158,8 @@ export function Dialog({ title, description, actions, onDismiss, children }: {
   if (!root) return null;
   // No aria-modal: the simulated system is inert, but the host strip stays reachable on purpose.
   return createPortal(
-    <div className="scrim">
+    // The system buttons of a phone are under this. They only cancel, as Escape does.
+    <div className="scrim" onClick={(e) => { const nav = document.querySelector('.nav-buttons')?.getBoundingClientRect(); if (e.target === e.currentTarget && nav && e.clientY >= nav.top) onDismiss(); }}>
       <div
         ref={box} role="dialog" tabIndex={-1} aria-labelledby={`${id}-t`} aria-describedby={description ? `${id}-d` : undefined}
         className="dialog"

@@ -1,43 +1,16 @@
 import { useDeltaValue } from '@joinbud/delta-react';
 import { useInject } from '@joinbud/react';
-import { Bell, LogOut, Power as PowerIcon, RotateCcw, UserRound } from 'lucide-react';
-import { type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { LogOut, Power as PowerIcon, RotateCcw } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { catalog } from '../apps/catalog.tsx';
 import type { Host } from '../platform/host.ts';
-import { Notices } from '../platform/notices.ts';
 import { Settings } from '../platform/settings.ts';
-import { Button, Dialog, onlyFirst } from '../prism/components.tsx';
+import { Button, Dialog } from '../prism/components.tsx';
 import { AurisMark } from '../prism/icons.tsx';
-import { ease, leave, moves } from '../prism/motion.ts';
-import { Wallpaper } from '../prism/Wallpaper.tsx';
+import { moves } from '../prism/motion.ts';
+import { Entrance } from './Entrance.tsx';
+import { Screen } from './Screen.tsx';
 import { type Ending, Session } from './session.ts';
-import { time, useNow } from './Status.tsx';
-import { stageOf, swallowClick, track } from '../prism/track.ts';
-
-const FADE: Keyframe[] = [{ opacity: 1 }, { opacity: 0 }];
-
-/** Covers the whole simulated screen. It takes the focus, Enter presses its main button, and an inert copy fades out when it goes. */
-function Screen({ kind, label, children, frames = FADE, ...rest }: { kind: string; label: string; children: ReactNode; frames?: Keyframe[]; onPointerDown?: (e: PointerEvent<HTMLElement>) => void }) {
-  const box = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    const el = box.current!;
-    el.focus({ preventScroll: true });
-    return () => leave(el, frames, 320);
-  }, []);
-  return <section ref={box} className={`screen ${kind}`} aria-label={label} tabIndex={-1} onClickCapture={onlyFirst} onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); if (!e.repeat) e.currentTarget.querySelector<HTMLElement>('[data-first]')?.click(); } }} {...rest}>{children}</section>;
-}
-
-function Clock() {
-  const now = useNow();
-  return (
-    <header className="home-clock">
-      <span>{now.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })}</span>
-      <strong>{time(now)}</strong>
-    </header>
-  );
-}
-
-const Backdrop = ({ scheme }: { scheme: 'light' | 'dark' }) => (useDeltaValue(useInject(Settings).prefs).wallpaper === 'dawn' ? <Wallpaper scheme={scheme} /> : null);
 
 /** What the simulated start goes through. The first two are only named; the rest have really happened by the time they are read. */
 const steps = ['Simulated hardware check', 'Simulated kernel start', 'Preferences and widgets read', 'Apps, windows and notifications ready', 'Waiting for someone to log in'];
@@ -102,77 +75,30 @@ function Sleeping({ wake }: { wake: () => void }) {
   // Any key wakes it, wherever the focus is.
   useEffect(() => {
     // Not the key that put it to sleep, still held down.
-    const onKey = (e: KeyboardEvent) => { if (!e.repeat) wake(); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.repeat) return;
+      // The key only wakes. Without this it would also be typed into the password that appears.
+      if (!e.metaKey && !e.ctrlKey && !e.altKey) e.preventDefault();
+      wake();
+    };
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
   }, []);
   return <Screen kind="sleeping" label="Asleep"><button type="button" data-first onClick={wake}>Press anywhere to wake</button></Screen>;
 }
 
-/** Login and lock look alike on purpose: the same place, before and during a session. */
-function Entrance({ locked, scheme, enter, children }: { locked: boolean; scheme: 'light' | 'dark'; enter: () => void; children: ReactNode }) {
-  const pull = (down: PointerEvent<HTMLElement>) => {
-    const el = down.currentTarget;
-    if (down.button !== 0 || (down.target as Element).closest('button')) return;
-    const { scale } = stageOf(el);
-    let up = 0;
-    track(down.nativeEvent, (e) => {
-      up = Math.max(0, down.clientY - e.clientY) / scale;
-      el.style.setProperty('--up', `${-up}px`);
-    }, (_, cancelled) => {
-      if (up > 8) swallowClick();
-      if (!cancelled && up > 110) enter(); else el.style.removeProperty('--up');
-    });
-  };
-  return (
-    <Screen
-      kind="entrance" label={locked ? 'Locked' : 'Log in'} onPointerDown={pull}
-      frames={[{ opacity: 1, translate: '0 0', easing: ease.move }, { opacity: 0, translate: '0 -6%' }]}
-    >
-      <Backdrop scheme={scheme} />
-      <div className="entrance">
-        <Clock />
-        <div className="entrance-who">
-          <span className="avatar"><UserRound size={34} strokeWidth={1.6} /></span>
-          <strong>Demo</strong>
-          <button type="button" className="entrance-go" data-first onClick={enter}>{locked ? 'Unlock' : 'Log in'}</button>
-          <p>Auris OS is coming soon. This is a simulation, without a password.</p>
-        </div>
-        <div className="screen-foot">{children}</div>
-      </div>
-    </Screen>
-  );
-}
-
-function Locked({ scheme, unlock }: { scheme: 'light' | 'dark'; unlock: () => void }) {
-  const session = useInject(Session);
-  const unread = useDeltaValue(useInject(Notices).list).filter((n) => !n.read).length;
-  return (
-    <Entrance locked scheme={scheme} enter={unlock}>
-      {/* How many, never what they say. */}
-      {unread > 0 && <p className="lock-notices" role="status"><Bell size={15} />{unread === 1 ? '1 notification' : `${unread} notifications`}</p>}
-      <button type="button" onClick={() => session.end('logout')}><LogOut size={16} />Log out</button>
-      <button type="button" onClick={() => session.end('shutdown')}><PowerIcon size={16} />Shut down</button>
-    </Entrance>
-  );
-}
-
-/** It appears where Skip was, so a press meant for Skip that comes a moment late does nothing. */
-function ShutDown({ run }: { run: () => void }) {
-  const since = useRef(performance.now());
-  return <button type="button" onClick={(e) => { if (!e.detail || performance.now() - since.current > 500) run(); }}><PowerIcon size={16} />Shut down</button>;
-}
-
 /** Everything that is not the shell. Rendered over it, so a locked session stays exactly as it was. */
-export function Screens({ host, scheme }: { host: Host; scheme: 'light' | 'dark' }) {
+export function Screens({ host, scheme, pad }: { host: Host; scheme: 'light' | 'dark'; /** For fingers: a passcode on a sheet of glass, not a field to type in. */ pad: boolean }) {
   const state = useDeltaValue(host.power.state);
+  const was = useRef(state);
+  useEffect(() => { was.current = state; }, [state]);
   const { send } = host.power;
   switch (state) {
     case 'off': return <PowerOff key={state} on={() => send('power-on')} />;
     case 'booting': return <Starting key={state} ready={() => send('ready')} />;
     case 'recovery': return <Recovery key={state} host={host} />;
-    case 'login': return <Entrance key={state} locked={false} scheme={scheme} enter={() => send('enter')}><ShutDown run={() => send('shutdown')} /></Entrance>;
-    case 'locked': return <Locked key={state} scheme={scheme} unlock={() => send('unlock')} />;
+    // One screen for both, so that choosing somebody else on a locked screen goes on where it was.
+    case 'login': case 'locked': return <Entrance key="entrance" locked={state === 'locked'} falls={was.current === 'active'} scheme={scheme} pad={pad} enter={() => send(state === 'locked' ? 'unlock' : 'enter')} />;
     case 'sleeping': return <Sleeping key={state} wake={() => send('wake')} />;
     case 'restarting': return <Ended key={state} text="Restarting" ready={() => send('ready')} />;
     case 'stopping': return <Ended key={state} text="Shutting down" ready={() => send('ready')} />;

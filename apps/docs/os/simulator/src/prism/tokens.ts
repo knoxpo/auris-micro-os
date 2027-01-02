@@ -62,6 +62,10 @@ export interface Preferences {
   transparency: 'system' | 'full' | 'reduced';
   wallpaper: 'dawn' | 'solid';
   dock: DockEdge;
+  /** Phone only: every app on the home screen, or in a drawer. */
+  apps: 'home' | 'drawer';
+  /** Phone only: a bar to swipe, or buttons for back, home and recent apps. */
+  navigation: 'gestures' | 'buttons';
   /** Apps that stay in the dock when they are not running. */
   pins: readonly string[];
   /** Bends what lies behind the edges of glass. Needs Chrome or Edge. */
@@ -79,6 +83,7 @@ export interface Preferences {
 export const defaultPreferences: Preferences = {
   mode: 'system', accent: 'glacier', material: 'adaptive', glassOpacity: 30, blur: 55, shadow: 'subtle',
   density: 'auto', motion: 'system', contrast: 'system', transparency: 'system', wallpaper: 'dawn', dock: 'bottom',
+  apps: 'home', navigation: 'gestures',
   pins: ['files', 'editor', 'terminal', 'monitor', 'settings'],
   refraction: true, saving: false, quiet: false, brightness: 100, volume: 60, wifi: true,
 };

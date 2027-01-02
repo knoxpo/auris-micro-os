@@ -46,10 +46,11 @@ export function Stage({ requested, style, data, onRoots, children }: Props) {
   // Runs once the windows have shrunk above the keyboard.
   useLayoutEffect(() => {
     const field = document.activeElement?.closest<HTMLTextAreaElement>('.window textarea');
-    if (!keyboard || !field) return;
+    if (!keyboard) return;
     const frame = requestAnimationFrame(() => {
       // Safari slides the whole page up to show the field, which is no longer needed.
       scrollTo(0, 0);
+      if (!field) return;
       // The caret stays in view: at the end, or in the line that was tapped.
       const hidden = tapped.current - field.getBoundingClientRect().bottom + 48;
       if (field.selectionStart === field.value.length) field.scrollTop = field.scrollHeight;

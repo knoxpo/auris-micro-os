@@ -109,7 +109,7 @@ const appIcons = [
   ['app-maskable-512.png', 512, 'maskable'],
 ] as const;
 await mkdir(join(output, 'icons'));
-for (const name of [...appIcons.map(([name]) => name), 'apple-touch-180.png'])
+for (const name of [...appIcons.map(([name]) => name), 'apple-touch-180.png', 'os-180.png', 'os-192.png', 'os-512.png'])
   await copyFile(join(docsDir, 'icons', name), join(output, 'icons', name));
 // Vite does not serve the brand folder at the addresses that index.html would need while developing.
 for (const name of ['auris-favicon-16.png', 'auris-color.svg'])
@@ -137,6 +137,23 @@ await writeFile(
       { name: 'Documentation', url: `${base}/docs` },
       { name: 'Quick start', url: `${base}/docs/quick-start` },
     ],
+  }),
+);
+// The simulation of Auris OS can be installed by itself, to see it on a whole screen.
+await writeFile(
+  join(output, 'os.webmanifest'),
+  JSON.stringify({
+    id: `${base}/os/simulator/`,
+    name: 'Auris OS (coming soon)',
+    short_name: 'Auris OS',
+    description: 'The vision for the Auris OS desktop, as a simulation. Auris OS is coming soon.',
+    lang: 'en',
+    start_url: `${base}/os/simulator/`,
+    scope: `${base}/os/`,
+    display: 'standalone',
+    background_color: '#04070B',
+    theme_color: '#04070B',
+    icons: [192, 512].map((size) => ({ src: `${base}/icons/os-${size}.png`, sizes: `${size}x${size}`, type: 'image/png', purpose: 'any maskable' })),
   }),
 );
 console.log(`${pages.length} pages.`);
