@@ -18,7 +18,7 @@ decisions stay: our own bootloader, only the radio driver from Espressif, and at
 | M4 Auris OTA core | 9 of 13 | The flash driver, the supervisor, the update, the settings store, diagnostics, the tests of power cuts, and recovery with U-04 are done. The signature check, and O0 to O2 with O5 are partly done. All of it is in `main`. Signed updates over the cable work on the ESP32, also after 13 real power cuts. Signed start works on the ESP32, and secure boot needs a second board |
 | M5 Packages and power | 10 of 19 | `auris build` checks what a package says about itself, and drivers can be in C, which works on the ESP32. A shell on the device works on the ESP32, also in a release, where each command is signed. It can show the pins of the board file. Files are still missing there, and settings work partly. The power service is partly done. UART, SPI, PWM, pulse capture and 1-Wire are done. They pass their tests on the ESP32, alone and all at once, with I2C beside them, but no real device was ever connected. Deep sleep, light sleep, schedules and the time of day work on the ESP32. A press of the BOOT button woke it from light sleep, tried once. Nobody has measured the current there |
 | M6 to M10 | none | Not started |
-| AR Application runtime | 2 of 17 | The tree of names, AR-14 to AR-17, comes first. It shows the system, the threads and the files in the shell, in the emulator and on the ESP32. The devices are still missing in it. The rest comes after M7 and before v0.1 |
+| AR Application runtime | 3 of 17 | The tree of names, AR-14 to AR-17, comes first. It shows the system, the threads and the files in the shell, in the emulator and on the ESP32. The devices are still missing in it. The rest comes after M7 and before v0.1 |
 | MP Micro Plus and Edge, AE Application ecosystem | none | Not started. After v0.1 |
 | Nano and Lite | 5 of 6 | Both run on the ESP32, with settings in both, and signed updates over the cable in Lite. The decision about a preview is open |
 
@@ -459,7 +459,8 @@ pins of M5, so they reach `main` after those.
 - [x] **AR-15** The system, the threads and the files in the tree, with commands in the shell
   Done in the emulator, in Micro, Nano and the smaller Lite, and [on the ESP32](../benchmarks/tree-esp32.txt) in Micro: `ls`, `cat` and `stat`, also in a signed release. Each value is compared with the command that shows it too. On the computer, a test compares the tree with the [page of names](names.md). It takes 4,080 bytes of flash and no memory of its own. To test again: `scripts/shell_test.sh emulator tree`.
 - [ ] **AR-16** The devices of the board file in the tree
-- [ ] **AR-17** Move through the tree in `auris shell`, with `cd` and `pwd`
+- [x] **AR-17** Move through the tree in `auris shell`, with `cd` and `pwd`
+  Done on the computer, which remembers the folder and sends [whole paths](../apps/docs/content/docs/cli/shell.md#move-through-the-tree). The device does not grow for it. Passed with the shell of the device on a pretended cable, and in the emulator in Micro, Nano and the smaller Lite, also in a signed release. Not tried on the ESP32. To test again: `scripts/shell_test.sh emulator tree`.
 - [ ] **AR-01** Measure and decide: a separate program runs on the ESP32, from flash and from RAM
 - [ ] **AR-02** Interface between applications and the system, version 1
 - [ ] **AR-03** SDK for applications, with `auris app create` and `auris app build`

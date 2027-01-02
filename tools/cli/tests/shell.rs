@@ -23,9 +23,11 @@ use std::{
 use auris_clock::{Answer, Change, Clock, Moment, Reading, Source, Utc, What};
 use auris_crash::{Kind, Record, Text};
 use auris_link::{Reader, Receiver, encode, room};
+use auris_names::{Entry, Tree};
 use auris_shell::{
     Activity, App, Arguments, BUFFER, Commands, Device, Groups, Guard, MAX_FRAME, NotChanged,
     Reply, Request, SIGNED_BUFFER, Shell, SignedShell, Sleep, State, Thread,
+    tree::{self, Facts, Key, Look},
 };
 use common::{Board, CTRL_C, DOWN, ENTER, MAKING, Terminal, UP, auris};
 use p256::ecdsa::{Signature, VerifyingKey, signature::Verifier};
@@ -77,6 +79,56 @@ const APPS: &Commands = &Commands::new(&[
         )],
     ),
 ]);
+
+/// The tree of names, with the texts of `auris::tree!`. Beside it, a command that takes any text.
+const TREE: &Commands = &Commands::new(&[&App::whole_program(&[
+    auris_shell::Command::new(
+        "ls",
+        "<folder>",
+        "Lists a folder, such as / or /sys",
+        |_, a| look(Look::Ls, a),
+    ),
+    auris_shell::Command::new(
+        "cat",
+        "<path>",
+        "Shows a value or a file, such as /sys/uptime",
+        |_, a| look(Look::Cat, a),
+    ),
+    auris_shell::Command::new("stat", "<path>", "Says what has this name", |_, a| {
+        look(Look::Stat, a)
+    }),
+    auris_shell::Command::new("say", "<text>", "Says it", |_, mut a| {
+        let text = a.take::<&str>()?;
+        let out = a.end()?;
+        Some(writeln!(out, "it says {text}").map_err(Into::into))
+    }),
+])]);
+
+fn look(how: Look, mut arguments: Arguments) -> Option<auris_shell::Result> {
+    static NAMES: Tree<Key> = Tree::new(&[
+        Entry::new("boot", tree::BOOT),
+        Entry::new("proc", tree::PROC),
+        Entry::new("sys", tree::SYS),
+    ]);
+    let path = arguments.take::<&str>()?;
+    let out = arguments.end()?;
+    let mut hardware = Chip::new().hardware;
+    Some(tree::look(how, &NAMES, &mut hardware, path, out).map(|_| ()))
+}
+
+impl Facts for Hardware {
+    fn layout(&mut self) -> &'static str {
+        "micro"
+    }
+
+    fn slot(&mut self) -> Option<char> {
+        Some('a')
+    }
+
+    fn reset(&mut self) -> &'static str {
+        "power"
+    }
+}
 
 fn level(cx: &dyn Any, app: &str, mut arguments: Arguments) -> Option<auris_shell::Result> {
     let value = arguments.take::<u8>()?;
@@ -300,6 +352,16 @@ impl Chip {
         Self {
             commands: APPS,
             shell: Shell::new("lamp", APPS),
+            ..Self::new()
+        }
+    }
+
+    fn with_tree() -> Self {
+        Self {
+            commands: TREE,
+            shell: Shell::new("lamp", TREE),
+            // So that an answer is right below its line.
+            prints: b"",
             ..Self::new()
         }
     }
@@ -945,6 +1007,93 @@ fn a_person_types_with_history_and_tab() {
     terminal.press("\x04");
     assert_eq!(terminal.end(), Some(0));
     assert!(terminal.echoes(), "the terminal is as before");
+}
+
+#[test]
+fn a_person_moves_through_the_tree() {
+    let board = Running::new(Chip::with_tree());
+    let mut terminal = board.open();
+    terminal.press("pwd\r");
+    terminal.wait_for("lamp> pwd\n/\n");
+    // Each waits for the one before, also for the answer to `cd`.
+    terminal.press("cd sys\rcat uptime\rcd ../proc/3\rcat priority\rpwd\r");
+    terminal.wait_for("lamp> cd sys\nlamp /sys> cat uptime\n");
+    terminal.wait_for("1 min 1 s\n");
+    terminal.wait_for("lamp /proc/3> cat priority\n");
+    terminal.wait_for("lamp /proc/3> pwd\n/proc/3\n");
+    // It stays where it was.
+    for (line, problem) in [
+        ("cd nowhere", "nothing has this name"),
+        ("cd name", "this is no folder"),
+        ("cd a b", "cd takes one folder"),
+        ("cd caf\u{e9}", "only ASCII"),
+        ("pwd x", "does not take these arguments"),
+    ] {
+        terminal.press(&format!("{line}\r"));
+        terminal.wait_for(problem);
+        terminal.wait_for("\nlamp /proc/3>");
+        assert!(
+            terminal.screen.text().ends_with("\nlamp /proc/3>"),
+            "{line}"
+        );
+    }
+    terminal.press("\x0csay ../sys\r");
+    terminal.wait_for("it says ../sys\n");
+    // What the device answers to `cd` and Tab is not shown.
+    terminal.press("\x0ccd\rcat sy\t");
+    terminal.wait_for("lamp> cat sys/");
+    terminal.press("\t");
+    terminal.wait_for("reset  uptime  version\n");
+    terminal.press("u\t");
+    terminal.wait_for("lamp> cat sys/uptime");
+    terminal.press("\r");
+    terminal.wait_for("1 min 1 s\n");
+    let text = terminal.screen.text();
+    assert!(!text.contains("folder"), "{text}");
+    terminal.press("\x04");
+    assert_eq!(terminal.end(), Some(0));
+}
+
+/// The threads get new numbers, so the folder of one may be that of another.
+#[test]
+fn a_restart_goes_back_to_the_root() {
+    for is_after in [false, true] {
+        let board = Running::new(Chip::with_tree());
+        let mut terminal = board.open();
+        terminal.press("cd /proc/3\r");
+        terminal.wait_for("lamp /proc/3>");
+        let mut chip = board.chip();
+        // At the next frame.
+        chip.resets_at = Some((chip.requests, is_after));
+        drop(chip);
+        terminal.press("uptime\r");
+        terminal.wait_for("1 min 1 s\n");
+        terminal.wait_for("\nlamp>");
+        assert!(terminal.screen.text().ends_with("\nlamp>"));
+    }
+}
+
+/// The owner signs the whole path, and the device runs just that.
+#[test]
+fn a_release_gets_the_whole_path() {
+    let mut chip = Chip::with_tree();
+    chip.hardware.keys = vec![(2, signer().1.clone())];
+    chip.signed = Some(Chip::signed(TREE));
+    let board = Running::new(chip);
+    let mut terminal = board.open();
+    terminal.press("cd /sys\rcat version\r");
+    terminal.wait_for("lamp /sys> cat version\n0.3.0\n");
+    // One to sign in, and one for each command.
+    assert_eq!(board.chip().hardware.checks, 3);
+}
+
+/// Without the tree, the device gets the line as it is.
+#[test]
+fn a_program_without_the_tree_has_no_cd() {
+    let board = Running::new(Chip::with_apps());
+    let mut terminal = board.open();
+    terminal.press("cd /sys\r");
+    terminal.wait_for("no such command");
 }
 
 /// Several lines at once, as after a paste. Each waits for the one before.

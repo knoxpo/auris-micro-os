@@ -172,6 +172,12 @@ class Person:
                     break
         return False
 
+    def answers(self, keys, answer):
+        """Whether a whole row has this text after the keys."""
+        start = len(self.seen)
+        row = re.compile(rb"(?:\n|\x1b\[J)" + re.escape(answer) + rb"\r\n")
+        return self.types(keys, answer + b"\r\n") and row.search(self.text(start)) is not None
+
     def text(self, start=0):
         return re.sub(rb"\x1b\[[0-9;]*m", b"", self.seen[start:])
 
@@ -1286,6 +1292,7 @@ def tree():
         ends("", line, 2, "does not take these arguments")
     used_stack("tree", ends("", "threads", 0, "console"), "console")
     check("nothing else in flash has changed", system_flash() == before)
+    moves(rows["console"][1])
     ends("", "restart", 0, "the outputs are off, and the device restarts")
     check("the device starts again", starts_again())
     # The emulator does not say why it started.
@@ -1311,6 +1318,27 @@ def devices():
         ends("", f"cat {path}", 1, "nothing has this name")
 
 
+def moves(thread):
+    """`cd` and `pwd`, which only the computer knows. The thread is that of the shell."""
+    person = Person()
+    good = person.types(b"", b"Ctrl-D ends") and person.types(b"cd sys\r", b"shell-test /sys> ")
+    check("a person goes to a folder", good, person.seen)
+    good = person.types(b"cat ver\t", b"/sys> cat version") and person.answers(b"\r", b"0.0.1")
+    check("Tab completes a name there, and the command gets its whole path", good, person.seen)
+    good = person.types(b"cd nowhere\r", b"nothing has this name") and person.types(b"pwd\r", b"> pwd\r\n/sys\r\n")
+    check("a folder that is not there changes nothing", good, person.seen)
+    good = person.types(b"cd /mnt/scratch\r", b"shell-test /mnt/scratch> ")
+    good = good and person.types(b"write a.txt ../b\r", b"> write a.txt ../b\r\n") and person.answers(b"cat a.txt\r", b"../b")
+    check("a file there gets its text unchanged", good, person.seen)
+    good = person.types(b"rm a.txt\r", b"> rm a.txt\r\n") and person.types(b"cat a.txt\r", b"there is no such file or folder")
+    check("and can be removed", good, person.seen)
+    good = person.types(f"cd /proc/{thread}\r".encode(), f"shell-test /proc/{thread}> ".encode()) and person.answers(b"cat name\r", b"console")
+    check("the folder of a thread", good, person.seen)
+    good = person.types(b"restart\r", b"the volumes are ready", 120) and person.types(b"pwd\r", b"shell-test> pwd\r\n/\r\n")
+    check("after a restart, the folder is the root", good, person.seen)
+    check("Ctrl-D ends it", person.end() == 0, person.seen)
+
+
 def tree_signed():
     """The same in a release: only the owner of the key can look."""
     global everything
@@ -1328,6 +1356,11 @@ def tree_signed():
     before = ends("", "pins", 0, "NAME")
     devices()
     check("the command pins shows the same pins for the devices", all(re.search(rf"^{name} +{pin} ", before, re.M) for name, (_, _, pin) in DEVICES.items()), before)
+    person = Person()
+    good = person.types(b"", b"Ctrl-D ends") and person.types(b"cd /dev/light\r", b"shell-test /dev/light> ")
+    good = good and person.types(b"cat dr\t", b"> cat driver") and person.answers(b"\r", b"auris-gpio-led")
+    check("release: the whole path is signed", good, person.seen)
+    check("Ctrl-D ends it", person.end() == 0, person.seen)
     ends("no pin has changed", "pins", 0, before)
     ends("without volumes there are no files", "cat scratch/big", 1, "a path is like /")
     used_stack("tree, release", ends("", "threads", 0, "console"), "console")

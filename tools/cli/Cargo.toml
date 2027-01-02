@@ -36,6 +36,7 @@ zeroize.workspace = true
 
 [dev-dependencies]
 auris-chip-esp32.workspace = true
+auris-names.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true

@@ -140,6 +140,7 @@ dependencies = [
  "auris-crash",
  "auris-link",
  "auris-log",
+ "auris-names",
  "auris-ota",
  "auris-ota-link",
  "auris-pack",

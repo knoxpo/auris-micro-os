@@ -178,6 +178,7 @@ lamp> ls /dev/gpio/23
 
 `/dev/light` and `/dev/gpio/23` are the same device. The tree shows what the board file says. It does not ask the device, so it cannot tell you whether something is connected.
 
+- **`cd` and `pwd`** are in [`auris shell`](../cli/shell.md#move-through-the-tree), which sends whole paths.
 - **It is only for looking.** Nothing is changed through it, and a program reads these values with its own calls.
 - **Nothing secret has a name there:** no keys, no settings, no raw memory and no raw flash.
 - **A value that the device does not know** is `not known`. The emulator does not know why it started.

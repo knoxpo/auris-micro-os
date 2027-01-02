@@ -139,7 +139,7 @@ impl Line {
 
     /// Tab: completes the name of a command, with that of its app, or shows what fits.
     fn complete(&mut self, commands: &[Command]) -> Action {
-        let before: String = self.text[..self.cursor].iter().collect();
+        let before = self.before();
         let start = before.trim_start();
         // Behind the name, what the command takes.
         let is_there = |c: &&Command| {
@@ -151,28 +151,39 @@ impl Line {
             return Action::Show(there);
         }
         let calls = commands.iter().map(|c| (c, c.call()));
-        let fits: Vec<_> = calls.filter(|(_, call)| call.starts_with(start)).collect();
-        let Some((_, first)) = fits.first() else {
-            return Action::None;
+        let (fits, calls): (Vec<_>, Vec<_>) =
+            calls.filter(|(_, call)| call.starts_with(start)).unzip();
+        match self.fill(start, &calls) {
+            true => Action::None,
+            false => Action::Show(fits.into_iter().cloned().collect()),
+        }
+    }
+
+    /// What is in front of the cursor.
+    pub fn before(&self) -> String {
+        self.text[..self.cursor].iter().collect()
+    }
+
+    /// Goes on with what all of these start with. Each starts with what was typed. A single one is whole, and a
+    /// space comes behind it, or nothing behind a folder. Returns false if there is something to choose.
+    pub fn fill(&mut self, typed: &str, fits: &[String]) -> bool {
+        let Some(first) = fits.first() else {
+            return true;
         };
-        // What all of them start with.
-        let same = |call: &str| {
-            let pairs = first.chars().zip(call.chars());
+        let same = |fit: &String| {
+            let pairs = first.chars().zip(fit.chars());
             pairs.take_while(|(a, b)| a == b).count()
         };
-        let common = fits.iter().map(|(_, call)| same(call)).min().unwrap_or(0);
-        let typed = start.chars().count();
+        let common = fits.iter().map(same).min().unwrap_or(0);
+        let typed = typed.chars().count();
         let mut rest: Vec<char> = first.chars().take(common).skip(typed).collect();
-        if fits.len() == 1 && self.text.get(self.cursor) != Some(&' ') {
+        if fits.len() == 1 && !first.ends_with('/') && self.text.get(self.cursor) != Some(&' ') {
             rest.push(' ');
-        }
-        if rest.is_empty() {
-            return Action::Show(fits.into_iter().map(|(c, _)| c.clone()).collect());
         }
         let count = rest.len();
         self.text.splice(self.cursor..self.cursor, rest);
         self.cursor += count;
-        Action::None
+        count > 0
     }
 
     /// The part around the cursor that has room in this many columns, and the column of the cursor in it.

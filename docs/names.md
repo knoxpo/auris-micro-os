@@ -10,7 +10,8 @@ of it. The [proposal](../proposals/resources-and-system.md) has the reasons, and
 - **The tree is for looking.** Nothing is changed, switched or measured through it. A program keeps its typed calls.
 - **Each value has one source,** which is the code that a command of the shell already asks. The tree keeps no copy.
 - **A name without a source is not there.** Hardware that the device does not have is absent.
-- **A path is absolute and starts with `/`.** Capital and small letters differ. `.` and `..` are no names, and a path with one
+- **A path is absolute and starts with `/`.** Only `auris shell` on the computer has [a folder](../apps/docs/content/docs/cli/shell.md#move-through-the-tree),
+  and makes whole paths of it. Capital and small letters differ. `.` and `..` are no names, and a path with one
   of them is refused.
 - **Never in the tree:** keys, secrets, raw memory, raw flash, and settings. Settings have commands of their own.
 - A program has the tree only if it names its commands.
