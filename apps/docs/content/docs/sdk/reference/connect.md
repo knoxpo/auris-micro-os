@@ -42,5 +42,7 @@ These names are in the module `auris::connect`, with the feature `connect` of th
 ::api-inside crates/pairing/src/label.rs DeviceId
 - bytes: The 16 bytes, as they go into the answer to `GetDevice`.
 
+::api-inside crates/pairing/src/factory.rs read_factory_data
+
 ::api-inside crates/pairing/src/lib.rs Refusal
 - Refusal: Why the door said no to a phone.

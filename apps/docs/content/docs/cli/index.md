@@ -21,6 +21,7 @@ code: [tools/cli/src/main.rs, tools/cli/src/output.rs, tools/cli/src/port.rs]
 | [`auris ota`](ota.md) | Makes a key, signs a release, and sends it to a device that runs |
 | [`auris ota recover`](../ota/recovery.md) | Sends a program to a bootloader that has none it can start |
 | [`auris start-key`](../ota/signed-start.md) | Makes the key for signed start |
+| [`auris provision`](provision.md) | Gives a device its identity and the code for its label |
 | [`auris driver new`, `auris driver test`](driver.md) | Starts a driver of your own from a template, and runs its tests |
 | `auris board check`, `auris board init` | [Checks](../boards/checks.md) a board file, and starts a new one |
 | `auris inspect pins`, `auris inspect memory` | Shows the wiring of the project, and what takes its flash and memory |

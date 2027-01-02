@@ -5,8 +5,8 @@ Status: **proposal of 28 December 2026.** The method was agreed that day: `w0` a
 rely on it, and print no label yet.** What has to happen first is [at the end](#before-the-first-label).
 
 It belongs to the [proposal for pairing](connect-pairing.md). The device never does this calculation. The app does it for each
-new pairing, and `auris provision` once for each device. Neither exists yet. There is only this page, and
-[test values](#test-values) for both.
+new pairing, and `auris provision` once for each device. [`auris provision`](../apps/docs/content/docs/cli/provision.md) is built, and
+tested on a computer only. The app does not exist yet. There are [test values](#test-values) for both.
 
 ## The rule, version 1
 
@@ -224,7 +224,7 @@ Two more, to show what a change does:
 | `answer` | 18 | The first answer of a device, and `taken`, `newer` or `refused` |
 
 They come from a [second version in Python](../tools/cli/tests/label_keys/label_keys.py), which has its own `scrypt` and P-256
-and needs nothing but Python. So far it is the only version that does all steps. These checked it:
+and needs nothing but Python. `auris provision` does all steps too, and gets the same 12 records. These checked the Python:
 
 | What | With |
 |---|---|
@@ -326,10 +326,20 @@ that nobody should share a picture of it.
 **Whether the label file is kept is open** ([question 6](#to-decide)). Kept, it is a list of the codes of all devices. Each of them is
 enough to pretend to be that device. Deleted, a lost label means the cable.
 
-## What `auris provision` still needs
+## What `auris provision` needs
 
-The first half is in `crates/pairing/src/label.rs`: ID, code and QR text from random numbers that the caller brings. The
-[`auris` command](../tools/cli) has no `provision` yet.
+**Points 1 to 10 are built, and tested on a computer** with a stand-in for the board. Point 11 is missing. What was chosen while building:
+
+- **The hash is our own**, in [`scrypt.rs`](../tools/cli/src/provision/scrypt.rs), about 100 lines on the `sha2` that is there. That goes against the
+  rule that Auris writes no hash where a used one exists. The reason: no package was approved. It gives three test values of RFC 7914 and the 12
+  cases of this page, and clears its memory. [Question 2](#to-decide) stays open, and a package can take its place.
+- **The factory data** is described in [`factory.rs`](../crates/pairing/src/factory.rs): a name, ID, record and checksum, 272 bytes, at the
+  start of each of the first two sectors. Serial number and board are not in it, because nothing uses them. Another format gets another name.
+- **The label file** has the ID, the code and the QR text. The QR code is not in it as a picture.
+- **Numbers from the system** work on macOS and Linux. On Windows the command says that it cannot do it.
+- **Ctrl-C** in the middle can leave a folder with the record behind, which only its owner can open.
+
+The list as it was written before:
 
 1. **The hash.** A package for `scrypt`, [below](#which-package-for-scrypt).
 2. **Steps 5 to 7**, on `p256` 0.13.2, which the command already has. Then the record, checked against the test values.

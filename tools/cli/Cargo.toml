@@ -22,6 +22,7 @@ auris-log.workspace = true
 auris-ota.workspace = true
 auris-ota-link.workspace = true
 auris-pack.workspace = true
+auris-pairing.workspace = true
 auris-shell.workspace = true
 cliclack.workspace = true
 console.workspace = true

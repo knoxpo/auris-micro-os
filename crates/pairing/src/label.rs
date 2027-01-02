@@ -5,6 +5,8 @@
 
 use core::fmt;
 
+use zeroize::Zeroize;
+
 /// `A` to `Z` and `2` to `9`, without `O` and `I`.
 const ALPHABET: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 /// In front of the code in the QR code: what it is, and the version of this text.
@@ -64,6 +66,12 @@ impl LabelCode {
         text[..8].copy_from_slice(QR);
         text[8..].copy_from_slice(&self.0);
         text
+    }
+}
+
+impl Drop for LabelCode {
+    fn drop(&mut self) {
+        self.0.zeroize();
     }
 }
 

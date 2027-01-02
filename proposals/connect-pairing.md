@@ -176,7 +176,7 @@ Sizes are calculated from the format of `crates/storage`, not measured.
 | Count of tries | Settings | 1, or 32 in flash | Stays |
 | Name | Settings | Up to 32, or 48 in flash | Cleared |
 
-- Factory data has no format yet. Each of the two copies gets a sector of its own and a checksum. The program
+- Factory data has [its own format](../crates/pairing/src/factory.rs). Each of the two copies has a sector of its own and a checksum. The program
   only reads it.
 - **A phone is one record**, with its role. So a power cut leaves the whole phone or none, and never an owner
   without a key. The owner is the phone with that role.
@@ -317,7 +317,7 @@ The new code goes into `crates/pairing`. It knows neither Bluetooth nor a chip, 
 | | Step | Done when | Can start |
 |---|---|---|---|
 | 1 | Rules and records: 60 seconds, tries, waits, one proof, phones, owner, reset. More room in `crates/storage` | With a simulated flash, the power goes at every write. No try comes back, there are never two owners, and no phone is there in part. The count also works with full settings | **Now** |
-| 2 | `auris provision`: device ID, code, text of the QR code, factory data | A second version in Python gets the same values. A damaged copy is replaced by the other. The code is only on the label file, in no other output | **Now**: ID, code and QR text. The rest after the test of `scrypt` on the oldest phone |
+| 2 | `auris provision`: device ID, code, text of the QR code, factory data | A second version in Python gets the same values. A damaged copy is replaced by the other. The code is only on the label file, in no other output | **Built**, and tested like that on a computer, with a stand-in for the board. [How to use it](../apps/docs/content/docs/cli/provision.md). Not on the ESP32, and not reviewed. The cost can still change after the test of `scrypt` on the oldest phone |
 | 3 | Stored Bluetooth keys in `auris::bluetooth` | Two hosts on a computer: after a restart, a known phone connects without the button, and a new one does not | **Built**, and tested like that. [What it does](#stored-bluetooth-keys). On the ESP32 [with a simulated phone, without the radio](../benchmarks/connect-test-esp32.txt) and without a restart. Not with a real phone |
 | 4 | SPAKE2+, device side | The values of the RFC, 200 random cases against Python, all bad points and shares, and both sides against `spake2plus`. In the emulator, no secret is left on the stack. Size, stack and instructions are written down | **Built**, and tested like that. [What it does](#step-4-the-check-of-the-label-code). On the ESP32 [with a simulated phone and without the radio](../benchmarks/connect-test-esp32.txt), not with a real phone, and not reviewed |
 | 5 | Proof with the phone key | Fixed test values from a second version. A replay, a changed byte and a swapped direction are refused | **Built**, and tested like that. [What it does](#the-proof-of-a-known-phone). On the ESP32 [with a simulated phone and without the radio](../benchmarks/connect-test-esp32.txt), not with a real phone, and not reviewed |
@@ -481,10 +481,8 @@ and the two test programs kept their records in memory.
 - **The outside review.**
 - **A run with a real phone.** The times in the table are estimates. In [step 7](#step-7-all-parts-together) the check ran on the ESP32, with
   a simulated phone and without the radio, and was measured there. Other chips were not measured, also not their stack.
-- **A program that makes `w0` and `w1` from the code.** [The rule](connect-label-keys.md) is written byte by byte and has
-  test values. Neither `auris provision` nor an app uses it yet.
-- **`scrypt`.** The tests begin with `w0` and `w1`, so nothing checks the way from the code to them. The Python on the
-  computer that ran the tests has no `scrypt`.
+- **An app that makes `w0` and `w1` from the code.** [The rule](connect-label-keys.md) is written byte by byte and has
+  test values. `auris provision` uses it, and no app does yet.
 - **The device cannot know whether random numbers are good.** It refuses an error, zeros, and what is too large. It does
   not notice a generator that repeats itself.
 - **Time differences**, as [above](#a-notice-about-the-library-for-p-256).
@@ -1082,7 +1080,8 @@ restart, `ForgetOthers` does not.
   31 December 2026, and [an iPhone](../docs/iphone-as-phone.md) on 1 January 2027, both with a test tool. So did
   [an Android phone](../docs/android-as-phone.md), but only its radio was part of that.
 - **The app for a product.** Only the tools and phones of the tests know the other side.
-- **`scrypt` and the factory data.** A program has to bring the record of its label code itself.
+- **The factory data in a program.** `read_factory_data` reads what `auris provision` wrote, tested on a computer only. The example `connect` still
+  has a fixed record.
 - **Values in the stack of another thread**, [as with sealing alone](connect-sealing.md#what-it-does-not-do).
 
 ## Tests

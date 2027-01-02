@@ -1,8 +1,8 @@
-//! From the code on the label to what the device stores. `auris provision` does not make that yet, so these tests
-//! check its test values: those of a second version in Python, against P-256 of the package that the device uses.
+//! From the code on the label to what the device stores. These tests check the test values of `auris provision`:
+//! those of a second version in Python, against P-256 of the package that the device uses.
 //! proposals/connect-label-keys.md has the rule. **No outside expert has reviewed it.**
 //!
-//! `scrypt` itself is not checked here, because no package for it is in the repository. `label_keys.js` does that.
+//! `scrypt` itself is not checked here. `src/provision/scrypt.rs` does that, and `label_keys.js`.
 
 use std::{collections::HashMap, process::Command};
 

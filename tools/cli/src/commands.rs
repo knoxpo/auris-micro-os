@@ -3,8 +3,8 @@
 
 use crate::{
     IS_RELEASE, add, build, clock, completion, crashes, doctor, driver, explain, flash, inspect,
-    marketplace, monitor, new, ota, output::Failure, publish, recover, setup, shell, start_key,
-    testing, tools, wiring,
+    marketplace, monitor, new, ota, output::Failure, provision, publish, recover, setup, shell,
+    start_key, testing, tools, wiring,
 };
 
 pub struct Command {
@@ -555,6 +555,36 @@ off. Needs the program openssl. No key is ever overwritten.",
         options: &[],
         example: "auris start-key",
         run: start_key::run,
+    },
+    Command {
+        name: "provision",
+        about: "Give a device its identity and the code for its label",
+        word: "",
+        details: "\
+Makes a random ID and a random label code, writes the ID and a record that checks the code into the
+factory data of the board, and reads it back. The code itself goes only into the label file, which
+only you can read: ~/.auris/labels/<name>-<identity>.txt. It is never on the screen.
+
+A device that has an identity keeps it, unless you say --replace. Then its printed label is
+worthless, and phones that were paired do not recognise it any more, so its program has to forget
+them. Programs and settings stay. Run it in a project, which says where the factory data is.
+
+No outside expert has reviewed the pairing yet, so sell no device with such a label.",
+        options: &[
+            PORT,
+            flag(
+                "--label",
+                "<FILE>",
+                "where the label file goes. It must not be there yet",
+            ),
+            flag(
+                "--replace",
+                "",
+                "give a new identity to a device that has one. Its printed label is worthless then",
+            ),
+        ],
+        example: "auris provision",
+        run: provision::run,
     },
     Command {
         name: "time set",

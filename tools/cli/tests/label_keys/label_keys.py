@@ -3,8 +3,11 @@ RFC 7914, with only the library of Python. It is slow, clears nothing, and is on
 reviewed it.
 Usage: python3 -I label_keys.py              prints label_keys.txt, the fixed cases. It takes some minutes
        python3 -I label_keys.py random 20 7  20 random cases with a cheap hash, from the seed 7
-       python3 -I label_keys.py scrypt       checks scrypt with three of the test values of RFC 7914"""
-import hashlib, random, struct, sys
+       python3 -I label_keys.py scrypt       checks scrypt with three of the test values of RFC 7914
+       python3 -I label_keys.py device flash.bin label.txt  checks what `auris provision` wrote: the first two sectors
+                                             of the factory data, and the label file. With `slow` behind it, it also
+                                             calculates the record if this Python has no scrypt of its own"""
+import hashlib, random, re, struct, sys, zlib
 
 P = 0xFFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF
 ORDER = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
@@ -278,6 +281,31 @@ def rfc_7914(all_of_them):
         assert scrypt(secret, salt, n, r, p, 64).hex().startswith(expected), n
 
 
+def device(flash, label, slow):
+    """The factory data as crates/pairing/src/factory.rs describes it, and the label file, read a second time."""
+    text = re.fullmatch(
+        "auris label 1\ndevice ([0-9a-f]{32})\ncode (.{4})-(.{4})\nqr AURIS:1:(.{8})\n", open(label, newline="").read()
+    )
+    identity, code = bytes.fromhex(text[1]), text[2] + text[3]
+    assert code == text[4] and from_typed(code) == code
+    flash = open(flash, "rb").read()
+    first, second = flash[:4096], flash[4096:]
+    assert first == second and first[272:] == b"\xff" * 3824
+    data, checksum = first[:268], struct.unpack("<I", first[268:272])[0]
+    assert data[:20] == b"AFD1" + identity and data[-1] == 0 and zlib.crc32(data) == checksum
+    record = data[20:267]
+    assert record[:4] == VERSION + COST and any(record[4:20])
+    if hasattr(hashlib, "scrypt") and not slow:
+        global scrypt
+        scrypt = lambda secret, salt, n, r, p, length: hashlib.scrypt(
+            secret, salt=salt, n=n, r=r, p=p, maxmem=1 << 28, dklen=length
+        )
+    elif not slow:
+        return "the format is right, the record was not calculated"
+    assert from_code(code, COST, record[4:20])["record"] == record
+    return "the format and the record are right"
+
+
 arguments = sys.argv[1:]
 rfc_7914(arguments == ["scrypt"])
 if not arguments:
@@ -286,5 +314,7 @@ elif arguments[0] == "random":
     random_cases(int(arguments[1]), int(arguments[2]))
 elif arguments == ["scrypt"]:
     print("scrypt is right")
+elif arguments[0] == "device":
+    print(device(arguments[1], arguments[2], arguments[3:] == ["slow"]))
 else:
     sys.exit(__doc__)

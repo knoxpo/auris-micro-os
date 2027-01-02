@@ -72,7 +72,17 @@ pub fn run(
 
 /// Reads a part of the flash, and restarts the board. `doing` is for the spinner.
 pub fn read(port: &Path, part: Range<u32>, doing: &str) -> Result<Vec<u8>, Failure> {
-    let file = env::temp_dir().join(format!("auris-read-{}.bin", process::id()));
+    read_through(&env::temp_dir(), port, part, doing)
+}
+
+/// The same, but what it reads is for a moment in a file in this folder.
+pub fn read_through(
+    folder: &Path,
+    port: &Path,
+    part: Range<u32>,
+    doing: &str,
+) -> Result<Vec<u8>, Failure> {
+    let file = folder.join(format!("auris-read-{}.bin", process::id()));
     let (start, size) = (
         format!("{:#x}", part.start),
         format!("{:#x}", part.end - part.start),

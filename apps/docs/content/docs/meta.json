@@ -260,6 +260,7 @@
             "cli/power",
             "cli/tasks",
             "cli/time",
+            "cli/provision",
             "cli/add",
             "cli/marketplace",
             "cli/publish",

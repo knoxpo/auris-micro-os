@@ -29,7 +29,7 @@ use core::{cell::Cell, convert::Infallible, future::pending, mem, num::NonZeroU3
 
 use auris_bluetooth_device::Reason as Left;
 use auris_bluetooth_device::{AsGatt, Builder, Event, NoKey, Phone, Service, Uuid, Value, Write};
-pub use auris_pairing::{CodeRecord, DeviceId, Refusal};
+pub use auris_pairing::{CODE_RECORD, CodeRecord, DeviceId, Refusal, read_factory_data};
 pub use auris_protocol as protocol;
 use auris_protocol::{
     Answer, Characteristic, Connection, Header, Joiner, MAX_FRAME, Message, Received, Requests,

@@ -342,7 +342,7 @@ function auris(args: string[], shell: Shell): Answer {
     return { shell, lines: [line(help[`${name} ${rest[0]}`] ?? help[name] ?? data.overview, 'table')] };
   const command = find(name);
   const group = groups[command]?.map(([sub]) => `${command} ${sub}`);
-  if (group || ['test', 'bench', 'shell', 'start-key', 'explain', 'add', 'publish'].includes(command)) {
+  if (group || ['test', 'bench', 'shell', 'start-key', 'provision', 'explain', 'add', 'publish'].includes(command)) {
     if (group && !rest[0])
       throw new Refused(`\`${command}\` needs one more word. Use ${group.map((full) => `\`auris ${full}\``).join(' or ')}`);
     const full = group ? `${command} ${rest[0]}` : command;

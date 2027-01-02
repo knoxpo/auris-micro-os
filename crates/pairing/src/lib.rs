@@ -46,6 +46,7 @@
 #![forbid(unsafe_code)]
 
 mod code;
+mod factory;
 mod known;
 mod label;
 mod records;
@@ -59,6 +60,7 @@ pub use code::{
     Answer, CODE_ANSWER, CODE_BEGIN, CODE_CONFIRM, CODE_FIRST_ANSWER, CODE_RECORD, CODE_SHARE,
     Candidate, CodeRecord, ConnectionKeys,
 };
+pub use factory::{FACTORY_DATA, factory_data, from_factory_data, read_factory_data};
 pub use known::{
     CONTINUE, FIRST, FIRST_PROVE, KnownPhones, KnownProof, Proved, SECOND, SECOND_PROVE,
 };
