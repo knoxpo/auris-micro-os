@@ -2,11 +2,14 @@
 //! comes on, while the clock is moved forward and back.
 //!
 //! `scripts/schedule_test.sh` runs it, and compares the nights with the clock of the computer. A night takes one
-//! minute here. In the emulator, waiting takes the place of light sleep, and a restart that of deep sleep.
+//! minute here. With the feature `timed-wake` it runs other tests: a wake-up by time that is not use. In the emulator, waiting takes the place of light sleep, and a restart that of deep sleep.
 #![no_std]
 #![no_main]
 
-use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use core::{
+    ops::Range,
+    sync::atomic::{AtomicU32, Ordering::Relaxed},
+};
 
 use auris::{
     CheckIn, Duration, Supervisor, ThreadCx,
@@ -23,7 +26,10 @@ use auris_chip_esp32::{
     sleep as chip, timer,
 };
 use auris_kernel::{MAX_THREADS, info, processor_time};
-use auris_start_esp32::light::{asleep, long_sleeps};
+use auris_start_esp32::{
+    light::{asleep, long_sleeps},
+    sleep::{Settings, set_up},
+};
 
 auris::board!();
 
@@ -71,6 +77,8 @@ struct Before {
     /// On the wall, in milliseconds of the day.
     wall: u32,
     ticks: u64,
+    /// Since the start.
+    ms: u32,
 }
 #[auris::kept]
 static BEFORE: Kept<Before> = Kept::new();
@@ -79,11 +87,24 @@ static BEFORE_RUNS: AtomicU32 = AtomicU32::new(0);
 fn asleep_soon(cx: &ThreadCx) {
     let times = BEFORE_RUNS.fetch_add(1, Relaxed) + 1;
     let (wall, ticks) = (wall_ms(), chip::ticks());
-    BEFORE.set(cx, &Before { times, wall, ticks });
+    BEFORE.set(
+        cx,
+        &Before {
+            times,
+            wall,
+            ticks,
+            ms: now_ms(),
+        },
+    );
     println!("     before sleep {times}, at {wall}, slow clock {ticks}");
     if !matches!(sleep::now(cx), Err(StaysAwake::Lock("before"))) {
         println!("FAIL no sleep begins inside of `sleep::before`");
     }
+}
+
+/// Since the start.
+fn now_ms() -> u32 {
+    (timer::now() / 1000) as u32
 }
 
 /// Of the day in Berlin, in winter.
@@ -391,7 +412,103 @@ impl Test<'_> {
         );
     }
 
+    /// The setting `timed_wake_is_use = false`, in light sleep and then in deep sleep. `nights` counts the starts.
+    fn timed_wake(&mut self) {
+        const STEP_MS: u32 = 14_000;
+        const LIGHT: Settings = Settings {
+            wake_every: STEP_MS as u64 * 1000,
+            high: 0,
+            low: 0,
+            keep: 0,
+            buttons_high: 0,
+            buttons_low: 0,
+            light: true,
+            light_when_off: true,
+            after: AFTER_MS as u32,
+            timed_wake_is_use: false,
+        };
+        static IN_LIGHT: Settings = LIGHT;
+        static IN_DEEP: Settings = Settings {
+            light: false,
+            ..LIGHT
+        };
+        const SHORT: Range<u32> = 1_000..3_500;
+        const WHOLE: Range<u32> = AFTER_MS as u32..AFTER_MS as u32 + 2_500;
+        set_up(if self.progress.nights == 0 {
+            &IN_LIGHT
+        } else {
+            &IN_DEEP
+        });
+        // When it fell asleep, in milliseconds since the start.
+        let slept_at = |test: &Self| BEFORE.get(test.cx).map_or(0, |before| before.ms);
+        match self.progress.nights {
+            0 => {
+                let mut step = 0;
+                for (name, range) in [
+                    ("the start is use", WHOLE),
+                    ("a wake-up by time is not", SHORT),
+                    ("use after such a wake-up counts", WHOLE),
+                    ("a lock after one counts", 5_000..7_000),
+                    ("and the next one is short again", SHORT),
+                ] {
+                    let lock = match step {
+                        2 => {
+                            sleep::used();
+                            None
+                        }
+                        3 => Some(sleep::stay_awake("work", Duration::from_millis(9_000))),
+                        _ => None,
+                    };
+                    if let Some(lock) = lock {
+                        self.cx.sleep(Duration::from_millis(5_000));
+                        drop(lock);
+                    }
+                    let slept = self.sleeps_within(u64::from(STEP_MS) + 5_000).is_some();
+                    let awake = slept_at(self).wrapping_sub(step * STEP_MS);
+                    println!("     awake for {awake} ms, then {:?}", sleep::woken());
+                    self.check(
+                        slept && range.contains(&awake) && sleep::woken() == Some(Wake::Time),
+                        name,
+                    );
+                    step += 1;
+                }
+            }
+            1 => self.check(sleep::woken() == Some(Wake::Time), "the time woke it"),
+            2 => {
+                let awake = slept_at(self);
+                println!("     awake for {awake} ms");
+                self.check(
+                    SHORT.contains(&awake),
+                    "a wake-up by time from deep sleep is not use",
+                );
+            }
+            _ => {
+                let awake = slept_at(self);
+                println!("     awake for {awake} ms");
+                self.check(WHOLE.contains(&awake), "and use after it counts");
+                println!(
+                    "timed wake tests done, {}",
+                    if self.progress.failed {
+                        "FAILED"
+                    } else {
+                        "all passed"
+                    }
+                );
+                return;
+            }
+        }
+        set_up(&IN_DEEP);
+        if self.progress.nights == 2 {
+            sleep::used();
+        }
+        self.progress.nights += 1;
+        self.goes_off();
+    }
+
     fn run(&mut self) {
+        if cfg!(feature = "timed-wake") {
+            return self.timed_wake();
+        }
         match self.progress.nights {
             0 if sleep::woken().is_none() => {
                 self.by_itself();

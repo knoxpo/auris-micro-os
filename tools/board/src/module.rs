@@ -158,11 +158,13 @@ pub fn enough_power() -> bool {{
             light_when_off: {},
             // In milliseconds, or 0.
             after: {},
+            timed_wake_is_use: {},
         }};
         ::auris::sleep::__set_up(&SLEEP);",
             found.light,
             found.light_when_off,
-            found.after_seconds.unwrap_or(0) * 1000
+            found.after_seconds.unwrap_or(0) * 1000,
+            found.timed_wake_is_use
         );
         if !found.times.is_empty() {
             schedule = times(&found.times);

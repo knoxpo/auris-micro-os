@@ -3,8 +3,8 @@
 Status: written on 29 December 2026. **Deep sleep, off, light sleep in the idle time, wake locks,
 `auris inspect power`, the time of day, schedules and sleep after a time without use are built, and [run on the ESP32](../benchmarks/sleep-esp32.txt).** What Bluetooth, a clock part and a meter bring is not built. That Auris gets it was agreed the same day:
 light and deep sleep, waking by time and by a button, schedules, sleep after a time without use, all of it
-configurable, and a clock that is set by whatever connects. What is still open is [at the
-end](#decisions-for-the-owner).
+configurable, and a clock that is set by whatever connects. The owner agreed to all recommendations [at the
+end](#decisions-for-the-owner) on 2 January 2027, with two changes.
 
 Nothing here says how much current a device needs or how long a battery lasts, because nobody has measured that.
 
@@ -13,6 +13,7 @@ Nothing here says how much current a device needs or how long a battery lasts, b
 `[services.clock]`, everything in `auris::clock`, `auris time set` and `auris time zone`. The pages [Deep
 sleep](../apps/docs/content/docs/sdk/sleep.md), [Light sleep](../apps/docs/content/docs/sdk/light-sleep.md) and [The
 time of day](../apps/docs/content/docs/sdk/clock.md) describe them as they are. Then `after`, `wake_at`, `off_at`, `on_at`, `off_mode`,
+`timed_wake_is_use`,
 `used`, `before`, `set_after`, `set_wake_at` and `set_off`, on the page [Sleep by
 itself](../apps/docs/content/docs/sdk/sleep-schedules.md). Every other name in this document does not exist yet, neither in a program nor in a file. [What building it
 changed](#what-building-it-changed) has the places where the first design was wrong.
@@ -492,7 +493,7 @@ With `after = "5min"`, the device sleeps when nothing was used for that long. Th
 | Something typed on the cable, a session of `auris shell`, an update | By itself. What the program prints does not count |
 | `sleep::used()` | The program says so, for example when a sensor sees movement |
 | A phone that is connected | By itself, in phase 6 |
-| The start and each wake-up | The time begins anew |
+| The start and each wake-up | The time begins anew. For a wake-up by time, `timed_wake_is_use = false` switches that off |
 
 A [wake lock](#staying-awake) is not use. If the time runs out while one is held, the device sleeps as soon as
 it is let go.
@@ -518,7 +519,7 @@ A wake lock has a name and a time that it should not exceed.
 - It ends when the variable goes away, also if the function returns early.
 - Several can be held at once. The device sleeps when the last one ends.
 - **After its time it still holds, and the device warns,** in the log and in `auris inspect power`. To end it by
-  force would cut into the very work that it protects. A thread that hangs is the job of the supervisor, which
+  force would cut into the very work that it protects. It is still to come [before v0.1](#decisions-for-the-owner). A thread that hangs is the job of the supervisor, which
   restarts the device.
 - There is room for 8 at a time, plus those of the system. If none is free, `stay_awake` still keeps the device
   awake, but without its name in the list.
@@ -719,7 +720,9 @@ scripts/clock_test.sh emulator       # the time of day
 scripts/clock_test.sh board          # about 5 minutes
 scripts/clock_test.sh board night    # one night
 scripts/schedule_test.sh emulator       # after, wake_at, and three nights of a minute
+scripts/schedule_test.sh emulator timed-wake   # a wake-up by time that is not use
 scripts/schedule_test.sh board          # about 12 minutes
+scripts/schedule_test.sh board timed-wake      # has not run yet
 scripts/schedule_test.sh board night    # the same, and one night
 ```
 
@@ -887,10 +890,18 @@ and not 256.
 
 ## Decisions for the owner
 
+**All are decided.** Questions 4 and 17 on 30 December 2026, and the other 15 on 2 January 2027: the owner agreed to each
+recommendation, with two changes.
+
+- **Question 2:** for now Auris only warns. Before v0.1, a wake lock gets a time limit that ends it by force. Its length
+  is not decided yet. It is an [item of the roadmap](../docs/roadmap.md#m8-release-v01).
+- **Question 15:** whether a wake-up by time is use is a setting of each device, `timed_wake_is_use`. Without it, it is.
+  Built on the same day.
+
 | | Question | Recommended | Why, and what else |
 |---|---|---|---|
 | 1 | Is the full check of the program done at every wake-up from deep sleep? | **Yes, always, and measure it in step 1** | A shorter check would wake faster, but could start a damaged program. If the measured time is too long for a product, a shorter check can be proposed with numbers. With signed start it stays in any case |
-| 2 | A wake lock is held longer than its time. Warn, or let the device sleep anyway? | **Warn.** Built this way | Sleep would cut into work that asked not to be cut. The price: a mistake in a program can empty a battery, and only the warning shows it |
+| 2 | A wake lock is held longer than its time. Warn, or let the device sleep anyway? | **Warn.** Built this way | Sleep would cut into work that asked not to be cut. The price: a mistake in a program can empty a battery, and only the warning shows it. **Changed by the owner: a time limit that ends it comes before v0.1** |
 | 3 | Which phone may set the time? | **Every phone that proved the label code. The time zone only the owner** | Otherwise a device whose owner is away can keep a wrong time. The other way, owner only, is stricter: a second person could not move the time of `off_at` |
 | 4 | May the cable set the time in a release? | **Only with a signed command, if the release has a shell.** Decided by the owner on 30 December 2026, and built this way | Without a signature, whoever has the cable could switch the device off by its schedule. The price: a release without shell and phone never learns the time from the cable |
 | 5 | A sensor has only `wake_at`, and the time is unknown. Stay awake, or sleep? | **Stay awake, and warn at the build** | Sleep without a known end would look like a dead device. `wake_every` beside it solves it |
@@ -903,6 +914,6 @@ and not 256.
 | 12 | From which difference on is a change of the time a jump? | **More than 2 seconds.** Built this way | A smaller number reports corrections that nobody notices. It is one number in `crates/clock/src/rules.rs` |
 | 13 | Does `after` count by day in a device that goes off at night? | **Yes, `after` always counts.** Built this way. Without `after`, a minute is enough at night | A setting of its own for the night, such as `off_after`, would be one more name. A program can call `sleep::set_after` by the time of day |
 | 14 | How long does the device stay on at night without use, if `after` is not set? | **1 minute.** Built this way | It is one number in `crates/sleep/src/unused.rs` |
-| 15 | Is a wake-up by time use? | **Yes.** After it, the device is awake for the whole `after`. Built this way | Work in a thread can then finish without a lock. The price: a device with `wake_every` and a long `after` is awake long each time |
+| 15 | Is a wake-up by time use? | **Yes.** After it, the device is awake for the whole `after`. Built this way | Work in a thread can then finish without a lock. The price: a device with `wake_every` and a long `after` is awake long each time. **Changed by the owner: a setting for each device, and yes without it** |
 | 16 | Sleep by itself takes more flash than its goal. Is that all right? | **Yes, for now** | It is only in programs that ask for it. The way to deep sleep could be left out of a program that never uses it |
 | 17 | Does an open UART that receives keep the device out of light sleep? | **Yes.** Decided by the owner on 30 December 2026, and built this way | A byte that comes while the chip sleeps would be lost. The price: a program that listens all the time never saves power in its pauses |

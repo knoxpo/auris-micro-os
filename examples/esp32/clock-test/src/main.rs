@@ -187,6 +187,7 @@ fn test(cx: ThreadCx) -> ! {
             light: true,
             light_when_off: true,
             after: 0,
+            timed_wake_is_use: true,
         };
         auris_start_esp32::sleep::set_up(&LIGHT);
     }

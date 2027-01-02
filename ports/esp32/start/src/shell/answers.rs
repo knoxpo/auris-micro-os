@@ -405,7 +405,7 @@ fn last_use(out: &mut dyn core::fmt::Write) -> core::fmt::Result {
     use crate::itself::{self, By};
     let (ago, by) = itself::last_use();
     let by = match by {
-        By::Start => LastUse::Other("the start or a wake-up"),
+        By::Start | By::TimedWake => LastUse::Other("the start or a wake-up"),
         By::Cable => LastUse::Other("the cable"),
         By::Program => LastUse::Other("the program"),
         By::Time => LastUse::Other("the time was set"),
