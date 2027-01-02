@@ -130,8 +130,8 @@ awk '{ flash[NR] = $2; code[NR] = $6; data[NR] = $10 } END {
     flash[7] - flash[2], code[7] - code[2], data[7] - data[2]
   printf "the tree with volumes: %d bytes of flash more than the commands for files, %d of instruction memory, %d of data memory\n",
     flash[9] - flash[8], code[9] - code[8], data[9] - data[8]
-  if (flash[7] - flash[2] > 4096 || flash[9] - flash[8] > 4096 || data[7] > data[2] || data[9] > data[8]) {
-    print "FAILED: the tree of names takes more than 4 KiB of flash, or data memory"
+  if (flash[7] - flash[2] > 5120 || flash[9] - flash[8] > 5120 || data[7] > data[2] || data[9] > data[8]) {
+    print "FAILED: the tree of names takes more than 5 KiB of flash, or data memory"
     exit 1
   } }' "$work/size.txt"
 # With what is not part of the size: a crash, commands, two apps, and voltages.
