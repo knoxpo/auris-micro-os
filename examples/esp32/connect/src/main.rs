@@ -71,7 +71,7 @@ const OFF: Light = Light {
 static PRESSED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 static HELD: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
-#[auris::main(priority = 10, stack = 28672, threads = [door, button])]
+#[auris::main(priority = 10, stack = 29696, threads = [door, button])]
 fn main(cx: ThreadCx) -> ! {
     let bluetooth = match bluetooth::start(&cx) {
         Ok(bluetooth) => bluetooth,
