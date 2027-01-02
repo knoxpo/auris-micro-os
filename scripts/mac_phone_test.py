@@ -224,7 +224,7 @@ check(code == 0 and board.said.endswith("\nphone test done over the radio, all p
 check(len(limits) == 3 and limits[0] is None and 30 <= limits[1] <= 44 and limits[2] is None,
       f"it says how long the button may take only while it is connected: {limits}")
 before = len(lefts)
-code, board = run([phone, "--stay", "1", stand_in, "pressed"])
+code, board = run([phone, "--stay", "1", "1", stand_in, "pressed"])
 check(code == 0 and "it has lasted 1 seconds" in board.said and before and len(lefts) == 2 * before,
       "one long connection asks nothing of the Mac, because the app is alone in it")
 check(fails(run([phone, stand_in, "pressed"], cable=False), "the device was not reset"), "auris-phone hears why it does not work")

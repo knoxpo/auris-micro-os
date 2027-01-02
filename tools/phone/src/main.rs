@@ -11,8 +11,8 @@
 //! `--together <seconds>` comes next: it joins like that, and is then connected at the same time as the owner, which runs
 //! `story::together` too. `scripts/two_phones.py` starts both. With a stand-in, this plays both phones.
 //! `--breaks <number>` comes first, and breaks the connection so many times after the story.
-//! `--stay <seconds> <times>` joins as a user, and then holds one connection after the other for so long, with the app in
-//! the background.
+//! `--stay <seconds> <times>` holds one connection after the other for so long. With `--android`, the phone joins as a user
+//! first, and its app is in the background. Otherwise it comes after the story.
 //!
 //! It keeps its keys only in memory, and prints none.
 #![forbid(unsafe_code)]
@@ -180,11 +180,11 @@ fn be_long(
     (seconds, times): (usize, usize),
 ) -> Result<(), Bad> {
     let (program, bridge) = open(command, button)?;
-    // A simulated device has no owner yet, and this is its only phone.
-    let (kept, role) = if button == Button::StandIn {
-        (now(story(&bridge))?, Role::Owner)
-    } else {
+    // An Android phone joins the owner. Without one, this is the only phone, and becomes the owner.
+    let (kept, role) = if button == Button::Android {
         (now(joined(&bridge))?, Role::User)
+    } else {
+        (now(story(&bridge))?, Role::Owner)
     };
     if button == Button::Android {
         let hidden = Command::new(&command[0]).arg("behind").status();
