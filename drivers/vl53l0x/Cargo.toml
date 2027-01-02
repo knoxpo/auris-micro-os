@@ -12,6 +12,7 @@ publish = ["crates-io"]
 schema = 1
 kind = "driver"
 adi = 1
+provides = ["sensor.distance.v1"]
 stack_bytes = 208
 buffer_bytes = 12
 heap = false
@@ -23,4 +24,8 @@ type = "i2c"
 doctest = false
 
 [dependencies]
+auris-device.workspace = true
 embedded-hal.workspace = true
+
+[dev-dependencies]
+auris-device = { workspace = true, features = ["simulated"] }

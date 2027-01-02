@@ -36,7 +36,7 @@ pub fn run(options: &Options, json: bool) -> Result<String, Failure> {
     let (here, locked) = (project::here()?, options.has("--locked"));
     let project = match options.has("--no-build") {
         true => project::find(&here)?,
-        false => project::find_to_build(&here, locked)?,
+        false => project::find_to_build(&here, locked, options.has("--release"))?,
     };
     let port = match options.value("--port") {
         None if !dry_run => port::ask(),

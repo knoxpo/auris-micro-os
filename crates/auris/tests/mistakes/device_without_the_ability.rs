@@ -1,7 +1,11 @@
 use auris::device::{
     Error, Reading,
+    climate::v1::ClimateSensor,
+    distance::v1::DistanceSensor,
+    humidity::v1::HumiditySensor,
     light::v1::{Color, Dim, Light, Lights},
     light_sensor::v1::{ContinuousLight, Illuminance, LightLimits, LightSensor},
+    temperature::v1::TemperatureSensor,
 };
 
 struct Lamp;
@@ -22,6 +26,10 @@ fn color(_: impl Light + Color) {}
 fn row(_: impl Lights) {}
 fn sensor(_: impl LightSensor) {}
 fn continuous(_: impl LightSensor + ContinuousLight) {}
+fn temperature(_: impl TemperatureSensor) {}
+fn humidity(_: impl HumiditySensor) {}
+fn climate(_: impl ClimateSensor) {}
+fn distance(_: impl DistanceSensor) {}
 
 fn main() {
     light(Lamp);
@@ -50,4 +58,20 @@ fn main() {
     //~ error at `Eye`: `Eye` cannot measure light continuously
     //~ also: this program needs a continuous measurement
     //~ also: choose a driver that provides `sensor.light.continuous.v1`
+    temperature(Eye);
+    //~ error at `Eye`: `Eye` is no temperature sensor
+    //~ also: this program needs a temperature sensor
+    //~ also: choose a driver that provides `sensor.temperature.v1`
+    humidity(Eye);
+    //~ error at `Eye`: `Eye` is no humidity sensor
+    //~ also: this program needs a humidity sensor
+    //~ also: choose a driver that provides `sensor.humidity.v1`
+    climate(Eye);
+    //~ error at `Eye`: `Eye` does not measure temperature and humidity at once
+    //~ also: this program needs both values of one moment
+    //~ also: choose a driver that provides `sensor.climate.v1`
+    distance(Eye);
+    //~ error at `Eye`: `Eye` is no distance sensor
+    //~ also: this program needs a distance sensor
+    //~ also: choose a driver that provides `sensor.distance.v1`
 }

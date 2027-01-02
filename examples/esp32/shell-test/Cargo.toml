@@ -14,6 +14,12 @@ shell = ["auris/shell"]
 crash-once = []
 # Commands of the program itself, for the same reason.
 commands = ["shell"]
+# Settings with a name and a type, and the commands for them.
+settings = ["shell", "auris/settings"]
+# Volumes, and the commands for files.
+files = ["shell", "auris/storage"]
+# The shell beside updates, in one thread. Both use the settings in flash.
+updates = ["shell", "auris/update"]
 # The key in AURIS_SHELL_KEY may sign in. For a build with `auris/shell-signed`, as `auris build --release` makes.
 # The emulator has no noise source, so the program pretends to have one there. A chip ignores that.
 key = ["shell", "auris-chip-esp32/pretend-noise"]

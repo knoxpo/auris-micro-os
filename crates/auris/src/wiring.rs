@@ -20,7 +20,10 @@ pub use auris_start_esp32::wiring::{
 pub use auris_start_esp32::wiring::{i2c_bus as __i2c_bus, pin as __pin};
 pub use auris_vl53l0x::{Distance, Reason as NoDistance};
 
-use crate::{Deadline, Duration, Instant, ThreadCx, TimedOut, device::light};
+use crate::{
+    Deadline, Duration, Instant, ThreadCx, TimedOut,
+    device::{distance, light},
+};
 
 /// What a sensor measured, and when it was done. How old it may be is for the program to say.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -181,6 +184,17 @@ impl DistanceSensor {
         Self { bus }
     }
 
+    /// For a program that takes any distance sensor, with the trait `DistanceSensor` of `auris::device`.
+    ///
+    /// What it gives keeps the sensor until it is dropped, also if nothing uses it any more. To call
+    /// `measure` in the same function, pass it on directly or `drop` it first.
+    pub fn in_thread<'a>(
+        &'a mut self,
+        cx: &'a ThreadCx,
+    ) -> impl distance::v1::DistanceSensor + use<'a> {
+        Vl53l0x::new(self.bus.in_thread(cx)).with_clock(ThreadClock::new(cx))
+    }
+
     /// Measures once. The thread sleeps for about 40 ms, or half a second if the sensor stops
     /// halfway, and as long as other threads use the bus. Without a sensor it fails at once, and
     /// one that comes back works at the next call.
@@ -261,6 +275,7 @@ impl DelayNs for Sleep<'_> {
 }
 
 // One file for each. What such a driver has for programs is public there and named here.
+mod bits;
 mod low_output;
 mod one_wire;
 mod outside;
@@ -269,6 +284,9 @@ mod pwm;
 mod spi;
 mod uart;
 
+#[cfg(feature = "async")]
+pub use bits::TaskBits;
+pub use bits::{BitPulses, ThreadBits};
 #[doc(hidden)]
 pub use low_output::__LowOutput;
 #[doc(hidden)]

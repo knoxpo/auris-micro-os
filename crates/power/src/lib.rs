@@ -6,7 +6,10 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use core::{
+    fmt::{Debug, Result as Done, Write},
+    sync::atomic::{AtomicU32, Ordering::Relaxed},
+};
 
 /// For this long, every reading has to be high enough. A battery recovers for a moment when a load
 /// goes away.
@@ -112,6 +115,39 @@ impl Latest {
     pub fn is_enough(&self, now_us: u64) -> bool {
         seconds(now_us) < self.enough_until.load(Relaxed)
     }
+}
+
+/// What `auris inspect power` says about the last reading, which was taken at `at_us`. Its voltage is in
+/// millivolts, with whether it is calibrated, or why there is none.
+pub fn show(
+    out: &mut dyn Write,
+    voltage: Result<(u32, bool), &dyn Debug>,
+    level: Level,
+    at_us: u64,
+    now_us: u64,
+) -> Done {
+    match voltage {
+        Ok((millivolts, calibrated)) => {
+            let not = if calibrated { "" } else { "not " };
+            write!(out, "battery    {millivolts} mV, {not}calibrated")?;
+        }
+        Err(why) => write!(out, "battery    no voltage: {why:?}")?,
+    }
+    // The rule of the program, but only with what stands here. A reading that comes meanwhile does not matter.
+    let latest = Latest::new();
+    latest.set(at_us, level);
+    let answer = match level {
+        _ if latest.is_enough(now_us) => "yes",
+        Level::Low => "no, it was too low, and has to be high enough for 10 s",
+        Level::Enough => "no, the last reading is too old",
+        Level::Unknown if voltage.is_ok() => "no, not high enough for 10 s yet",
+        Level::Unknown => "no, without a voltage",
+    };
+    writeln!(
+        out,
+        ", {} s ago\nenough     {answer}",
+        seconds(now_us.saturating_sub(at_us))
+    )
 }
 
 /// Enough for 136 years.

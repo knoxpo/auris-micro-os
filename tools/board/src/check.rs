@@ -17,8 +17,8 @@ use crate::{
 
 mod outside;
 
-pub(crate) use outside::I2C_BUS;
 pub use outside::Outside;
+pub(crate) use outside::{BITS, I2C_BUS};
 
 /// The wiring, with everything checked.
 #[derive(Debug)]
@@ -212,6 +212,7 @@ struct Later {
     pwm: Vec<u32>,
     pwm_frequencies: Vec<u32>,
     pulse_inputs: usize,
+    bit_outputs: usize,
     /// Warnings that count only if something uses the ADC.
     glitches: Vec<Problem>,
 }

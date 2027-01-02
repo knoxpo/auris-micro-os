@@ -86,7 +86,7 @@ set, because `auris setup`, updates and uninstalling need it.
 |---|---|---|
 | `bin/auris`, `bin\auris.exe` | Install script | The command. npm keeps its own copy elsewhere |
 | `shell.zsh`, `shell.bash` | Install script | PATH and completion for your shell |
-| `tools/espup-<version>`, `tools/espflash-<version>` | `auris setup` | Programs that install the compiler and write to the board |
+| `tools/espflash-<version>` | `auris setup` | The program that writes to the board. An older `auris` also left `tools/espup-<version>` |
 | `toolchains/esp32-<version>-gcc-<version>` | `auris setup` | The ESP32 compilers, each with its GCC |
 | `rustup-names` | `auris setup`, `auris tools use` | The names in rustup that this folder made |
 | `tools.toml`, `tools.lock` | `auris tools use` | What this computer has chosen |

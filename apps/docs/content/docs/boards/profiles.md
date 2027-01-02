@@ -28,7 +28,7 @@ auris new device --profile micro --target esp32-wroom-32
 
 `auris new` and `auris build` accept `micro`, `lite` and `nano`. The others are refused with a message.
 
-The first target has a module with 4 MB of flash. Auris uses the first 2 MiB of it, and leaves [the rest](espressif/esp32-devkit-v1/memory.md) alone. The program itself may take 704 KiB.
+The first target has a module with 4 MB of flash. Auris itself uses the first 2 MiB of it. [The rest](espressif/esp32-devkit-v1/memory.md) is for storage volumes. The program itself may take 704 KiB.
 
 ## Lite
 

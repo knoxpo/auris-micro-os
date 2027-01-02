@@ -1,5 +1,5 @@
 //! Several versions of the compiler side by side: `auris setup` and `auris tools` with stand-ins for
-//! rustup and espup. scripts/toolchains_test.sh does it with the real compiler.
+//! rustup and the archives. scripts/toolchains_test.sh does it with the real compiler.
 #![cfg(unix)]
 
 mod common;
@@ -10,7 +10,10 @@ use std::{
     process::{Output, Stdio},
 };
 
-use common::computer::{Computer, GCC, NAME, RUST};
+use common::{
+    archives,
+    computer::{Computer, GCC, NAME, RUST},
+};
 use serde_json::Value;
 
 const ESP: &str = "rustup/toolchains/esp";
@@ -47,12 +50,14 @@ fn another_toolchain_esp_stays_as_it_is() {
         0,
         "Everything is installed",
     );
-    let log = computer.read("espup.log");
-    let start = format!(
-        "install --targets esp32 --name auris --toolchain-version {RUST} --crosstool-toolchain-version {GCC} --stable-version 1.100.1 --export-file {}",
-        computer.0.join("home/toolchains/.download-").display()
-    );
-    assert!(log.starts_with(&start), "{log}");
+    // Compared with their checksums, and joined away from every toolchain that is there.
+    let log = computer.read("curl.log");
+    assert_eq!(log.lines().count(), 3, "{log}");
+    let log = computer.read("scripts.log");
+    let same = "--prefix=new --disable-ldconfig";
+    let expected = format!("{same} --without=rust-docs-json-preview,rust-docs\n{same}\n");
+    assert_eq!(log, expected);
+    assert!(computer.has(&format!("{OWN}/lib/rustlib/src/lib.rs")));
     assert_eq!(computer.leads(NAME), computer.0.join(OWN));
     let mark = computer.read(&format!("{OWN}/auris-tool.toml"));
     assert!(
@@ -102,6 +107,18 @@ fn another_toolchain_esp_stays_as_it_is() {
 }
 
 #[test]
+fn a_folder_with_a_space_and_an_equals_sign_is_fine() {
+    let computer = Computer::new("odd");
+    let home = computer.0.join("my = home");
+    let mut setup = computer.command("", &["setup", "--yes"]);
+    let output = setup.env("AURIS_HOME", &home).output().unwrap();
+    assert_ends(&output, 0, "Everything is installed");
+    let own = home.join("toolchains").join(NAME.replace("auris-", ""));
+    assert_eq!(computer.leads(NAME), own);
+    assert!(own.join("lib/rustlib/src/lib.rs").is_file());
+}
+
+#[test]
 fn a_right_esp_is_used_until_somebody_changes_it() {
     let computer = Computer::new("right");
     computer.compiler(ESP, RUST, &[GCC, "17.0.0_1"]);
@@ -111,7 +128,7 @@ fn a_right_esp_is_used_until_somebody_changes_it() {
     let output = computer.run("device", &["setup", "--yes"]);
     assert_ends(&output, 0, "leads to");
     assert!(!text(&output).contains("to download"));
-    assert!(!computer.has("espup.log"));
+    assert!(!computer.has("curl.log"));
     assert_eq!(computer.leads(NAME), computer.0.join(ESP));
 
     fs::remove_dir_all(computer.0.join(ESP)).unwrap();
@@ -168,7 +185,7 @@ fn a_foreign_toolchain_with_the_name_stops_setup() {
         );
         assert_eq!(fs::read_link(&link).unwrap(), computer.0.join(to));
     }
-    assert!(!computer.has("espup.log"));
+    assert!(!computer.has("curl.log"));
 
     // An unknown folder in the place of one of Auris.
     fs::remove_file(computer.0.join(&place)).unwrap();
@@ -185,16 +202,16 @@ fn a_foreign_toolchain_with_the_name_stops_setup() {
 #[test]
 fn a_compiler_with_another_version_than_asked_is_not_kept() {
     let computer = Computer::new("wrong");
-    fs::write(computer.0.join("wrong"), "").unwrap();
+    archives::prepare(&computer.0, "9.9.9.9");
     let message =
-        "espup brought the compiler 9.9.9.9 with GCC 16.1.0_20260609, and not 1.100.0.0 with";
+        "the downloaded compiler is 9.9.9.9 with GCC 16.1.0_20260609, and not 1.100.0.0 with";
     assert_ends(&computer.run("", &["setup", "--yes"]), 1, message);
     let left = fs::read_dir(computer.0.join("home/toolchains"))
         .unwrap()
         .count();
     assert_eq!(left, 0);
     // One that was interrupted leaves its folder, which goes the next time.
-    fs::remove_file(computer.0.join("wrong")).unwrap();
+    archives::prepare(&computer.0, RUST);
     fs::create_dir(computer.0.join("home/toolchains/.download-1")).unwrap();
     assert_ends(
         &computer.run("", &["setup", "--yes"]),
@@ -217,7 +234,7 @@ fn a_copy_from_another_computer_needs_no_download() {
     assert_ends(&output, 0, "ESP32 compiler 1.100.0.0   already there");
     assert_eq!(computer.leads(NAME), computer.0.join(OWN));
     assert_eq!(computer.everything(OWN), before);
-    assert!(!computer.has("espup.log"));
+    assert!(!computer.has("curl.log"));
 }
 
 #[test]
@@ -236,14 +253,14 @@ fn only_one_setup_changes_something_at_a_time() {
     let mut start = [0; 30];
     said.read_exact(&mut start).unwrap();
     assert_eq!(&start, b"Another `auris` is changing th");
-    assert!(!computer.has("espup.log"));
+    assert!(!computer.has("curl.log"));
     // The other one has installed it in the meantime.
     computer.compiler(OWN, RUST, &[GCC]);
     lock.unlock().unwrap();
     let mut rest = String::new();
     said.read_to_string(&mut rest).unwrap();
     assert!(setup.wait().unwrap().success(), "{rest}");
-    assert!(!computer.has("espup.log"), "{rest}");
+    assert!(!computer.has("curl.log"), "{rest}");
     assert_eq!(computer.leads(NAME), computer.0.join(OWN));
 }
 
@@ -425,6 +442,12 @@ fn two_projects_with_two_versions_need_no_change_in_between() {
     assert_ends(&computer.run("three", &["build"]), 1, "cargo of 1.97.0.0");
     let output = computer.run("", &["setup", "esp32-compiler@1.96.0.0", "--yes"]);
     assert_ends(&output, 0, "No project uses it because of that");
+    // Before the question, and only for what has none.
+    assert_ends(
+        &output,
+        0,
+        "knows no checksum for ESP32 compiler 1.96.0.0 and source of its standard library 1.96.0.0, so",
+    );
     assert!(computer.has("home/toolchains/esp32-1.96.0.0-gcc-16.1.0_20260609/auris-tool.toml"));
     assert_ends(&computer.run("one", &["build"]), 1, "cargo of 1.100.0.0");
 }

@@ -14,6 +14,8 @@ The sensor DS18B20 on a 1-Wire bus. [A temperature](../../../sdk/devices.md#a-te
 To install, connect and configure it, see the page of [the DS18B20](../../catalog/ds18b20.md).
 
 ::api crates/auris/src/wiring/one_wire.rs TemperatureSensor
+- in_thread.cx: The context of this thread, which sleeps while the sensor measures.
+- in_thread.returns: The sensor, for a function that takes any [`temperature::v1::TemperatureSensor`](../device-classes/climate.md).
 - measure.cx: The context of this thread, which sleeps meanwhile.
 - measure.returns: The temperature and when it was measured, or why there is none.
 - measure_at.cx: The context of this thread, which sleeps meanwhile.

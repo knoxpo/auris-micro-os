@@ -1,0 +1,15 @@
+schema = 1
+
+[app]
+profile = "micro"
+board = "boards/files.toml"
+
+# Files that stay.
+[storage.data]
+on = "flash"
+size = "64 KiB"
+
+# Files that are gone after each start.
+[storage.scratch]
+on = "ram"
+size = "8 KiB"

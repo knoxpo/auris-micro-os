@@ -6,7 +6,7 @@ use auris_clock::{TimeOfDay, Times};
 
 use crate::{
     Board, Device, Outside, Power, Sleep,
-    check::{Bus, I2C_BUS},
+    check::{BITS, Bus, I2C_BUS},
     drivers::{I2C, SPI, UART},
     power::FIELD,
 };
@@ -184,6 +184,7 @@ pub fn enough_power() -> bool {{
         };
         let _ = write!(clock, "\n        ::auris::clock::__set_up({zone});");
     }
+    let pins = pins(board);
     format!(
         "/// Everything that is connected to the chip. Made from {file:?}.
 #[allow(dead_code)]
@@ -203,7 +204,52 @@ impl Board {{
         }})
     }}
 }}
-{answer}{modules}"
+{answer}{pins}{modules}"
+    )
+}
+
+/// The pins that the board file names, and the command of the shell that shows them. Both cost nothing in a
+/// program that does not use them.
+fn pins(board: &Board) -> String {
+    let buses = board.buses.iter().flat_map(|bus| {
+        let name = &bus.name;
+        bus.pins
+            .iter()
+            .map(move |(key, pin)| (format!("{name} {key}"), *pin))
+    });
+    let devices = board.devices.iter().flat_map(|device| {
+        let (name, one) = (&device.name, device.pins.len() == 1);
+        device.pins.iter().map(move |(key, pin)| {
+            let name = if one {
+                name.clone()
+            } else {
+                format!("{name} {key}")
+            };
+            (name, *pin)
+        })
+    });
+    let list: String = buses
+        .chain(devices)
+        .map(|(name, pin)| format!("\n    ({name:?}, {pin}),"))
+        .collect();
+    // shortcut: a device with a driver from a package that is named `pins` clashes with the command. Refuse
+    // the name in the checks if somebody has one.
+    format!(
+        "
+/// The pins that the board file names, with their numbers.
+#[allow(dead_code)]
+pub const PINS: &[(&str, u8)] = &[{list}
+];
+
+::auris::__if_shell! {{
+    /// Shows the pins of the board file, and changes none
+    #[allow(dead_code)]
+    #[::auris::command]
+    pub fn pins(_: &::auris::ThreadCx, out: &mut ::auris::shell::Out) -> ::auris::shell::Result {{
+        ::auris::shell::__pins(out, PINS)
+    }}
+}}
+"
     )
 }
 
@@ -298,6 +344,17 @@ fn outside_module(name: &str, place: &str, outside: &Outside) -> String {
             let _ = write!(
                 task_bind,
                 "\n                        {key}: ::auris::wiring::TaskBus::__new(self.{key}),"
+            );
+        } else if kind == BITS {
+            types += "\n        ::auris::wiring::ThreadBits<'a>,";
+            task_types += "\n                    ::auris::wiring::TaskBits<'a>,";
+            let _ = write!(
+                bind,
+                "\n                    {key}: self.{key}.in_thread(cx),"
+            );
+            let _ = write!(
+                task_bind,
+                "\n                        {key}: ::auris::wiring::TaskBits::__new(&mut self.{key}),"
             );
         } else {
             let _ = write!(types, "\n        &'a mut ::auris::wiring::{kind},");

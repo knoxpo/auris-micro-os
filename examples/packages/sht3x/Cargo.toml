@@ -13,6 +13,7 @@ publish.workspace = true
 schema = 1
 kind = "driver"
 adi = 1
+provides = ["sensor.climate.v1", "sensor.temperature.v1", "sensor.humidity.v1"]
 chips = ["esp32"]
 c_code = true
 stack_bytes = 176
@@ -26,7 +27,11 @@ type = "i2c"
 doctest = false
 
 [dependencies]
+auris-device.workspace = true
 embedded-hal.workspace = true
 
 [build-dependencies]
 auris-c.workspace = true
+
+[dev-dependencies]
+auris-device = { workspace = true, features = ["simulated"] }

@@ -12,6 +12,7 @@ publish = ["crates-io"]
 schema = 1
 kind = "driver"
 adi = 1
+provides = ["sensor.temperature.v1"]
 stack_bytes = 112
 buffer_bytes = 9
 heap = false
@@ -23,8 +24,10 @@ type = "one-wire"
 doctest = false
 
 [dependencies]
+auris-device.workspace = true
 auris-one-wire.workspace = true
 embedded-hal.workspace = true
 
 [dev-dependencies]
+auris-device = { workspace = true, features = ["simulated"] }
 auris-one-wire = { workspace = true, features = ["simulated"] }

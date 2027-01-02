@@ -1,0 +1,13 @@
+# An LED on a PWM output, on GPIO25.
+schema = 1
+
+[board]
+name = "An LED on PWM"
+target = "esp32-wroom-32"
+test_only = true
+
+[devices.lamp]
+class = "light.v1"
+driver = "auris-pwm-led"
+bind = { output = 25 }
+frequency_hz = 1000

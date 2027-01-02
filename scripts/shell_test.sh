@@ -12,6 +12,14 @@
 #                               only the last part, which takes about 2 minutes on the board
 #   shell_test.sh emulator tasks, shell_test.sh board tasks
 #                               only the part about the processor time of the threads, `auris inspect tasks`
+#   shell_test.sh emulator power, shell_test.sh board power
+#                               only the part about the battery, `auris inspect power`. It needs no battery
+#   shell_test.sh emulator settings, shell_test.sh board settings
+#                               only the part about the settings. On the board, it writes to the place of the
+#                               settings, and removes its own at the end. It leaves pairing keys alone
+#   shell_test.sh emulator files, shell_test.sh board files
+#                               only the part about files. On the board, it writes to the first 64 KiB of the
+#                               volumes, where the files of other tests are lost
 #   shell_test.sh size          only builds, and compares with the same program without a shell
 # AURIS_PROFILE chooses the profile, as in run.sh.
 # On the board, it writes the bootloader, the program and an empty slot choice, as run.sh does, once for each
@@ -19,8 +27,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/env.sh
-[[ "$*" =~ ^(emulator|board|size|(emulator|board) (time|tasks))$ ]] ||
-  { echo "usage: shell_test.sh size, or shell_test.sh emulator|board [time|tasks]" >&2; exit 2; }
+[[ "$*" =~ ^(emulator|board|size|(emulator|board) (time|tasks|power|settings|files))$ ]] ||
+  { echo "usage: shell_test.sh size, or shell_test.sh emulator|board [time|tasks|power|settings|files]" >&2; exit 2; }
 choose_layout
 if [ "$1" = board ]; then
   find_port
@@ -56,7 +64,17 @@ make without-key --features auris/shell-signed
 make clock --features "$key,auris/shell-signed,auris/clock"
 make clock-off --features auris/shell-off,auris/clock
 make times --features auris/task-times
+make settings --features example-esp32-shell-test/settings
+make files --features example-esp32-shell-test/files
+# Only Micro has room for volumes in flash.
+volumes=scratch
+[ "$(of_layout size)" = "$(of_layout visible)" ] || volumes="data scratch"
+echo "$volumes" >"$work/volumes"
+# Nano has no updates, so there only the shell uses the settings.
+[ "$layout" = nano ] || make settings-updates --features example-esp32-shell-test/settings,example-esp32-shell-test/updates
 make times-signed --features "$key,auris/task-times,auris/shell-signed"
+build_esp32 -p auris-bootloader-esp32 -p example-esp32-power $layout_args --features example-esp32-power/shell
+scripts/flash_file.sh "$built/auris-bootloader-esp32" "$built/example-esp32-power" 0.0.1 "$work/power"
 # Only a signed shell in a program with a clock has the command.
 for name in with signed control clock clock-off; do
   has=0

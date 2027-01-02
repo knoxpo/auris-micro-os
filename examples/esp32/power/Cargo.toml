@@ -6,6 +6,10 @@ license = "MIT OR Apache-2.0"
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# Answers `auris inspect power`, which then shows the battery.
+shell = ["auris/shell"]
+
 [[bin]]
 name = "example-esp32-power"
 test = false

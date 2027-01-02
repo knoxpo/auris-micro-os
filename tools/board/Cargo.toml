@@ -20,5 +20,7 @@ toml_edit.workspace = true
 auris-chip-esp32.workspace = true
 auris-device = { workspace = true, features = ["simulated"] }
 auris-pwm-led.workspace = true
+auris-rgb-led.workspace = true
+auris-ws2812.workspace = true
 embedded-hal.workspace = true
 embedded-hal-async.workspace = true
