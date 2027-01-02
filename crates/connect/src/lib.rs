@@ -444,6 +444,11 @@ impl<'p> Session<'_, 'p> {
         }
     }
 
+    /// To look at the connection itself, such as its timing. `None` after the end.
+    pub fn phone(&self) -> Option<&Phone<'p>> {
+        self.phone.as_ref()
+    }
+
     /// For the functions of `auris-protocol` that need it, such as `Leases::take`.
     pub fn connection(&mut self) -> &mut Connection {
         &mut self.connection

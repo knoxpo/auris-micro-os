@@ -16,6 +16,8 @@
 #   iphone_test.sh both [600]   an Android phone on a cable joins as a user, and both are connected for so many seconds and
 #                               take turns with the light, with both apps in the background. First writes the program again, and REMOVES all phones on the
 #                               board except the iPhone, which has to be the owner
+#   iphone_test.sh hour [3600]  one connection for so many seconds, with the app in the background and the iPhone NOT on a
+#                               cable. Writes the program again. The phones on the board stay
 # docs/iphone-as-phone.md has the steps for the person. PORT chooses the board if there are several.
 # TEAM is the ID of the Apple team. It is kept in target/ios/team, so it is needed only once.
 set -euo pipefail
@@ -40,6 +42,7 @@ found = [d for d in json.load(open(sys.argv[1]))["result"]["devices"]
          if d["hardwareProperties"].get("reality") == "physical" and d["connectionProperties"].get("transportType")]
 if len(found) != 1: sys.exit(f"FAIL {len(found)} iPhones can be reached, and it has to be one")
 if sys.argv[2] == "flight" and found[0]["connectionProperties"]["transportType"] != "wired": sys.exit("FAIL flight mode ends the Wi-Fi too, so put the iPhone on a cable")
+if sys.argv[2] == "hour" and found[0]["connectionProperties"]["transportType"] == "wired": sys.exit("FAIL this is about an iPhone on battery, so take it off the cable")
 if found[0]["deviceProperties"].get("developerModeStatus") != "enabled": sys.exit("FAIL turn on Developer Mode on the iPhone")
 print(found[0]["hardwareProperties"]["udid"])' "$list" "$1"
 }
@@ -75,6 +78,14 @@ case ${1:-} in
       xcrun devicectl --quiet device process launch --device "$phone" com.apple.Preferences -- \
       /usr/bin/python3 -I scripts/iphone_app.py "$phone" 11 "$seconds"
     ;;
+  hour)
+    seconds=${2:-3600}
+    # With the time of day, to find what has happened around a loss.
+    HOST=mac_phone.py scripts/run.sh connect $((seconds + 1800)) /usr/bin/python3 -I scripts/iphone_alone.py "$phone" "$seconds" |
+      /usr/bin/python3 -I -u -c '
+import sys, time
+for line in sys.stdin: print(time.strftime("%H:%M:%S"), line, end="")'
+    ;;
   breaks | steady | away | flight)
     case $1 in
       breaks) test=3 times=${2:-200} ;;
@@ -86,5 +97,5 @@ case ${1:-} in
     HOST=mac_phone.py exec scripts/listen.sh $((300 + times * (test == 4 || test == 9 ? 300 : 30))) \
       /usr/bin/python3 -I scripts/iphone_app.py "$phone" "$test" "$times"
     ;;
-  *) fail "usage: iphone_test.sh install|pair|codes|late|reset|light|others|both|breaks|steady|away|flight [times]" ;;
+  *) fail "usage: iphone_test.sh install|pair|codes|late|reset|light|others|both|hour|breaks|steady|away|flight [times]" ;;
 esac

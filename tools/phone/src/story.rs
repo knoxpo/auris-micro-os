@@ -6,7 +6,7 @@ use std::{
     io::Read,
     pin::pin,
     task,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 use auris_protocol::{
@@ -959,6 +959,45 @@ pub async fn user_flight(bridge: &Bridge) -> Result<Kept, Bad> {
 /// The same phone after its own restart.
 pub async fn user_back(bridge: &Bridge, kept: &Kept) -> Result<(), Bad> {
     light_as(bridge, kept, Role::User).await
+}
+
+/// One connection for so many seconds. Like an app that shows something live, the phone asks the device once in a second.
+/// It asks nothing of a person or a computer, so the app can be alone in the background.
+pub async fn stay(bridge: &Bridge, kept: &Kept, seconds: usize) -> Result<(), Bad> {
+    println!("\nOne connection for {seconds} seconds");
+    let mut session = come_back(bridge, kept, Role::Owner, Seen::default(), 0).await?;
+    session.sync().await?;
+    // `Instant` stands still while an iPhone sleeps. If somebody sets the clock back, this starts again at 0.
+    let since = |time: SystemTime| time.elapsed().unwrap_or_default();
+    let started = SystemTime::now();
+    let (mut last, mut longest) = (started, Duration::ZERO);
+    let (mut answers, mut minutes) = (0, 0);
+    while since(started).as_secs() < seconds as u64 {
+        let told = session.ask(1, 2, &[]).await.map_err(|why| {
+            let lasted = since(started).as_secs();
+            format!("{why}. The connection had lasted {lasted} seconds, with {answers} answers")
+        })?;
+        told.map_err(|reason| format!("the device refused with {reason}"))?;
+        answers += 1;
+        longest = longest.max(since(last));
+        last = SystemTime::now();
+        let minute = since(started).as_secs() / 60;
+        if minute > minutes {
+            minutes = minute;
+            println!(
+                "     {minutes} min: {answers} answers, at most {} ms from one to the next",
+                longest.as_millis()
+            );
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    bridge.break_off(session.app.link)?;
+    ok(&format!(
+        "it has lasted {} seconds, with {answers} answers and at most {} ms from one to the next",
+        since(started).as_secs(),
+        longest.as_millis()
+    ));
+    Ok(())
 }
 
 async fn break_by(

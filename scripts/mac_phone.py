@@ -8,6 +8,8 @@ A line of the program that starts with @ is for this script. It answers `done`, 
 @hold      holds BOOT until the device has started again
 @restart   resets the chip, and waits until the device has started. Its phones stay
 @left      waits until the device has noticed that the phone is gone
+@connected waits until the device says that a phone is connected
+@stay 3600 waits so many seconds, and fails if a connection ends before that
 @left 1    the same while another phone may be connected, which is then left
 
 Any other start of the device is a failure. Its last line is "phone test done, FAILED" after every failure."""
@@ -153,6 +155,22 @@ def left(device, others=0):
     return device.crash or "the device has not noticed that the phone is gone"
 
 
+def connected(device):
+    if device.open or device.wait(CONNECTED, PERSON_SECONDS):
+        return None
+    return device.crash or "no phone has connected"
+
+
+def stay(device, seconds):
+    if not device.open:
+        return device.crash or "no phone is connected"
+    started = time.monotonic()
+    device.new.clear()
+    if device.wait(LEFT, seconds):
+        return f"the connection has ended after {time.monotonic() - started:.0f} seconds"
+    return device.crash
+
+
 def restart(device):
     device.new.clear()
     device.planned = [ROM, BANNER]
@@ -165,7 +183,7 @@ def restart(device):
     return device.crash
 
 
-ORDERS = {"@press": press, "@hold": hold, "@left": left, "@restart": restart}
+ORDERS = {"@press": press, "@hold": hold, "@left": left, "@restart": restart, "@connected": connected}
 
 
 def obey(device, line):
@@ -173,6 +191,8 @@ def obey(device, line):
     order, *number = line.split(" ")
     if order == "@press" and len(number) == 1 and number[0].isdecimal():
         return press(device, int(number[0]))
+    if order == "@stay" and len(number) == 1 and number[0].isdecimal():
+        return stay(device, int(number[0]))
     if line == "@left 1":
         return left(device, 1)
     return ORDERS[order](device) if order in ORDERS and not number else f"no such order: {line}"

@@ -86,6 +86,8 @@ The pause only covers interrupts. It does not show a controller thread that is h
 
 ## The plan
 
+**First, the way a real app is used:** `scripts/iphone_test.sh hour`, three times, with [the test app](iphone-as-phone.md#the-steps) in the background and the iPhone on battery. It needs no notes, because each line has the time of day. The example `connect` prints the timing, the signal and the pauses too, but not when the phone was last heard. This was not run yet. If the connection is lost there, the five runs below help to find out why.
+
 You need the board, an iPhone with nRF Connect, a clock and a note. Write down the time of everything that you do with the phone.
 
 Start each run like this, with a new file for each run: `run-1.log`, `run-2.log` and so on. The same name again would delete the run before, and run 1 is needed to compare. Without a last word in the command, it does not stop after an hour:
@@ -152,6 +154,6 @@ Record a loss with a Bluetooth sniffer near both. Only that can show whether the
 - The pauses cost one look at the clock in each interrupt of the radio.
 - The program for the board is about 7.6 KiB larger, and 832 bytes more of the memory are in use. `main` needs about 12,330 of its 24,576 bytes of stack, 350 more than before. That is calculated, not measured.
 - The question about the signal is only in programs with the feature `bluetooth-signal`, because it makes the Bluetooth part 432 bytes larger in memory. The `bluetooth` example has it.
-- Without it, a program sends no question. The `connect` example got 496 bytes larger, and 128 bytes more of its memory are in use.
+- Without it, a program sends no question. The `connect` example has it too, since its test of an hour.
 
 **Tested** on a computer with simulated phones: signals of two phones, questions that are given up, changes of the timing, losses, and an hour with one question each second. The callbacks of the radio were tested in the emulator, which has no radio. **Not tested:** all of this on the ESP32 with a phone. How long the controller needs for the question is not known either.

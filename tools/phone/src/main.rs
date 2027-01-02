@@ -11,6 +11,7 @@
 //! `--together <seconds>` comes next: it joins like that, and is then connected at the same time as the owner, which runs
 //! `story::together` too. `scripts/two_phones.py` starts both. With a stand-in, this plays both phones.
 //! `--breaks <number>` comes first, and breaks the connection so many times after the story.
+//! `--stay <seconds>` holds one connection for so long after the story.
 //!
 //! It keeps its keys only in memory, and prints none.
 #![forbid(unsafe_code)]
@@ -24,8 +25,8 @@ use std::{
 use auris_phone::{
     bridge::{Bad, Bridge, Button},
     story::{
-        Role, breaks, codes, joined, late, light, now, reset, story, together, user, user_back,
-        user_flight,
+        Role, breaks, codes, joined, late, light, now, reset, stay, story, together, user,
+        user_back, user_flight,
     },
 };
 
@@ -63,13 +64,21 @@ fn main() -> ExitCode {
             arguments.clear();
         }
     }
+    let mut stays = None;
+    if arguments.first().is_some_and(|first| first == "--stay") {
+        stays = arguments.get(1).and_then(|n| n.parse().ok());
+        arguments.drain(..arguments.len().min(2));
+        if stays.is_none() {
+            arguments.clear();
+        }
+    }
     let stand_in = arguments.first().is_some_and(|first| first == "--stand-in");
     if stand_in {
         arguments.remove(0);
     }
     if arguments.is_empty() {
         eprintln!(
-            "usage: auris-phone [--android] [--codes | --user | --absent | --together <seconds> | --breaks <number>] [--stand-in] <bridge> [arguments]"
+            "usage: auris-phone [--android] [--codes | --user | --absent | --together <seconds> | --stay <seconds> | --breaks <number>] [--stand-in] <bridge> [arguments]"
         );
         return ExitCode::from(2);
     }
@@ -82,7 +91,7 @@ fn main() -> ExitCode {
         (true, _) => be_absent(&arguments, button),
         (_, Some(seconds)) if stand_in => be_both(&arguments, seconds),
         (_, Some(seconds)) => be_beside(&arguments, button, seconds),
-        _ => play(&arguments, button, only_codes, only_user, times),
+        _ => play(&arguments, button, only_codes, only_user, times, stays),
     };
     match result {
         Ok(()) if stand_in => println!(
@@ -122,6 +131,7 @@ fn play(
     only_codes: bool,
     only_user: bool,
     times: usize,
+    stays: Option<usize>,
 ) -> Result<(), Bad> {
     // The program is dropped after the bridge, which closes its input.
     let (program, bridge) = open(command, button)?;
@@ -138,6 +148,9 @@ fn play(
         if times > 0 {
             now(light(&bridge, &kept))?;
             now(breaks(&bridge, &kept, times))?;
+        }
+        if let Some(seconds) = stays {
+            now(stay(&bridge, &kept, seconds))?;
         }
         if bridge.can_forget() {
             now(reset(&bridge, &kept))?;

@@ -132,9 +132,11 @@ final class Test: ObservableObject {
     thread.start()
   }
 
-  /// What is printed goes to the Mac as before, and to the screen too.
+  /// What is printed goes to the Mac as before, to the screen, and to a file with only the last test. scripts/iphone_alone.py
+  /// gets that file later.
   private func showOutput() {
     let (mac, pipe) = (dup(STDOUT_FILENO), Pipe())
+    let file = open(NSHomeDirectory() + "/Documents/last-test.log", O_WRONLY | O_CREAT | O_TRUNC, 0o600)
     signal(SIGPIPE, SIG_IGN)
     dup2(pipe.fileHandleForWriting.fileDescriptor, STDOUT_FILENO)
     dup2(pipe.fileHandleForWriting.fileDescriptor, STDERR_FILENO)
@@ -143,7 +145,10 @@ final class Test: ObservableObject {
       while true {
         let data = pipe.fileHandleForReading.availableData
         if data.isEmpty { return }
-        data.withUnsafeBytes { _ = write(mac, $0.baseAddress, $0.count) }
+        data.withUnsafeBytes {
+          _ = write(mac, $0.baseAddress, $0.count)
+          _ = write(file, $0.baseAddress, $0.count)
+        }
         rest += data
         guard let end = rest.lastIndex(of: 10) else { continue }
         let text = String(decoding: rest[..<end], as: UTF8.self)

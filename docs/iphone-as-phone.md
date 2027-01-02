@@ -46,7 +46,15 @@ A small test app on an iPhone talks over Bluetooth with a real ESP32 that runs t
    scripts/iphone_test.sh both
    ```
 
-6. The test of wrong codes, if you want it. **It removes all phones of the board.** First remove `Lamp` in the Bluetooth settings of the iPhone. When a line that starts with `>>> PLEASE` asks for it, remove `Lamp` once more and open the app again, within 25 seconds. Accept the pairing both times. At the end, the iPhone is the owner again.
+6. One connection for an hour, with the app in the background and **the iPhone on battery**. That is how a real app is used. Take the iPhone off every cable, and keep it in the same Wi-Fi as the Mac. Unlock it, lay it near the board, and start this. It writes the program again, and the phones on the board stay.
+
+   ```sh
+   scripts/iphone_test.sh hour | tee hour-1.log
+   ```
+
+   After a few seconds the script opens the settings on the iPhone, and a line that starts with `>>>` tells you to lock it. Do not open the test app before the end. After the hour, the script gets the log of the app over the Wi-Fi. If that takes more than two minutes, unlock the iPhone. Each line has the time of day. `hour 300` is a short try of 5 minutes.
+
+7. The test of wrong codes, if you want it. **It removes all phones of the board.** First remove `Lamp` in the Bluetooth settings of the iPhone. When a line that starts with `>>> PLEASE` asks for it, remove `Lamp` once more and open the app again, within 25 seconds. Accept the pairing both times. At the end, the iPhone is the owner again.
 
    ```sh
    scripts/iphone_test.sh codes
@@ -70,12 +78,13 @@ Each ends with `phone test done over the radio, all passed` or `phone test done,
 | `others` | The iPhone as the owner removes all other phones from the board, and is still the owner |
 | `flight` | The same as `away`, but you turn flight mode on, and then off. iOS can keep Bluetooth on in flight mode. Then turn it off too, in the settings |
 | `both` | An iPhone and an Android phone are connected at the same time and take turns with the light, with both apps in the background. It has to be off before each turn. In every tenth turn, a phone leaves with its light on and comes back. Each line says which phone it is from. [It passed](../benchmarks/connect-two-at-once-c60d909a.txt) on 2 January 2027 |
+| `hour` | One connection, in which the phone asks the board something once in a second. The Mac does not stay connected to the app: the board says whether the connection holds, and the app keeps a log of its own. Both have to agree. The board prints [the signal and the pauses of its radio](lost-connections.md#what-the-board-prints), to explain a loss. **It has not run with a real iPhone yet** |
 | `steady` | The same without a reset of the board. So a small loss of memory at each break would add up, and show |
 | `away` | The same, but each time you carry the iPhone away until the connection is lost. A line that starts with `>>> PLEASE` says when to go and when to come back. The iPhone shows it too |
 
 After each connection the board prints how much memory the radio uses.
 
-**What they do not show:** [Android](android-as-phone.md), an app that the system or the person has closed, and somebody who changes messages on the way.
+**What they do not show:** [Android](android-as-phone.md), an app that says nothing for minutes, an app that the system or the person has closed, and somebody who changes messages on the way.
 
 **Deleting the app does not take its access away.** iOS keeps the key of a deleted app, and after installing it again the iPhone was still the owner. That was seen [on 1 January 2027](../benchmarks/connect-two-phones-27d552e8.txt).
 
@@ -89,6 +98,8 @@ After each connection the board prints how much memory the radio uses.
 | `iPhones can be reached, and it has to be one` | The iPhone is locked, or neither on a cable nor in the same Wi-Fi |
 | `Some(Failed)` in part 3 | The settings of the board are damaged, for example by a test of the flash. **Then the board refuses every new owner, also after a factory reset.** On a test board, erasing the settings helps. What a product does then is [open](../proposals/connect-pairing.md#limits-on-tries) |
 | `app was not in the background until the end` | In `both`, somebody opened a test app again, or the script could not hide it. Start the test again |
+| `so take it off the cable` | `hour` is about an iPhone on battery. The script sees only a cable to this Mac, not a charger |
+| `the app does not say that all passed` | In `hour`, the board was connected for the whole time, but the log of the app has no good end. Look at the lines above it. If its last line is old, iOS has probably let the app sleep |
 | `it took too long until the phone was back` | In `codes`, the minute was over before the iPhone had connected again. Start it again |
 | `no stored key` | `pair` has not passed on this iPhone yet |
 

@@ -187,7 +187,13 @@ _, answers, _ = with_board(["@press", "@left 1"], press="connected\nconnected")
 check(answers == ["done", gone], "and not before one of them is gone")
 _, answers, _ = with_board(["@press", "@left 1", "@left 1"], press=f"connected\nconnected\n{ENDED}")
 check(answers == ["done", "done", gone], "the end of one phone does not count as the end of the other one too")
-for order in "@what", "@left 2", "@press x", "@press 1 2", "@hold 3", "@press ":
+code, answers, _ = with_board(["@press", "@connected", "@stay 1"], press="connected")
+check((code, answers) == (0, ["done"] * 3), "it waits for a phone, and sees that it stays")
+_, answers, _ = with_board(["@press", "@connected", "@stay 3"], press="connected", later=ENDED)
+check(answers[:2] == ["done", "done"] and answers[2].startswith("failed the connection has ended after "), "and that it does not stay")
+_, answers, _ = with_board(["@stay 1"])
+check(answers == ["failed no phone is connected"], "without a phone, nothing stays")
+for order in "@what", "@stay", "@stay x", "@left 2", "@press x", "@press 1 2", "@hold 3", "@press ":
     _, answers, _ = with_board([order])
     check(answers == [f"failed no such order: {order}"], f"the order {order!r} is refused")
 
@@ -266,6 +272,35 @@ for why, places in [("never was there", BESIDE), ("came back to the front", BEHI
 code, board = two(BEHIND + "print('FAIL no')", LEAVES)
 check(fails((code, board), "Android: its test did not pass") and "iPhone" not in board.said, "if the first one does not join, the second one does not start")
 mac_phone.left, mac_phone.ORDERS["@left"] = left_one, left_order
+
+# An iPhone that is alone for a long time. Here, `xcrun` only knows the log that the app would have written.
+def alone(log, starts=True):
+    with tempfile.TemporaryDirectory() as folder:
+        tool = os.path.join(folder, "xcrun")
+        with open(tool, "w") as file:
+            file.write(f"#!{sys.executable}\nimport sys\nif 'copy' in sys.argv: open(sys.argv[-1], 'w').write({log!r})\nsys.exit({int(not starts)})\n")
+        os.chmod(tool, 0o755)
+        program = f"""
+            import os, sys
+            sys.path.insert(0, "scripts")
+            os.environ["PATH"] = {folder!r} + ":" + os.environ["PATH"]
+            import iphone_alone
+            iphone_alone.PROOF_SECONDS = iphone_alone.AGAIN_SECONDS = 0.1
+            iphone_alone.FETCH_SECONDS = 0.5
+            sys.argv[1:] = ["phone", "1"]
+            iphone_alone.main()
+        """
+        return run([sys.executable, "-I", "-c", textwrap.dedent(program)], start="connected")
+AWAY = "     app: it is in front\n     app: it is in the background\n"
+code, board = alone(AWAY + DONE + "\n")
+check(code == 0 and board.said.splitlines()[-1] == "phone test done in the background, connected for 1 seconds without a break, all passed", "an iPhone stays connected while it is alone")
+stays, mac_phone.stay = mac_phone.stay, lambda *_: "the connection has ended after 1 seconds"
+check(fails(alone(AWAY + DONE + "\n"), "ended after 1 seconds"), "if the board has lost it, the app cannot say otherwise")
+mac_phone.stay = stays
+check(fails(alone(AWAY + DONE + "\n", starts=False), "the test app did not start"), "an app that does not start is a failure")
+check(fails(alone(AWAY + "FAIL no\nphone test done, FAILED\n"), "the app does not say that all passed"), "so is one that did not pass")
+check(fails(alone(AWAY), "the app does not say that all passed"), "and one that never ends")
+check(fails(alone(AWAY + "     app: it is in front\n" + DONE + "\n"), "not in the background until the end"), "and one that came back to the front")
 
 # What run.sh sends its output through. Without a terminal, `tr` would keep the lines until the end.
 filter = subprocess.Popen(["bash", "-c", ". scripts/env.sh && printable"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)

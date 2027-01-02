@@ -71,6 +71,10 @@ cargo build --locked -p auris-os --example phone_stand_in --features connect --t
 # The light, its lease and the state, and 200 broken connections.
 "$phone" --breaks 200 --stand-in "$stand_in" | tail -3
 "$phone" --codes --stand-in "$stand_in" | tail -3
+# One connection, and the same one cut in the middle.
+"$phone" --stay 3 --stand-in "$stand_in" | tail -3
+out=$("$phone" --stay 3 --stand-in "$stand_in" 66 cut) && fail "nobody noticed that the connection was cut"
+grep -q 'The connection had lasted' <<<"$out" || { echo "$out"; fail "the cut was not in the long connection"; }
 # Two phones at the same time, which take turns with the light.
 "$phone" --together 25 --stand-in "$stand_in" | tail -5
 

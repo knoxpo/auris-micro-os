@@ -31,9 +31,10 @@ use auris::{
     },
     embassy_futures::{
         join::{join, join3},
-        select::{Either3, select3},
+        select::{Either, Either3, select, select3},
     },
     embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal},
+    embassy_time::{Duration, Ticker},
     println,
     wiring::{Button, ButtonEvent},
 };
@@ -42,6 +43,7 @@ use auris_kernel_esp32::flash::WindowedFlash;
 use auris_storage::{Layout, Storage};
 
 mod label;
+mod watch;
 /// Made by `auris-schema` from the file beside it. A product has a file of its own.
 #[rustfmt::skip]
 #[allow(dead_code)]
@@ -115,8 +117,19 @@ async fn serve(device: &Device<'_, Lamp>, now: &Now) {
         let mut session = device.connect.session(phone, messages::VERSION, &DESK);
         println!("connected");
         println!("memory of the radio: {:?}", bluetooth::heap_use());
+        let mut watch = watch::Watch::new();
+        let mut seconds = Ticker::every(Duration::from_secs(1));
         loop {
-            match now.next(&mut session).await {
+            let next = match select(now.next(&mut session), seconds.next()).await {
+                Either::First(next) => next,
+                Either::Second(()) => {
+                    if let Some(phone) = session.phone() {
+                        watch.second(phone).await;
+                    }
+                    continue;
+                }
+            };
+            match next {
                 Next::Message => {
                     // The door does the proofs, the name and the other phones. `now` answers what is about state and
                     // leases. What comes here is from a phone that has proved who it is, and that may ask for this.
@@ -160,6 +173,7 @@ async fn serve(device: &Device<'_, Lamp>, now: &Now) {
                 }
                 Next::Ended(ended) => {
                     println!("the connection has ended: {ended:?}");
+                    watch.end();
                     println!("memory of the radio: {:?}", bluetooth::heap_use());
                     break;
                 }
