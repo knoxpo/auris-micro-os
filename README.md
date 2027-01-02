@@ -12,11 +12,11 @@ supported chip is the ESP32, revision 3.0 or newer.
 
 | Folder | Contents |
 |---|---|
-| `crates/` | The operating system, independent of the processor: the `auris` package that programs use, kernel, async tasks, Bluetooth, boot logic, updates, settings, supervisor, crash records, the rules of the power service, of sleep and of the time of day |
+| `crates/` | The operating system, independent of the processor: the `auris` package that programs use, kernel, async tasks, Bluetooth, boot logic, updates, file system, settings, supervisor, crash records, the rules of the power service, of sleep and of the time of day |
 | `ports/` | What each chip needs: register access, start-up code, thread switching, bootloader, and the [Bluetooth radio](ports/esp32/radio/ORIGIN.md) |
 | `targets/` | Supported chips and modules: processor, flash size, minimum revision |
 | `boards/` | Supported boards: the wiring around one target, in [this format](docs/board-files.md) |
-| `tools/` | Programs for your computer: the `auris` command, the checks of board files, the C compiler for packages, and the image packer |
+| `tools/` | Programs for your computer: the `auris` command, the checks of board files, the C compiler for packages, the image packer, and a reader for storage volumes |
 | `crates/device/` | One interface for each kind of device, for programs and drivers. Lights and light sensors are the first |
 | `drivers/` | Drivers for buttons, lights, a distance sensor, a temperature sensor and a voltage. They work on any chip |
 | `testing/` | Parts that are only for the tests of Auris, such as a light that stands for a pump. No program gets them |
@@ -25,7 +25,7 @@ supported chip is the ESP32, revision 3.0 or newer.
 | `npm/` | The npm package that starts `auris` |
 | `benchmarks/` | Stored measurements, with build ID and settings |
 | `apps/docs/` | The [documentation site](apps/docs/README.md). To read it: `cd apps/docs && bun install && bun run dev` |
-| `docs/` | The [roadmap](docs/roadmap.md) as a checklist, board files, [packages](docs/packages.md), [power](docs/power.md), the wiring of the test bench, the build report, how branches work, how a [release](docs/releasing.md) is made, how every computer makes the [same image](docs/same-image.md), the memory of the ESP32, and [how settings are stored](docs/storage.md) |
+| `docs/` | The [roadmap](docs/roadmap.md) as a checklist, board files, [packages](docs/packages.md), [power](docs/power.md), the wiring of the test bench, the build report, how branches work, how a [release](docs/releasing.md) is made, how every computer makes the [same image](docs/same-image.md), the memory of the ESP32, [how settings are stored](docs/storage.md), and the [format of storage volumes](docs/storage-format.md) |
 | `proposals/` | Plans. The one for Nano and Lite also has its results |
 | `brand/` | Logo, icons, color tokens and guidelines: a v1.0 proposal, not yet approved |
 
@@ -34,7 +34,7 @@ scripts/setup.sh                                      # install the pinned toolc
 scripts/check.sh                                      # test here and build for every target
 scripts/run.sh hello 10                               # run an example; overwrites flash up to the end of slot A, 1 MiB
 scripts/run.sh kernel-test 60 "kernel tests done"     # test the kernel on the board
-scripts/run.sh chip-test 30 "chip tests done"         # test timer, interrupts, pins and random numbers on the board
+scripts/run.sh chip-test 30 "chip tests done"         # test timer, interrupts, pins, random numbers and watchdog on the board
 scripts/run.sh board-test 20 "board tests done"        # test the pins, bus and ADC of a generated board module
 scripts/run.sh spi-test 30 "spi tests done"            # test SPI, with nothing wired to its pins
 scripts/run.sh io-test 120 "io tests done"              # test all peripherals at once, with nothing wired
@@ -48,6 +48,7 @@ HOST=chip_test.py scripts/run.sh chip-test 120        # also serial input, and t
 scripts/run.sh bus-test 60 "bus tests done"           # test I2C and the ADC, with nothing wired to the board
 scripts/run.sh flash-test 180 "flash tests done"      # test the flash driver, and time erasing and writing
 scripts/run.sh storage-test 60 "storage tests done"   # store settings and pairing keys, and restart
+scripts/run.sh volume-test 180 "volume tests done"    # the same files in RAM and in flash, with resets while it writes
 scripts/run.sh signature-test 30 "signature: ok"       # check a signature on the board, and how long that takes
 scripts/run.sh ota-test 90 "ota tests done"           # update itself with a signed copy, and restart
 scripts/update_test.sh board                          # sign updates and send them over the cable with `auris ota`
@@ -63,6 +64,8 @@ scripts/run.sh c-driver-test 20 "c driver tests done" # test a driver in C with 
 scripts/run.sh async-test 60 "async-test: ok"         # test async tasks, and the Bluetooth host without the radio
 scripts/run.sh radio-start 60 "radio-start: ok"       # start the Bluetooth controller
 scripts/run.sh bluetooth 7200 "bluetooth: ok"         # a device for a phone; ends after 1 hour of one connection
+AURIS_FS_FIRST=100 AURIS_FS_SEEDS=60 cargo test --release -p auris-fs  # 60 new rounds of random work for the file system
+scripts/fs_size.sh                                    # measure how much code, RAM and stack the file system takes
 scripts/benchmark.sh                                  # measure the kernel and store the results
 scripts/stress.sh minute                              # stress the kernel for a minute, then test the test
 scripts/stress.sh 86400                               # the same for 24 hours; the board is taken all that time
@@ -80,7 +83,7 @@ The test commands fail if the board reports a failure, or if the program crashes
 a plan. Some tests also erase flash above the first 1 MiB: `flash-test` and `ota-test` all of slot
 B, `trial-test` the same and all settings, `storage-test` the settings and pairing keys, 64 KiB from
 `0x1E0000`, and `crash-test` the crash records from `0x1F0000`. `supervisor-test` and `trial-test`
-add crash records. `kernel-test`, `bus-test`, `chip-test` and `ota-test` use 4 KiB at `0x019000`,
+add crash records. `volume-test` erases the 2 MiB for volumes from `0x200000`. `kernel-test`, `bus-test`, `chip-test`, `volume-test` and `ota-test` use 4 KiB at `0x019000`,
 which is reserved. `update_test.sh` erases both slots, the slot choice, the progress of updates and
 all settings, and leaves a security epoch in there. `recovery_test.sh board` erases everything from the start of flash to the end of
 the last slot, in Micro up to `0x1E0000`, and ends in slot A. `ota-test` ends in slot B, and
@@ -92,7 +95,8 @@ KiB is written. Lite and Nano have no reserved flash, so there the tests that ne
 first ones of the settings. In Nano, each `run.sh` also empties the settings, crash records and
 factory data, because they are in front of the slot. Nano has no slot B: `flash-test` erases the
 settings and leaves out what needs more sectors than those two, `storage-test` has no pairing keys,
-and `ota-test` and `trial-test` do not build.
+and `ota-test` and `trial-test` do not build. Lite and Nano have no place for volumes in flash, so there
+`volume-test` only uses RAM.
 [What ran on the ESP32 and what did not](proposals/nano-and-lite.md).
 
 A result of `stress.sh` is pass, fail or inconclusive. If the board lost power or its output did

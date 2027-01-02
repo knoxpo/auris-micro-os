@@ -191,6 +191,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "auris-fs"
+version = "0.1.0-preview.2"
+dependencies = [
+ "auris-boot",
+ "auris-chip-esp32",
+]
+
+[[package]]
 name = "auris-gpio-button"
 version = "0.1.0-preview.2"
 dependencies = [
@@ -217,6 +225,7 @@ dependencies = [
  "auris-chip-esp32",
  "auris-crash",
  "auris-device",
+ "auris-fs",
  "auris-kernel",
  "auris-one-wire",
  "auris-runtime-esp32",
@@ -462,6 +471,13 @@ version = "0.1.0-preview.2"
 dependencies = [
  "auris-device",
  "embedded-hal 1.0.0",
+]
+
+[[package]]
+name = "auris-volume"
+version = "0.1.0-preview.2"
+dependencies = [
+ "auris-fs",
 ]
 
 [[package]]
@@ -1126,6 +1142,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "example-esp32-fs-size"
+version = "0.1.0-preview.2"
+dependencies = [
+ "auris-chip-esp32",
+ "auris-fs",
+ "auris-kernel-esp32",
+ "auris-os",
+]
+
+[[package]]
 name = "example-esp32-hello"
 version = "0.1.0-preview.2"
 dependencies = [
@@ -1471,6 +1497,19 @@ version = "0.1.0-preview.2"
 dependencies = [
  "auris-chip-esp32",
  "auris-os",
+]
+
+[[package]]
+name = "example-esp32-volume-test"
+version = "0.1.0-preview.2"
+dependencies = [
+ "auris-boot",
+ "auris-chip-esp32",
+ "auris-fs",
+ "auris-kernel",
+ "auris-kernel-esp32",
+ "auris-runtime-esp32",
+ "auris-storage",
 ]
 
 [[package]]

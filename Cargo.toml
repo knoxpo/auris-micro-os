@@ -29,6 +29,7 @@ auris-boot = { path = "crates/boot", version = "=0.1.0-preview.2" }
 auris-clock = { path = "crates/clock", version = "=0.1.0-preview.2" }
 auris-crash = { path = "crates/crash", version = "=0.1.0-preview.2" }
 auris-device = { path = "crates/device", version = "0.1.0" }
+auris-fs = { path = "crates/fs", version = "=0.1.0-preview.2" }
 auris-kernel = { path = "crates/kernel", version = "=0.1.0-preview.2" }
 auris-link = { path = "crates/link", version = "=0.1.0-preview.2" }
 auris-log = { path = "crates/log", version = "=0.1.0-preview.2" }
@@ -124,6 +125,10 @@ embedded-io = "=0.7.1"
 heapless = "=0.9.4"
 static_cell = "=2.1.1"
 trouble-host = { version = "=0.7.0", default-features = false, features = ["central", "default-packet-pool-mtu-255", "derive", "gatt", "peripheral", "security"] }
+
+# Its tests cut the power many thousand times. Overflow checks stay on.
+[profile.dev.package.auris-fs]
+opt-level = 2
 
 [profile.release]
 debug = 2

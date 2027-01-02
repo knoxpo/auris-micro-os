@@ -69,7 +69,7 @@ code:
 |---|---|
 | `scripts/run.sh hello 10` | Runs an example and shows its output for 10 seconds |
 | `scripts/run.sh kernel-test 60 "kernel tests done"` | Tests the kernel |
-| `scripts/run.sh chip-test 30 "chip tests done"` | Tests timers, interrupts and pins |
+| `scripts/run.sh chip-test 30 "chip tests done"` | Tests timers, interrupts, pins and the watchdog |
 | `HOST=chip_test.py scripts/run.sh chip-test 120` | Also serial input, and the clock against your computer's |
 | `scripts/run.sh bus-test 60 "bus tests done"` | Tests I2C and the ADC, with nothing wired to the board |
 | `scripts/run.sh uart-test 120 "uart tests done"` | Tests [serial lines](../drivers/serial-lines.md) on UART1 and UART2, with nothing wired to the board |
@@ -78,6 +78,7 @@ code:
 | `scripts/run.sh radio-io-test 480 "radio io tests done"` | Uses UART, SPI, pulse capture and 1-Wire while the radio advertises and listens, and counts what the radio does with and without them. Nothing may be wired to the board. It writes the calibration of the radio to flash |
 | `scripts/run.sh panic-test 40 "panic tests done"` | Panics four times with eight PWM outputs on, and shows how long they stayed on, and what their pins did until the next start. Nothing may be wired to the board. |
 | `scripts/run.sh flash-test 180 "flash tests done"` | Tests the flash driver, and measures how long erasing and writing take |
+| `scripts/run.sh volume-test 180 "volume tests done"` | Uses files in RAM and in flash with the same code, and resets the chip while it writes them |
 | `scripts/run.sh ota-test 90 "ota tests done"` | Updates itself with a signed copy of its own image, and restarts five times |
 | `scripts/update_test.sh board` | Signs updates and [sends them over the cable](#updates-over-the-cable) |
 | `scripts/update_test.sh board load`, `scripts/update_test.sh board resets 5` | [Measures, floods and resets](#updates-under-load-and-with-resets) the board during updates |
@@ -112,6 +113,7 @@ Some tests also erase flash behind slot A. In `micro`:
 | Test | Erases |
 |---|---|
 | `storage-test` | The settings and pairing keys, 64 KiB from `0x1E0000` |
+| `volume-test` | The 2 MiB for volumes from `0x200000`, and 4 KiB at `0x019000`, which is reserved |
 | `kernel-test`, `bus-test`, `chip-test`, `uart-test` | 4 KiB at `0x019000`, which is reserved |
 | `crash-test` | The crash records from `0x1F0000` |
 | `flash-test` | All of slot B |
@@ -135,6 +137,7 @@ AURIS_PROFILE=lite-512k scripts/run.sh kernel-test 60 "kernel tests done"
 | `crash-test` | The crash records | The same |
 | `flash-test` | All of slot B | Erases the settings, and leaves out what needs more than two sectors |
 | `storage-test` | The settings and pairing keys, 32 KiB | The settings, 8 KiB. There are no pairing keys, and it checks that they are refused |
+| `volume-test` | Nothing: there is no place for volumes in flash, so it only uses RAM | The same |
 | `ota-test` | Both slots, the slot choice, the progress of updates, and the first 4 KiB of the settings | Does not build, because there is one slot |
 | `trial-test` | Slot B, the slot choice, the progress of updates, and all settings | Does not build, because there is one slot |
 

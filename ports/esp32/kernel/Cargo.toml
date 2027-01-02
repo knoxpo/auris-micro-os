@@ -26,6 +26,7 @@ doctest = false
 auris-boot.workspace = true
 auris-crash.workspace = true
 auris-device.workspace = true
+auris-fs.workspace = true
 auris-kernel.workspace = true
 auris-one-wire.workspace = true
 auris-chip-esp32.workspace = true

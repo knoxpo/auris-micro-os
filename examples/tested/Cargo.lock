@@ -66,6 +66,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "auris-fs"
+version = "0.1.0-preview.2"
+dependencies = [
+ "auris-boot",
+ "auris-chip-esp32",
+]
+
+[[package]]
 name = "auris-gpio-button"
 version = "0.1.0-preview.2"
 dependencies = [
@@ -92,6 +100,7 @@ dependencies = [
  "auris-chip-esp32",
  "auris-crash",
  "auris-device",
+ "auris-fs",
  "auris-kernel",
  "auris-one-wire",
  "auris-runtime-esp32",
