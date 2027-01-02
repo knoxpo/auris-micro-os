@@ -45,6 +45,13 @@ pub const PINS: &[(&str, u8)] = &[
     }
 }
 
+::auris::__if_shell! {
+    // Each device with its driver, its class and where it is connected, and then the device of each pin.
+    ::auris::__devices! {
+        "room": "old-sensor", "sensor.light.v1", "i2c0";
+    }
+}
+
 /// For old-sensor, on i2c0 (line 9).
 #[allow(dead_code)]
 pub mod room {

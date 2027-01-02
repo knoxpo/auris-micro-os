@@ -192,3 +192,28 @@ pub const PINS: &[(&str, u8)] = &[
         ::auris::shell::__pins(out, PINS)
     }
 }
+
+::auris::__if_shell! {
+    // Each device with its driver, its class and where it is connected, and then the device of each pin.
+    ::auris::__devices! {
+        "light": "auris-gpio-led", "not known", "GPIO23";
+        "pump": "auris-gpio-led", "not known", "GPIO25";
+        "start": "auris-gpio-button", "not known", "GPIO32";
+        "stop": "auris-gpio-button", "not known", "GPIO33";
+        "level": "auris-vl53l0x", "not known", "i2c0";
+        "clock": "auris-i2c-device", "not known", "i2c0";
+        "battery": "auris-adc-voltage", "not known", "GPIO34";
+        "fan": "auris-pwm", "not known", "GPIO26";
+        "remote": "auris-pulse-input", "not known", "GPIO27";
+        "room": "auris-ds18b20", "not known", "onewire0";
+        "door": "auris-gpio-button", "not known", "GPIO35";
+        gpio 23 => "light";
+        gpio 25 => "pump";
+        gpio 26 => "fan";
+        gpio 27 => "remote";
+        gpio 32 => "start";
+        gpio 33 => "stop";
+        gpio 34 => "battery";
+        gpio 35 => "door";
+    }
+}

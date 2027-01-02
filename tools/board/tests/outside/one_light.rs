@@ -54,6 +54,17 @@ pub const PINS: &[(&str, u8)] = &[
     }
 }
 
+::auris::__if_shell! {
+    // Each device with its driver, its class and where it is connected, and then the device of each pin.
+    ::auris::__devices! {
+        "lamp": "auris-pwm-led", "light.v1", "GPIO25";
+        "row": "acme-strip", "light.color.v1", "data GPIO26, ready GPIO34";
+        gpio 25 => "lamp";
+        gpio 26 => "row";
+        gpio 34 => "row";
+    }
+}
+
 /// For auris-pwm-led, on GPIO25 (line 9).
 #[allow(dead_code)]
 pub mod lamp {

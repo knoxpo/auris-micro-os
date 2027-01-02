@@ -184,7 +184,7 @@ pub fn enough_power() -> bool {{
         };
         let _ = write!(clock, "\n        ::auris::clock::__set_up({zone});");
     }
-    let pins = pins(board);
+    let (pins, devices) = (pins(board), devices(board));
     format!(
         "/// Everything that is connected to the chip. Made from {file:?}.
 #[allow(dead_code)]
@@ -204,7 +204,7 @@ impl Board {{
         }})
     }}
 }}
-{answer}{pins}{modules}"
+{answer}{pins}{devices}{modules}"
     )
 }
 
@@ -247,6 +247,44 @@ pub const PINS: &[(&str, u8)] = &[{list}
     #[::auris::command]
     pub fn pins(_: &::auris::ThreadCx, out: &mut ::auris::shell::Out) -> ::auris::shell::Result {{
         ::auris::shell::__pins(out, PINS)
+    }}
+}}
+"
+    )
+}
+
+/// What `auris::tree!` shows in `/dev`. It is only text, and costs nothing in a program without the tree.
+fn devices(board: &Board) -> String {
+    let mut list = String::new();
+    let mut numbers = Vec::new();
+    for device in &board.devices {
+        let buses = device.place.split(", ").filter(|p| !p.starts_with("GPIO"));
+        let mut places: Vec<_> = buses.map(str::to_owned).collect();
+        for (key, pin) in &device.pins {
+            places.push(match device.pins.len() {
+                1 => format!("GPIO{pin}"),
+                _ => format!("{key} GPIO{pin}"),
+            });
+            numbers.push((*pin, &device.name));
+        }
+        let class = device.class.as_deref().unwrap_or("not known");
+        let _ = write!(
+            list,
+            "\n        {:?}: {:?}, {class:?}, {:?};",
+            device.name,
+            device.driver,
+            places.join(", ")
+        );
+    }
+    numbers.sort();
+    for (pin, name) in numbers {
+        let _ = write!(list, "\n        gpio {pin} => {name:?};");
+    }
+    format!(
+        "
+::auris::__if_shell! {{
+    // Each device with its driver, its class and where it is connected, and then the device of each pin.
+    ::auris::__devices! {{{list}
     }}
 }}
 "

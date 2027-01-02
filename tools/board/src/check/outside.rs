@@ -234,11 +234,13 @@ impl Checker<'_> {
             let place = address(section, &bus.value, &name, later);
             problems.extend(place.err());
         }
+        let class = super::class_of(section).map_err(|problem| vec![problem])?;
         match given {
             Some(given) if problems.is_empty() => Ok(Device {
                 name,
                 line: section.line,
                 driver: driver.to_owned(),
+                class,
                 kind: "",
                 place: places.join(", "),
                 pins,

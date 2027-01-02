@@ -1224,7 +1224,7 @@ def tree():
     start = listen(120, lambda data: b"the volumes are ready" in data)
     check("tree: the program has mounted its volumes", b"the volumes are ready" in start, start)
     before = system_flash()
-    check("the root", listed("/") == {"boot": "folder", "mnt": "folder", "proc": "folder", "sys": "folder"})
+    check("the root", listed("/") == {"boot": "folder", "dev": "folder", "mnt": "folder", "proc": "folder", "sys": "folder"})
     check("/sys", listed("/sys") == {"reset": "value", "uptime": "value", "version": "value"})
     check("/boot", listed("/boot") == {"layout": "value", "slot": "value", "state": "value"})
     out = ends("", "version", 0, "shell-test ")
@@ -1256,6 +1256,7 @@ def tree():
     check("the thread of the shell runs while it answers", value(f"/proc/{rows['console'][1]}/state") == "running")
     ends("", "stat /sys/uptime", 0, "value\n")
     ends("", "stat /proc", 0, "folder\n")
+    devices()
     # Both names of a file.
     check("/mnt has all volumes", {"data", "scratch", "spare"} >= set(listed("/mnt")) >= {"scratch"})
     without_files("scratch")
@@ -1293,6 +1294,23 @@ def tree():
     check("nothing crashed", b"panic in thread" not in everything and b"exception: " not in everything, everything[-2000:])
 
 
+# Those of `examples/esp32/shell-test/boards/pins.toml`: driver, class and pin.
+DEVICES = {"boot": ("auris-gpio-button", "not known", 25), "light": ("auris-gpio-led", "light.v1", 23),
+           "battery": ("auris-adc-voltage", "not known", 35)}
+
+
+def devices():
+    """Each device of the board file, by its name and by its pin."""
+    check("/dev has each device of the board file, and no other", listed("/dev") == {**dict.fromkeys(DEVICES, "folder"), "gpio": "folder"})
+    check("/dev/gpio has their pins, and no other", listed("/dev/gpio") == {str(pin): "link" for _, _, pin in DEVICES.values()})
+    for name, (driver, kind, pin) in DEVICES.items():
+        for folder in (f"/dev/{name}", f"/dev/gpio/{pin}"):
+            check(f"{folder} is this device", [value(f"{folder}/{one}") for one in ("driver", "class", "pins")] == [driver, kind, f"GPIO{pin}"])
+            ends("", f"stat {folder}", 0, "folder\n")
+    for path in ("/dev/fan", "/dev/gpio/26", "/dev/gpio/21", "/dev/gpio/023", "/dev/light/state", "/dev/i2c0"):
+        ends("", f"cat {path}", 1, "nothing has this name")
+
+
 def tree_signed():
     """The same in a release: only the owner of the key can look."""
     global everything
@@ -1306,6 +1324,11 @@ def tree_signed():
     check("without a signature, cat does not run", not [m for m in nothing if m[0] == OUTPUT], nothing)
     ends("the owner sees it", "cat /sys/version", 0, "0.0.1\n")
     ends("", "ls /", 0, "folder proc\n")
+    # The tree has the pins of the command `pins`, and looking changes none of them.
+    before = ends("", "pins", 0, "NAME")
+    devices()
+    check("the command pins shows the same pins for the devices", all(re.search(rf"^{name} +{pin} ", before, re.M) for name, (_, _, pin) in DEVICES.items()), before)
+    ends("no pin has changed", "pins", 0, before)
     ends("without volumes there are no files", "cat scratch/big", 1, "a path is like /")
     used_stack("tree, release", ends("", "threads", 0, "console"), "console")
 

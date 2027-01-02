@@ -174,6 +174,7 @@ mod tests {
             name: "level".into(),
             line: None,
             driver: String::new(),
+            class: None,
             kind,
             place: String::new(),
             pins: Vec::new(),

@@ -13,6 +13,9 @@
 //! A program with [`storage!`](crate::storage!) gives its module, as `auris::tree!(storage)`. Then the volumes are in
 //! `/mnt`, and `/mnt/data/a.txt` is the same file as `data/a.txt`. `tree::ls` and `tree::cat` take both names, and take
 //! the place of `storage::ls` and `storage::cat`.
+//!
+//! A program with a board file writes `board` in front, as `auris::tree!(board)` or `auris::tree!(board, storage)`. Then
+//! its devices are in `/dev`, by their name and by their pin. That is a list: nothing there asks or changes a device.
 
 pub use auris_names::{Entry as __Entry, Node as __Node, Tree as __Tree};
 pub use auris_shell::tree::{
@@ -31,26 +34,62 @@ macro_rules! tree {
     () => {
         $crate::__tree!([], ::core::option::Option::None);
     };
+    (board) => {
+        $crate::__tree!([super::board::__DEV,], ::core::option::Option::None);
+    };
+    (board, $storage:ident) => {
+        $crate::__tree!(@files [super::board::__DEV,] $storage);
+    };
     ($storage:ident) => {
-        $crate::__tree!(
-            [$crate::tree::__Entry::new(
-                "mnt",
-                $crate::tree::__Node::Folder(super::$storage::__tree::MNT)
-            ),],
-            ::core::option::Option::Some(super::$storage::__tree::files)
+        $crate::__tree!(@files [] $storage);
+    };
+}
+
+/// From the board file. In a constant, so that a mistake in it does not compile, also without the tree.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __devices {
+    ($($name:literal: $driver:literal, $class:literal, $pins:literal;)* $(gpio $pin:literal => $device:literal;)*) => {
+        #[doc(hidden)]
+        #[allow(dead_code)]
+        pub const __DEV: $crate::tree::__Entry<$crate::tree::__Key> = $crate::tree::__Entry::new(
+            "dev",
+            $crate::tree::__Node::Folder(&[
+                $($crate::tree::__Entry::new($name, $crate::tree::__Node::Folder(&[
+                    $crate::tree::__Entry::new("class", $crate::tree::__Node::Value($crate::tree::__Key::Text(&$class))),
+                    $crate::tree::__Entry::new("driver", $crate::tree::__Node::Value($crate::tree::__Key::Text(&$driver))),
+                    $crate::tree::__Entry::new("pins", $crate::tree::__Node::Value($crate::tree::__Key::Text(&$pins))),
+                ])),)*
+                $crate::tree::__Entry::new("gpio", $crate::tree::__Node::Folder(&[
+                    $($crate::tree::__Entry::new(
+                        ::core::stringify!($pin),
+                        $crate::tree::__Node::Same(::core::concat!("/dev/", $device)),
+                    ),)*
+                ])),
+            ]),
         );
+        const _: $crate::tree::__Tree<$crate::tree::__Key> = $crate::tree::__Tree::new(&[__DEV]);
     };
 }
 
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __tree {
-    ([$($mnt:tt)*], $files:expr) => {
+    (@files [$($dev:tt)*] $storage:ident) => {
+        $crate::__tree!(
+            [$($dev)* $crate::tree::__Entry::new(
+                "mnt",
+                $crate::tree::__Node::Folder(super::$storage::__tree::MNT)
+            ),],
+            ::core::option::Option::Some(super::$storage::__tree::files)
+        );
+    };
+    ([$($more:tt)*], $files:expr) => {
         /// The commands that show the tree of names.
         mod tree {
             static __TREE: $crate::tree::__Tree<$crate::tree::__Key> = $crate::tree::__Tree::new(&[
                 $crate::tree::__Entry::new("boot", $crate::tree::__BOOT),
-                $($mnt)*
+                $($more)*
                 $crate::tree::__Entry::new("proc", $crate::tree::__PROC),
                 $crate::tree::__Entry::new("sys", $crate::tree::__SYS),
             ]);

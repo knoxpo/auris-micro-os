@@ -162,6 +162,22 @@ value
 | `/sys/reset`, `/sys/uptime`, `/sys/version` | Why the chip started, how long ago, and the version |
 | `/mnt/<volume>/...` | The files of a volume, for a program with [files](storage.md#the-tree-of-names) |
 
+A program with a [board file](../boards/board-files.md) gets its devices too, with `auris::tree!(board)`:
+
+```
+lamp> ls /dev
+  folder light
+  folder gpio
+lamp> cat /dev/light/driver
+auris-gpio-led
+lamp> ls /dev/gpio/23
+   value class
+   value driver
+   value pins
+```
+
+`/dev/light` and `/dev/gpio/23` are the same device. The tree shows what the board file says. It does not ask the device, so it cannot tell you whether something is connected.
+
 - **It is only for looking.** Nothing is changed through it, and a program reads these values with its own calls.
 - **Nothing secret has a name there:** no keys, no settings, no raw memory and no raw flash.
 - **A value that the device does not know** is `not known`. The emulator does not know why it started.

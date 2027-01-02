@@ -52,6 +52,8 @@ pub struct Device {
     pub name: String,
     pub line: Option<usize>,
     pub driver: String,
+    /// If the board file says it.
+    pub class: Option<String>,
     /// Its type in `auris::wiring`. Empty if its driver is a package of the project.
     pub kind: &'static str,
     /// Where it is connected, such as GPIO23 or i2c0.
@@ -592,6 +594,7 @@ impl Checker<'_> {
             name,
             line: section.line,
             driver: driver.name.into(),
+            class: class_of(section)?,
             kind: driver.kind,
             place,
             pins,
@@ -930,6 +933,12 @@ fn short_name(section: &Section) -> String {
     name.to_owned()
 }
 
+/// What the board file says, which has been checked before.
+fn class_of(section: &Section) -> Result<Option<String>, Problem> {
+    let class = section.has("class").then(|| section.text("class"));
+    Ok(class.transpose()?.map(str::to_owned))
+}
+
 /// The name becomes a field in Rust, beside the buses.
 fn check_name(section: &Section, name: &str, buses: &[Section]) -> Result<(), Problem> {
     let allowed = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_';
@@ -943,6 +952,11 @@ fn check_name(section: &Section, name: &str, buses: &[Section]) -> Result<(), Pr
         return refuse(format!(
             "{name} cannot be the name of a device, because it is a word of Rust. Choose another name, such as {name}_1"
         ));
+    }
+    if name == "gpio" {
+        return refuse(
+            "gpio cannot be the name of a device, because /dev/gpio is the folder of the pins in the shell. Choose another name, such as gpio_1".into(),
+        );
     }
     if buses.iter().any(|bus| short_name(bus) == name) {
         return refuse(format!(

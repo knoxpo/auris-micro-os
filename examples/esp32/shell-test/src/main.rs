@@ -33,10 +33,19 @@ mod with_shell {
         use super::settings::{get, set, settings, unset};
         shell::commands![settings, get, set, unset]
     };
-    #[cfg(all(feature = "tree", not(feature = "files")))]
+    #[cfg(all(feature = "tree", not(any(feature = "files", feature = "key"))))]
     const COMMANDS: &Commands = {
         use super::tree::{cat, ls, stat};
         shell::commands![ls, cat, stat]
+    };
+    // Nobody measures this one, so it can have `pins` to compare with.
+    #[cfg(all(feature = "tree", feature = "key", not(feature = "files")))]
+    const COMMANDS: &Commands = {
+        use super::{
+            board::pins,
+            tree::{cat, ls, stat},
+        };
+        shell::commands![ls, cat, stat, pins]
     };
     #[cfg(all(feature = "tree", feature = "files"))]
     const COMMANDS: &Commands = {
@@ -109,9 +118,9 @@ mod settings {
 #[cfg(feature = "files")]
 auris::storage!();
 #[cfg(all(feature = "tree", feature = "files"))]
-auris::tree!(storage);
+auris::tree!(board, storage);
 #[cfg(all(feature = "tree", not(feature = "files")))]
-auris::tree!();
+auris::tree!(board);
 
 /// What the commands for files find.
 #[cfg(feature = "files")]
@@ -146,8 +155,8 @@ mod volumes {
     }
 }
 
-// The pins of `boards/pins.toml`, and the command that shows them.
-#[cfg(feature = "commands")]
+// The pins and devices of `boards/pins.toml`, and the command that shows the pins.
+#[cfg(any(feature = "commands", feature = "tree"))]
 auris::board!();
 
 /// Commands of the program, which is a single app here. `examples/esp32/apps` has two.

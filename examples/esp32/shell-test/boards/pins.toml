@@ -19,6 +19,7 @@ pull = "up"
 
 [devices.light]
 driver = "auris-gpio-led"
+class = "light.v1"
 bind = { output = 23 }
 
 [devices.battery]

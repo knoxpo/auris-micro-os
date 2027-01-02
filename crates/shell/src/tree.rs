@@ -35,6 +35,8 @@ pub enum Key {
     Slot,
     Stack,
     State,
+    /// What was known when the program was built.
+    Text(&'static &'static str),
     Threads,
     Uptime,
     Version,
@@ -85,6 +87,7 @@ impl Source<Key> for Values<'_> {
         out: &mut dyn Write,
     ) -> Result<(), auris_names::Error> {
         let text = match key {
+            Key::Text(text) => text,
             Key::Layout => self.0.layout(),
             Key::Reset => self.0.reset(),
             Key::Slot => match self.0.slot() {

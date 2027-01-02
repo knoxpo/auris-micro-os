@@ -13,6 +13,24 @@ use auris_shell::{
 
 static TREE: Tree<Key> = Tree::new(&[
     Entry::new("boot", BOOT),
+    // As `auris::board!` makes it from a board file.
+    Entry::new(
+        "dev",
+        Node::Folder(&[
+            Entry::new(
+                "light",
+                Node::Folder(&[
+                    Entry::new("class", Node::Value(Key::Text(&"light.v1"))),
+                    Entry::new("driver", Node::Value(Key::Text(&"auris-gpio-led"))),
+                    Entry::new("pins", Node::Value(Key::Text(&"GPIO23"))),
+                ]),
+            ),
+            Entry::new(
+                "gpio",
+                Node::Folder(&[Entry::new("23", Node::Same("/dev/light"))]),
+            ),
+        ]),
+    ),
     Entry::new(
         "mnt",
         Node::Folder(&[Entry::new("data", Node::Outside(Key::Files))]),
@@ -188,13 +206,22 @@ fn every_name_is_on_the_page_and_every_name_of_the_page_is_there() {
                     shows(Cat, &path);
                     assert_eq!(shows(Stat, &path), "value\n");
                     let name = name.to_owned();
-                    let number = folder.strip_prefix("/proc/");
-                    seen.push(number.map_or(path, |_| format!("/proc/<number>/{name}")));
+                    seen.push(match folder.as_str() {
+                        "/dev/light" => format!("/dev/<device>/{name}"),
+                        _ if folder.starts_with("/proc/") => format!("/proc/<number>/{name}"),
+                        _ => path,
+                    });
                 }
                 "folder" if folder == "/mnt" => seen.push("/mnt/<volume>/...".to_owned()),
                 "folder" => {
                     assert_eq!(shows(Stat, &path), "folder\n");
                     open.push(path);
+                }
+                "link" => {
+                    // The same folder as by the name of the device.
+                    assert_eq!(shows(Ls, &path), shows(Ls, "/dev/light"));
+                    assert_eq!(shows(Stat, &path), "folder\n");
+                    seen.push("/dev/gpio/<number>".to_owned());
                 }
                 other => panic!("{other}"),
             }
@@ -213,8 +240,6 @@ fn every_name_is_on_the_page_and_every_name_of_the_page_is_there() {
         .lines()
         .filter_map(|row| row.strip_prefix("| `/")?.split_once('`'))
         .map(|(name, _)| format!("/{name}"))
-        // They come with AR-16.
-        .filter(|name| !name.starts_with("/dev/"))
         .collect();
     promised.sort();
     assert_eq!(seen, promised);
@@ -249,7 +274,7 @@ fn a_wrong_path_says_what_is_wrong() {
         "/sys/key",
         "/proc/1/name",
         "/proc/12",
-        "/dev",
+        "/apps",
         "/mnt/other",
         "/boot/slot/x",
     ] {

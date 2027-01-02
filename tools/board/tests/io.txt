@@ -159,3 +159,18 @@ pub const PINS: &[(&str, u8)] = &[
         ::auris::shell::__pins(out, PINS)
     }
 }
+
+::auris::__if_shell! {
+    // Each device with its driver, its class and where it is connected, and then the device of each pin.
+    ::auris::__devices! {
+        "display": "auris-spi-device", "not known", "spi2, GPIO21";
+        "room": "auris-ds18b20", "not known", "onewire0";
+        "fan": "auris-pwm", "not known", "GPIO25";
+        "backlight": "auris-pwm", "not known", "GPIO26";
+        "remote": "auris-pulse-input", "not known", "GPIO27";
+        gpio 21 => "display";
+        gpio 25 => "fan";
+        gpio 26 => "backlight";
+        gpio 27 => "remote";
+    }
+}

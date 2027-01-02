@@ -2,7 +2,7 @@
 
 One tree of names shows what a device has and what it does. This page says which names there are, and where each one comes
 from. A program gets it with `auris::tree!`, and its [shell](../apps/docs/content/docs/sdk/shell.md#the-tree-of-names) shows all
-of it but `/dev`, which comes with AR-16. The [proposal](../proposals/resources-and-system.md) has the reasons, and the
+of it. The [proposal](../proposals/resources-and-system.md) has the reasons, and the
 [roadmap](roadmap.md#ar-application-runtime) the state.
 
 ## Rules
@@ -22,9 +22,9 @@ of it but `/dev`, which comes with AR-16. The [proposal](../proposals/resources-
 | `/boot/layout` | The flash layout, such as `micro` or `lite-1m` | `FLASH` in [lib.rs](../ports/esp32/chip/src/lib.rs) |
 | `/boot/slot` | The slot that the program was started from | `running_slot` in [flash.rs](../ports/esp32/chip/src/flash.rs) |
 | `/boot/state` | Whether this version is confirmed or on trial | `Device::version` in [commands.rs](../crates/shell/src/commands.rs) |
-| `/dev/<device>/class` | What kind of device it is, if the board file says it | The [board file](board-files.md), through [module.rs](../tools/board/src/module.rs) |
+| `/dev/<device>/class` | What kind of device it is, or `not known` if the board file does not say it | The [board file](board-files.md) when the program was built, through [module.rs](../tools/board/src/module.rs) |
 | `/dev/<device>/driver` | Its driver | The same |
-| `/dev/<device>/pins` | Its pins | The same |
+| `/dev/<device>/pins` | Its pins, and the bus that it is on | The same |
 | `/dev/gpio/<number>` | The device that has this pin. It is the same device as by its name | The same |
 | `/mnt/<volume>/...` | The files of a volume of `auris.toml`, once the program has mounted it | [storage.rs](../crates/auris/src/storage.rs) |
 | `/proc/<number>/name` | The name of the thread | `ThreadInfo` in [thread.rs](../crates/kernel/src/thread.rs) |
@@ -37,7 +37,9 @@ of it but `/dev`, which comes with AR-16. The [proposal](../proposals/resources-
 
 Two details to know:
 
-- **A board file cannot name a device `gpio`** once `/dev` exists, because that is the folder of the pins.
+- **A board file cannot name a device `gpio`,** because that is the folder of the pins.
+- **`/dev` has what the board file says,** not what is connected. Nothing there asks a device whether it works. The pins of a
+  bus belong to no device, so they are not in `/dev/gpio`.
 - **`data/a.txt` stays** the short form of `/mnt/data/a.txt` in the commands for files.
 
 ## Names that are kept free

@@ -40,7 +40,7 @@ The rest exists only in a program for the ESP32.
 
 ## `auris::tree`
 
-`auris::tree!()` makes the module `tree` of the program, with three commands for the [tree of names](../shell.md#the-tree-of-names). With files, it is `auris::tree!(storage)`. Use it once, at the top of the program, with the feature `shell`.
+`auris::tree!()` makes the module `tree` of the program, with three commands for the [tree of names](../shell.md#the-tree-of-names). With files, it is `auris::tree!(storage)`, with the devices of the board file `auris::tree!(board)`, and with both `auris::tree!(board, storage)`. Use it once, at the top of the program, with the feature `shell`.
 
 | Command | What it does |
 |---|---|
